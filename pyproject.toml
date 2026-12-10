@@ -1,0 +1,95 @@
+[project]
+name = "findback-python"
+version = "0.1.0"
+description = "FindBack campus lost-and-found: Python rewrite (Streamlit frontend + FastAPI backend)."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+license = "Apache-2.0"
+# Phase 1 runtime dependencies. Exact versions approved under decision A4 (2026-12-09).
+dependencies = [
+    "fastapi==0.166.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "httpx==0.29.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-socket==0.8.1",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.6",
+    "mypy==1.20.2",
+]
+
+[tool.uv]
+# Not built or installed as a package: no build backend is needed (none approved).
+# Source packages live in src/ and are put on the path by pytest/mypy configuration.
+package = false
+# Reproducible resolution: identical to the approved A4 resolution.
+exclude-newer = "2026-12-09T21:01:32Z"
+# Never download Python builds (they come from GitHub); use the installed 3.13.2.
+python-downloads = "never"
+python-preference = "only-system"
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+    # Network guard, layer 1 (pytest-socket): connections only to loopback addresses.
+    "--allow-hosts=127.0.0.1,::1",
+]
+markers = [
+    "integration: needs the local Firebase emulators (Phase 4+)",
+    "ml: optional ML tests, run offline only on request",
+]
+filterwarnings = [
+    "error",
+    # Starlette 1.10 prefers the new `httpx2` package for its TestClient. httpx still works;
+    # switching would add an unapproved package (open issue, see Phase 1 report).
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["src", "scripts"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+src = ["src", "scripts", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "S", "SIM", "RUF", "PT", "TID", "C4", "PTH", "RET", "ARG",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["findback_backend", "findback_contracts", "findback_frontend", "scripts", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert is how pytest tests are written
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["src", "scripts", "tests"]
+mypy_path = "src"
+explicit_package_bases = true
+namespace_packages = true
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true

@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Environments (the project environment normally lives outside the repo)
+.venv/
+venv/
+
+# Tool caches and reports
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Logs (including Firebase emulator logs)
+*.log
+firebase-debug.log
+firestore-debug.log
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*service-account*.json
+
+# ML artifacts (optional stages)
+models/
+
+# Editors / OS
+.vscode/
+.idea/
+.claude/
+CLAUDE.local.md
+Thumbs.db
+.DS_Store

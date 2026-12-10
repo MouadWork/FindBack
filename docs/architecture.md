@@ -1,0 +1,570 @@
+# FindBack-Python: Architecture v4
+
+| | |
+|---|---|
+| **Status** | **Approved** as the implementation architecture, 2026-12-09 |
+| **Scope** | Python rewrite of the original FindBack (TypeScript/React/Firebase) campus lost-and-found app |
+| **Original project (read-only)** | The original FindBack repository (TypeScript/React/Firebase). It is never modified by this project. |
+| **This project** | FindBack-Python (this repository) |
+| **Stack** | Streamlit (frontend) · FastAPI (backend) · httpx · shared Pydantic contracts · Firestore + Firebase Auth via Admin SDK · Pillow + OpenCV · Ollama (local AI) · Gemini via `google-genai` (cloud AI) · Sentence Transformers / OpenCLIP / XGBoost / SHAP (optional, progressive) · pytest |
+
+**Parity rule:** the first release reproduces the original FindBack's features and business rules. Anything that behaves differently from the original is marked **[CHANGE]** and justified. Anything that is not part of the parity release is marked **[FUTURE]** and needs separate approval before it is built.
+
+**Strict boundaries:**
+
+- Streamlit talks to FastAPI only, over HTTP. It never accesses Firestore.
+- FastAPI owns authentication checks, authorization and business logic.
+- All database access goes through backend repositories.
+- All authorization is enforced on the server. The Firebase Admin SDK bypasses Firestore Security Rules, so nothing relies on those rules.
+- Streamlit's `session_state` is never used as an authorization input.
+- Local-only AI tasks never fall back to cloud AI.
+
+---
+
+## 0. Approval record
+
+| ID | Decision | Status |
+|---|---|---|
+| D1 | Backend-managed Google sign-in + Firebase session cookies, subject to the mandatory verification spike | Approved |
+| D2 | Start with the simplest workable Streamlit photo-redaction editor. Use a third-party component only if necessary. | Approved |
+| D3 | Deny-all Firestore client rules; only the backend (Admin SDK) accesses the database | Approved |
+| D4 | Keep the original delete behaviour for the parity release. Leftover claims and chats are a documented known issue. | Approved |
+| D5 | Stricter validation of questions and answers | Approved |
+| D6 | Synthetic data may only test the ML pipeline. No training until meaningful labelled data exists. | Approved |
+| D7 | Deployment decisions deferred until local development is complete | Approved |
+| D8 | In-app notifications only, with uniqueness enforced inside transactions | Approved |
+| D9 | Diagnostics available in development mode only | Approved |
+| A1 | Logout uses Firebase-native revocation, which signs the user out **on all devices** | Approved |
+| A2 | Matching stays **public** (as in the original), with rate limits | Approved |
+| A3 | Session revocation is checked **on every request** at first | Approved |
+| A4 | Installing dependencies and emulator tooling | **Not approved yet.** Ask separately, listing the exact packages and tools first. |
+| A5 | Real Firebase project and Google OAuth client (Phase 6B) | **Deferred.** Revisit after Phase 11. |
+| A6 | Save this document as `docs/architecture.md` | Approved (this file) |
+
+**Working process:** work proceeds one phase at a time. After every phase: test results, a measured Python share, and any issues are reported, and work stops until the next phase is explicitly approved.
+
+---
+
+## 1. Contradictions and uncertainties found in v3, now resolved
+
+| # | Issue | Resolution |
+|---|---|---|
+| C1 | The original Matches page lets **anyone, even signed out**, rank matches for **any** item via `?itemId=` (`src/pages/MatchesPage.tsx`). v3 had made it owner-only. | The endpoint stays public for parity, rate limited per IP and per user (A2). |
+| C2 | v3 added a deterministic baseline fallback that the original doesn't have. | Removed. Parity matching uses AI only and returns `503 matching_unavailable` if no AI is available. The baseline is a separate, clearly labelled **[FUTURE]** feature. |
+| C3 | v3 kept photo-check results in one process's memory, which breaks with several workers. | Replaced by **stateless signed tokens** (§8.4). No cache is needed. |
+| C4 | v3 moved search into database queries, which would change search behaviour. | Parity: the backend loads the 100 newest items and filters them in Python with the ported `filterItems` logic. Database-side search is **[FUTURE]**. |
+| C5 | Idempotency used only a header. | Full transactional design (§7.4). |
+| C6 | The `new_message` notification uniqueness wasn't enforced. | Deterministic notification IDs written inside the same transaction (§7.5). |
+| C7 | Logout through refresh-token revocation signs the user out on all devices; the original only signed out the current browser. | **[CHANGE]**, accepted (A1). |
+| C8 | Checking revocation on every request adds one Auth backend lookup per request. | Accepted for now (A3). Revisit only if measured latency is a problem. |
+| C9 | "Local AI" was not defined. | Ollama must be on loopback unless a private network is explicitly allowed (§8.1). |
+| C10 | Stricter validation (D5) could reject older data if any is ever imported. | Write models are strict; read models are lenient. |
+| C11 | Installing packages contacts PyPI; the emulator needs Java and the Node `firebase-tools` CLI. | Needs separate explicit approval (A4). |
+| C12 | Real Google sign-in needs a real Firebase project and OAuth client. | Phase 6 is split into 6A (emulator) and 6B (real, deferred, A5). |
+| C13 | The original enforced the ID/card block and redaction only in the browser. | **[CHANGE, stricter]** The backend enforces them with signed tokens. User-visible behaviour is unchanged. |
+| C14 | The original took timestamps from the browser clock. | **[CHANGE, stricter]** The server sets all timestamps. Field names and millisecond-integer format are kept. |
+
+**Uncertainties the Phase 6A spike must settle** (none are assumed to work):
+
+- **U1.** Whether the Auth emulator supports `createSessionCookie`, `verify_session_cookie` and revocation checks.
+- **U2.** Whether `st.context.cookies` in the installed Streamlit version shows an HttpOnly cookie to the Streamlit server.
+- **U3.** Whether the emulator's `signInWithIdp` accepts a fake Google ID token and fills in `auth_time`.
+- **U4.** Whether Streamlit's link button behaves correctly for top-level navigation to the backend OAuth start URL.
+
+---
+
+## 2. Architecture diagram
+
+```mermaid
+flowchart LR
+    BR[Browser]
+
+    subgraph FE["Process 1: Streamlit (findback_frontend)"]
+        P[Pages / components] --> AC[api_client<br/>httpx, typed]
+    end
+
+    subgraph BE["Process 2: FastAPI (findback_backend)"]
+        MW[Middleware<br/>Origin/Referer + CSRF header<br/>size limits, rate limit, request ID]
+        R[Routers /api/v1]
+        D[Dependencies<br/>get_actor: verify Firebase<br/>session cookie / ID token]
+        S[Services]
+        PO[Policies]
+        IDEM[Idempotency store]
+        RP[Repositories]
+        IM[Imaging<br/>Pillow + OpenCV]
+        TK[Token signer<br/>photo-check & approval]
+        AI[AI router + privacy guard]
+        ML["ML [optional]<br/>ST · OpenCLIP · XGBoost · SHAP"]
+        N[Notifications]
+        MW --> R --> D
+        R --> S
+        S --> PO
+        S --> RP
+        S --> IDEM
+        S --> IM
+        S --> TK
+        S --> AI
+        S --> ML
+        S --> N
+    end
+
+    BR -- "HTTPS / WebSocket" --> P
+    BR -- "top-level navigation only:<br/>/auth/google/start, /callback,<br/>/auth/logout/complete" --> MW
+    AC -- "HTTP/JSON + Authorization header<br/>+ X-FindBack-Client" --> MW
+
+    D -- Admin SDK --> FAU[(Firebase Auth<br/>Emulator in dev/test)]
+    RP -- Admin SDK --> FS[(Firestore<br/>Emulator in dev/test)]
+    IDEM --> FS
+    N --> FS
+    AI -- loopback --> OL[Ollama, local]
+    AI -. PUBLIC parts only .-> GM[Gemini, cloud]
+    MW -- OAuth code exchange --> GO[Google OAuth<br/>prod only]
+```
+
+---
+
+## 3. Directory structure
+
+```
+FindBack-Python/
+├── pyproject.toml              # one project; extras: [ml]; tools: ruff, mypy, pytest
+├── uv.lock
+├── README.md
+├── .env.example                # variable names only
+├── .gitignore                  # .env, .streamlit/secrets.toml, models/, .venv
+├── .streamlit/config.toml      # enableXsrfProtection=true, maxUploadSize, theme
+├── firebase.json               # emulators only (auth 9099, firestore 8080)
+├── firestore.rules             # deny-all
+├── firestore.indexes.json      # 5 original + notifications
+│
+├── src/
+│   ├── findback_contracts/                 # shared Pydantic schemas + enums, no logic
+│   │   ├── enums.py  limits.py  errors.py  common.py
+│   │   ├── items.py  secrets.py  search.py  photos.py  ai.py
+│   │   └── matches.py  claims.py  chats.py  reports.py  notifications.py  auth.py
+│   │
+│   ├── findback_backend/
+│   │   ├── main.py                         # create_app(settings); routers mounted per env
+│   │   ├── settings.py                     # env profiles + startup safety checks
+│   │   ├── api/
+│   │   │   ├── deps.py                     # get_actor, get_optional_actor, services
+│   │   │   ├── middleware.py               # origin/CSRF, body limits, request ID
+│   │   │   ├── rate_limit.py
+│   │   │   ├── errors.py                   # domain error → HTTP + error code
+│   │   │   └── routers/
+│   │   │       ├── auth.py  auth_dev.py    # auth_dev mounted only in dev/test
+│   │   │       ├── me.py  items.py  search.py  photos.py  ai.py  matches.py
+│   │   │       └── claims.py  chats.py  reports.py  notifications.py
+│   │   │           ops.py  diagnostics.py  # diagnostics mounted only in dev
+│   │   ├── auth/
+│   │   │   ├── google_oauth.py             # state, nonce, PKCE
+│   │   │   ├── firebase_identity.py        # signInWithIdp (REST)
+│   │   │   ├── sessions.py                 # auth_time check, create/verify/revoke
+│   │   │   ├── cookies.py                  # cookie attributes per environment
+│   │   │   └── dev_identity.py             # fake Google token, emulator only
+│   │   ├── domain/   models.py  actor.py  clock.py  ids.py
+│   │   ├── policies/ decision.py items.py secrets.py claims.py chats.py
+│   │   │             messages.py reports.py notifications.py matches.py
+│   │   ├── services/ items.py search.py photos.py safety.py matches.py
+│   │   │             claims.py chats.py reports.py notifications.py
+│   │   │             idempotency.py diagnostics.py
+│   │   ├── repositories/
+│   │   │   ├── firestore_client.py  mappers.py
+│   │   │   └── items.py secrets.py claims.py chats.py messages.py reports.py
+│   │   │       notifications.py idempotency.py
+│   │   ├── search/   basic_intent.py  filters.py
+│   │   ├── imaging/  decode.py  detectors.py  redact.py  export.py
+│   │   ├── security/ tokens.py  hashing.py  origin.py
+│   │   ├── ai/
+│   │   │   ├── modes.py  sensitivity.py  privacy_guard.py  router.py
+│   │   │   ├── results.py  untrusted.py  parsers.py
+│   │   │   ├── providers/  base.py  ollama.py  gemini.py
+│   │   │   └── tasks/  sensitive_check.py  describe_photo.py  ownership_questions.py
+│   │   │               search_intent.py  match_rank.py  scam_check.py
+│   │   ├── ml/                             # [optional extra "ml"], loaded only if enabled
+│   │   │   ├── features.py  text_embed.py  image_embed.py  ranker.py  explain.py
+│   │   └── safety/   static_tips.py  scam_rules.py
+│   │
+│   └── findback_frontend/
+│       ├── streamlit_app.py                # st.navigation; reads session cookie
+│       ├── api_client.py                   # typed httpx client
+│       ├── ui_state.py                     # UI-only state (never authorization)
+│       ├── errors.py                       # error code → friendly message
+│       ├── pages/   home.py browse.py item_detail.py post_item.py my_posts.py
+│       │            matches.py claims.py chats.py notifications.py privacy.py
+│       │            diagnostics.py
+│       └── components/  layout.py item_card.py inference_badge.py sign_in_gate.py
+│                        photo_redaction.py safe_text.py chat_feed.py
+│                        notification_badge.py
+├── scripts/   measure_python_share.py  seed_emulator.py  run_dev.py
+├── docs/      architecture.md  api.md  security.md  privacy.md  known_issues.md
+└── tests/
+    ├── conftest.py                 # network guard, env=test, demo project
+    ├── fakes/   ollama.py gemini.py google_oauth.py api_client.py clock.py
+    ├── architecture/               # import boundaries, route inventory, env mounting
+    ├── backend/unit/
+    ├── backend/api/                # TestClient + overrides
+    ├── backend/integration/        # TestClient + emulators
+    ├── frontend/                   # Streamlit AppTest + fake client
+    ├── e2e/                        # AppTest → api_client → TestClient(app) → emulators
+    └── ml/                         # opt-in marker, offline
+```
+
+**Dependency boundaries** (checked by automated tests):
+
+- `findback_frontend` may import only `findback_contracts`, `streamlit`, `httpx` and the standard library.
+- `findback_backend` must not import `streamlit`.
+- `findback_contracts` may import only `pydantic`.
+- Heavy ML libraries are in the optional `[ml]` extra and are never needed by the parity app.
+
+---
+
+## 4. Environment profiles: development and production kept strictly apart
+
+| Setting | `dev` | `test` | `prod` |
+|---|---|---|---|
+| Firebase project ID | must start with `demo-` | `demo-findback-test` | must **not** start with `demo-` |
+| Emulator host variables | required | required | **startup fails if present** |
+| `auth_dev` router (fake login) | mounted | mounted | **not mounted** (route doesn't exist) |
+| `diagnostics` router | mounted | mounted | not mounted (D9) |
+| Google OAuth client | not used | faked | required |
+| Cookie `Secure` | off (http://localhost) | off | **on** |
+| Cookie name | `findback_session` | `findback_session` | `__Host-findback_session` |
+| Gemini key | optional (diagnostics only) | never (fake provider) | required for cloud tasks |
+| Allowed Origins | `http://localhost:8501` | test origin | configured public origin |
+
+Startup checks in `settings.py` refuse any mixed configuration, for example emulator variables together with a production project. Tests prove that each mismatch causes a refusal.
+
+---
+
+## 5. Authentication and authorization flows
+
+### 5.1 Sign-in (production)
+1. Streamlit renders "Sign in with Google" as a link that sends the browser to `GET /api/v1/auth/google/start`.
+2. FastAPI creates `state`, `nonce` and a PKCE verifier. It stores them in a short-lived signed cookie (`findback_oauth`, HttpOnly, SameSite=Lax, 10 min, Path=`/api/v1/auth`) and redirects to Google.
+3. `GET /auth/google/callback`:
+   - check `state` against the cookie, then delete the cookie
+   - exchange the code using PKCE
+   - verify the Google ID token's audience, issuer, expiry and `nonce`
+4. Call Identity Toolkit `accounts:signInWithIdp` (`providerId=google.com`), which returns a Firebase ID token.
+5. `verify_id_token(id_token, check_revoked=True)`, then **check that `auth_time` is no more than 5 minutes old**. If it is older, reject with `401 recent_login_required`.
+6. `create_session_cookie(id_token, expires_in=SESSION_TTL)`. The default is **5 days**, inside Firebase's allowed 5 minutes to 14 days, and configurable.
+7. `Set-Cookie: <name>=<cookie>; HttpOnly; SameSite=Lax; Path=/; Max-Age=SESSION_TTL` (plus `Secure` in prod).
+8. Redirect (303) to a **fixed, configured** Streamlit URL. There is no `next=` parameter, so the redirect can't be abused to send users elsewhere.
+
+### 5.2 Each request
+1. The Streamlit server reads the cookie from the request (`st.context.cookies`, to be confirmed by spike U2).
+2. `api_client` sends `Authorization: Bearer <session cookie>` and `X-FindBack-Client: streamlit`.
+3. FastAPI's `get_actor` calls `verify_session_cookie(token, check_revoked=True)` on **every request** (A3).
+   - In `test` only, it also accepts raw Firebase ID tokens via `verify_id_token`, so that tests can pose as several users.
+4. The result is `Actor(uid, display_name)`. The display name is cleaned so it can never contain an email address.
+5. A failure returns `401`. Streamlit then forgets its cached view data and shows the sign-in gate.
+
+**FastAPI never authenticates data endpoints from the `Cookie` header**, only from `Authorization`. A malicious website can't make the browser send an `Authorization` header to another site, which removes the main cookie-CSRF risk.
+
+### 5.3 CSRF protection and Origin/Referer checks
+- **State-changing data endpoints** (POST/PUT/PATCH/DELETE) require:
+  - an `Authorization` header and `X-FindBack-Client: streamlit`. A custom header can't be sent cross-site without a CORS preflight, and **CORS is disabled**.
+  - if `Origin` or `Referer` is present, it must be on the allowlist; otherwise `403 origin_rejected`. Server-to-server calls normally carry neither header and are accepted only together with the two headers above.
+  - a cookie arriving on such a request is ignored.
+- **Browser-reachable auth endpoints:**
+  - `start` changes no server state.
+  - `callback` is protected against login-CSRF by `state`, PKCE and `nonce`.
+  - `logout/complete` requires a single-use, signed **logout ticket** (§5.4), and `Referer`/`Origin` must be on the allowlist when present.
+- **Streamlit itself:** `enableXsrfProtection = true` protects its WebSocket and file uploads.
+
+### 5.4 Logout and revocation (A1)
+1. Streamlit calls `POST /api/v1/auth/logout` (authenticated). FastAPI:
+   - calls `revoke_refresh_tokens(uid)`, so every session cookie for that user now fails `check_revoked`
+   - returns a logout ticket signed with HMAC (uid + expiry of 60 s + random value), usable once
+2. Streamlit sends the browser to `GET /api/v1/auth/logout/complete?ticket=…`. FastAPI checks the ticket, clears the cookie (`Max-Age=0`) and redirects to Streamlit.
+
+**[CHANGE]** This signs the user out on **all devices** (approved).
+
+### 5.5 Development sign-in (emulator only)
+- `GET /api/v1/auth/dev/login` shows a minimal page where you pick a display name and email.
+- It builds an **unsigned** fake Google ID token, which only the Auth emulator accepts, and then runs the **same** steps 4 to 8 as production. That way the dev path exercises the production code.
+- The router isn't mounted outside `dev`/`test`. A test proves it is absent in production.
+
+### 5.6 Mandatory spike (Phase 6)
+- **6A, emulator only.** Must pass before any auth code is finalized:
+  - fake Google token → `signInWithIdp` → `auth_time` check → session cookie
+  - Set-Cookie → Streamlit reads it → API call succeeds
+  - logout → revocation → the next API call gets 401
+  - rejection cases: stale `auth_time`, tampered cookie, missing CSRF header, foreign Origin, reused logout ticket
+- **6B, real Google + real Firebase.** **Deferred (A5)** until after Phase 11. It needs a new Firebase project and OAuth client. Until 6B passes, the **production sign-in path counts as unverified**, and the docs will say so.
+- The **one-time-code fallback** is built only if 6A or 6B shows the preferred design can't work.
+
+### 5.7 Authorization flow on every request
+Router → contract validation (`extra="forbid"`, 422) → `get_actor` → service → **policy** checked against state re-read **inside a Firestore transaction** whenever the rule depends on other documents → write.
+
+- Denials return 403. **Private resources** (secrets, claims, chats, messages, notifications) return **404** to non-members, so their existence isn't revealed.
+- Streamlit's `session_state` is never consulted for authorization.
+
+---
+
+## 6. Streamlit ↔ FastAPI communication
+
+| Concern | Design |
+|---|---|
+| Client | `api_client.py`: one method per endpoint, parsing responses into contract models. httpx timeouts: connect 3 s, default read 10 s, AI and photo endpoints 30 s. No automatic retry; a retry is only safe with an idempotency key. |
+| Errors | Every error is `{"code", "message", "requestId"}`. The frontend maps `code` to friendly text and never shows internal details. |
+| Reruns | Forms (`st.form`) for every multi-field input. Results of expensive calls are stored in `ui_state` under a hash of their inputs, so reruns don't repeat them. |
+| Idempotency keys | Generated **once per form submit** and stored in `ui_state` until success or a definitive failure, so a rerun or double-click sends the same key (§7.4). |
+| Caching | `st.cache_resource`: the httpx client only. `st.cache_data`: **public** responses only (item list, item detail), with a short TTL. Never cached across users: secrets, claims, chats, messages, notifications, my posts. |
+| Photo upload | The original image stays in `ui_state` while the user is editing. It is sent as multipart to `/photos/check` and `/photos/redact` and deleted from `ui_state` after export, on cancel, or on sign-out. |
+| Live chat | A section marked `@st.fragment(run_every=3)` calls `GET /chats/{id}/messages?after=<lastCreatedAt>`. It runs only when the chat is open and the page is active. |
+| Notification badge | A section refreshing every 30 s calls `GET /notifications/unread-count`. |
+| Safe rendering | User text goes through `safe_text` (escaped Markdown, or `st.text`). `unsafe_allow_html` is never used with user data. |
+
+---
+
+## 7. Endpoints, database and services
+
+### 7.1 Endpoint structure (`/api/v1`)
+Access labels: **P** public · **S** signed in · **O** item owner · **F** finder · **C** claimant · **Pa** chat participant. **Idem** means the `Idempotency-Key` header is required.
+
+| Area | Endpoint | Access | Idem | Notes |
+|---|---|---|---|---|
+| Auth | `GET /auth/google/start`, `GET /auth/google/callback` | P | – | §5.1 |
+| | `POST /auth/logout` | S | – | revocation + ticket |
+| | `GET /auth/logout/complete` | P + ticket | – | clears the cookie |
+| | `GET /auth/dev/login` (+ form POST) | dev/test only | – | §5.5 |
+| | `GET /me` | S | – | |
+| Items | `GET /items` | P | – | 100 newest + ported filter semantics |
+| | `GET /items/{id}` | P | – | public fields only |
+| | `POST /items` | S | ✔ | item + secret batch; checks the thumbnail approval token |
+| | `PUT /items/{id}` | O | – | full replace; immutable fields; active→returned only |
+| | `DELETE /items/{id}` | O | – | item + secret; claims and chats are left behind (D4, known issue) |
+| | `GET /me/items` | S | – | |
+| | `GET /items/{id}/secret`, `PUT /items/{id}/secret` | O (404 otherwise) | – | |
+| Search | `POST /search/intent` | P, rate limited | – | `{query, cloudConsent}`; Arabic script without consent → `409 consent_required` |
+| Photos | `POST /photos/check` | S | – | LOCAL_ONLY; returns a check token |
+| | `POST /photos/redact` | S | – | requires a check token; returns thumbnail + approval token |
+| | `POST /photos/describe` | S | – | approval token required; PREFER_LOCAL |
+| AI | `POST /ai/ownership-questions` | S | – | LOCAL_ONLY; static templates on failure |
+| Matching | `POST /items/{id}/matches` | **P, as original** (A2), rate limited | – | AI only; `503 matching_unavailable` if no AI is available |
+| Claims | `POST /items/{id}/claims` | S | ✔ | transaction; create-only `{itemId}_{uid}`; `409 claim_exists` |
+| | `GET /claims?role=finder\|claimant` | S | – | finder view includes the secret for comparison |
+| | `GET /claims/{id}` | F/C | – | |
+| | `POST /claims/{id}/decision` | F | ✔ | accepting creates the chat in the same transaction |
+| Chats | `GET /chats`, `GET /chats/{id}` | S / Pa | – | |
+| | `GET /chats/{id}/messages?after&limit≤200` | Pa | – | |
+| | `POST /chats/{id}/messages` | Pa | ✔ | transaction + `new_message` notification |
+| | `POST /chats/{id}/block` | Pa | ✔ | |
+| | `POST /chats/{id}/return` | F | ✔ | chat closed + item returned in one transaction |
+| | `POST /chats/{id}/scam-check` | Pa | – | the server loads messages itself; LOCAL_ONLY |
+| Reports | `POST /reports` | S | ✔ | create only |
+| Notifications | `GET /notifications`, `GET /notifications/unread-count` | S | – | |
+| | `POST /notifications/{id}/read`, `POST /notifications/read-all` | S | – | |
+| Ops | `GET /health`, `GET /ready` | P | – | |
+| | `GET /diagnostics` | dev only | – | D9 |
+
+The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notification-read endpoints are naturally idempotent, so they don't need a key.
+
+### 7.2 Database (Firestore through the Admin SDK only; client rules deny everything, D3)
+
+| Collection | Origin | Write-model validation (strict, D5) |
+|---|---|---|
+| `items` | original | original limits, plus each question 3–200 chars and ≤5 questions. Thumbnail data URL ≤350,000 chars (jpeg/png), produced only by the backend. |
+| `itemSecrets/{itemId}` | original | ≤2000 chars |
+| `claims/{itemId}_{uid}` | original | original limits, plus each answer 1–500 chars and number of answers = number of the item's questions (≤5) |
+| `chats/{claimId}`, `…/messages` | original | original |
+| `reports` | original | original |
+| `notifications/{deterministicId}` | **new** | §7.5 |
+| `idempotencyRecords/{hash}` | **new, server-only** | §7.4 |
+
+- Field names (camelCase), document IDs, millisecond-integer timestamps and the 5 composite indexes are kept. Two indexes are added for `notifications`.
+- Read models are lenient (C10).
+- `mappers.py` converts between Firestore field names and Python attribute names.
+
+### 7.3 Service layer
+- Pattern: **router → service → policy + repository**. Services are the only place that combines policy checks, transactions, notifications and idempotency.
+- Every policy is a pure function (`Allow` / `Deny(code)`) with a complete allow/deny test table that mirrors the original `firestore.rules`.
+
+| Service | Key transactions |
+|---|---|
+| `ItemService` | create (item + secret + idempotency record) · update (re-read, immutable-field check) · delete (item + secret) |
+| `ClaimService` | submit (read item: found, active, owner ≠ caller; create-only claim; `claim_received` notification; idempotency record) · decide (pending only; accepting creates chat + `claim_accepted`/`claim_rejected` notification) |
+| `ChatService` | send (chat open, caller is a participant; message; `new_message` uniqueness) · block · return (chat closed + item returned + `item_returned` notification) |
+| `SearchService` | 100 newest + ported `filterItems`; natural-language intent with the consent rule; keyword-parser fallback **as in the original** |
+| `PhotoService` | decode, detect, check, redact, export, sign tokens |
+| `SafetyService` | ownership questions, scam check |
+| `MatchService` | ≤20 active opposite-type candidates excluding the source item; AI ranking; no non-AI fallback |
+| `NotificationService` | writes done inside the callers' transactions; list and mark read |
+| `IdempotencyService` | §7.4 |
+| `ReportService` | create only |
+
+**Workers:** the design is safe with several backend workers. Tokens are stateless; idempotency and notifications live in Firestore. **Rate limiting is per process in the parity release**, so the backend runs as **one worker** for local development, and this limitation is documented. A shared rate limiter comes with the deployment decision (D7).
+
+### 7.4 Idempotency
+- **Key:** client-generated UUID, 16–128 characters. Missing or invalid on a required endpoint → `400 idempotency_key_required`.
+- **Scope:** record ID = `sha256(uid + "\n" + operation + "\n" + key)`. Here `operation` is a fixed name such as `items.create` or `claims.decide`, plus the path parameters. The same key from another user or for another operation can never collide.
+- **Request fingerprint:** `sha256` of the canonical JSON (sorted keys, no extra whitespace) of the **validated** request body plus path parameters.
+- **Stored record:** `{uid, operation, requestHash, status: "completed", responseStatus, responseBody, resourceId, createdAt, expiresAt (now + 24 h)}`.
+- **Atomicity:** inside **the same Firestore transaction** as the business write:
+  1. Read the record.
+  2. If it exists and `requestHash` matches → return the stored response without writing again. The response carries `Idempotent-Replayed: true`.
+  3. If it exists and `requestHash` differs → `422 idempotency_key_reused`.
+  4. If it's missing → read business state, run the policy, write business data **and** the record, commit.
+- **Concurrency:** if two identical requests race, Firestore makes one transaction retry. The retry sees the committed record and returns the stored response. Exactly one business write happens.
+- **Errors:** validation, authorization and conflict errors are **not** stored, so the client can fix the request and retry with the same key. Only successful results are replayed. A conflict like `claim_exists` is itself deterministic, so this is safe.
+- **Expiry:** records are ignored after 24 h. Cleanup is lazy in the parity release; a Firestore TTL policy is a deployment task.
+
+### 7.5 Notifications (in-app only, D8)
+- **Fields:** `recipientUid, type, refType, refId, itemTitle, createdAt, updatedAt, read`.
+- **Never stored or returned:** claim answers, secrets, message text, the other person's name, contact details.
+- **Deterministic IDs**, written inside the triggering transaction:
+
+| Type | ID | Recipient |
+|---|---|---|
+| `claim_received` | `claim_received__{claimId}` | finder |
+| `claim_accepted` / `claim_rejected` | `claim_decided__{claimId}` | claimant |
+| `new_message` | `new_message__{chatId}__{recipientUid}` | the other participant |
+| `chat_blocked` | `chat_blocked__{chatId}__{recipientUid}` | the other participant |
+| `item_returned` | `item_returned__{chatId}` | claimant |
+
+- **At most one unread `new_message` per chat per recipient:** the send-message transaction reads that one document. If it is missing or read, it is set to unread with new timestamps. If it is already unread, only `updatedAt` changes. Because the ID is fixed, a second unread copy can't exist.
+- Marking a notification as read is allowed only for its recipient (404 otherwise).
+
+---
+
+## 8. AI/ML integration and privacy
+
+### 8.1 Providers
+- **`OllamaProvider`:** the base URL must be loopback (`127.0.0.1`, `::1`, `localhost`). A private-network address is allowed only with `FINDBACK_OLLAMA_ALLOW_PRIVATE_NETWORK=true`, and a public address is always refused.
+- **`GeminiProvider`:** official `google-genai` SDK. The key is server-side only. The model name comes from configuration and defaults to the original `gemini-3.5-flash-lite`, to be confirmed when implemented.
+- **Timeouts:** 25 s per AI call (same as the original), running in a bounded thread pool.
+
+### 8.2 Routing and the privacy guard
+- **Routing modes:**
+  - `LOCAL_ONLY` routers are **built without a cloud provider**.
+  - `PREFER_LOCAL` / `PREFER_CLOUD` may fall back to the other provider only if **every prompt part is `PUBLIC`**.
+  - `CLOUD_ONLY` is used only after consent.
+- **Privacy guard:** `GeminiProvider.generate()` raises `PrivacyViolation` for any `PRIVATE` part. This is checked inside the provider itself, so it holds even if routing were wrong.
+- **Never sent to any AI:** item secrets, claim answers.
+- **Sent to local AI only:** chat messages (scam check), original photos (sensitive check).
+- **Prompt safety:**
+  - `wrap_untrusted_text` (ported: removes control characters, truncates, wraps text in `<untrusted_*>` tags)
+  - ported defensive parsers (invented IDs dropped, enums whitelisted, lengths capped)
+- **Results** carry `source ∈ {LOCAL_SERVER, CLOUD_GEMINI}`, the model name and latency.
+- **Badge wording** (replaces the original "on your device" claims): "Processed on the FindBack server (local AI)" or "Processed in the cloud by Google Gemini".
+
+### 8.3 Task table (parity)
+
+| Task | Mode | When AI is unavailable (as original) |
+|---|---|---|
+| Photo sensitive check | LOCAL_ONLY | Manual review is allowed (token records `check=unavailable`) |
+| Describe approved photo | PREFER_LOCAL → cloud | Error; the user fills fields manually |
+| Ownership questions | LOCAL_ONLY | Static templates |
+| Search intent | PREFER_LOCAL → cloud; **CLOUD_ONLY when consent is ticked**; Arabic script without consent → blocked | Local keyword parser |
+| Match ranking | PREFER_CLOUD → local, public fields only | **Error `503 matching_unavailable`** |
+| Scam check | LOCAL_ONLY | Static safety tips |
+
+### 8.4 Image privacy pipeline (stateless, works with several workers)
+
+**1. `POST /photos/check` (multipart original):**
+- Reject anything over 10 MB.
+- Decode by content (JPEG, PNG or WebP accepted, as in the original), with a decompression-bomb pixel cap.
+- Apply EXIF orientation, then resize to fit **640 px**.
+- Run the Ollama vision check and the OpenCV detectors (faces, QR codes and barcodes, card-shaped rectangles). OpenCV results are **suggested regions and advisory only**.
+- Return the result plus a **check token**: an HMAC-SHA256-signed payload `{v, uid, origSha256, result: ok|sensitive|id_or_card|unavailable, exp: now+15min}`.
+
+**2. `POST /photos/redact` (multipart original + check token + regions + `reviewed`):**
+- Verify the signature, expiry, `uid` and `sha256(upload) == origSha256`.
+- Refuse with `422 id_or_card_blocked` if `result == id_or_card`.
+- Require `reviewed == true`.
+- Apply a Gaussian blur and tint to each region, re-encode as a JPEG starting at quality 0.78 and lowering in steps until it fits **220 KB** (floor 0.35; otherwise `422 thumbnail_too_large`). The new image is built from pixels only, so no EXIF is carried over.
+- Return the data URL plus an **approval token** `{v, uid, thumbSha256, checkResult, exp: now+30min}`.
+
+**3. `POST /items` with a thumbnail:**
+- Verify the approval token: signature, `exp`, `uid == actor`, `thumbSha256 == sha256(decoded thumbnail)`, and `checkResult != id_or_card`.
+- If any check fails → `422 thumbnail_not_approved`.
+
+**Other properties:**
+- Nothing is cached on the server, and no image is ever stored except the approved thumbnail inside the item.
+- The signing keys are kept separate (check, approval, logout tickets), each with a key ID for rotation.
+- The token format includes `v` so it can be versioned.
+
+**Privacy wording:** *"Your photo is uploaded to the FindBack server for checking and blurring. The original is held in memory only and never stored. Only the blurred, metadata-free version you approve is published."*
+
+### 8.5 Matching
+
+| Stage | Scope | Requirement |
+|---|---|---|
+| **M0 (parity)** | ≤20 active opposite-type candidates excluding the source item; AI ranking (PREFER_CLOUD → local); tiers, reasons and differences; invented IDs dropped; sorted strong → possible → weak; clear error if no AI is available | **Required for the first release** |
+| M1 [FUTURE, optional] | Sentence Transformers multilingual text similarity as an extra signal | Feature flag + `[ml]` extra; needs approval |
+| M2 [FUTURE, optional] | OpenCLIP similarity on approved thumbnails | Feature flag; needs approval |
+| M3 [FUTURE, optional] | XGBoost ranker | **Trained only once meaningful labelled data exists** (D6). Synthetic data may only test that the pipeline runs and must not be used to claim quality. |
+| M4 [FUTURE, optional] | SHAP explanations for M3 | Depends on M3 |
+| B1 [FUTURE, separate feature] | Deterministic "simple attribute match", shown with its own label and never used silently as an AI fallback | Needs approval |
+
+---
+
+## 9. Testing strategy (pytest)
+
+| Suite | Contents | External access |
+|---|---|---|
+| `architecture/` | Import boundaries; **route inventory** (every non-allowlisted route returns 401 without credentials; every state-changing route rejects requests missing `X-FindBack-Client` or with a foreign Origin); dev and diagnostics routers absent from the prod app; settings refusals | none |
+| `backend/unit` | The 13 original unit tests rewritten; policy allow/deny tables; strict validation; tokens (tampered, expired, wrong uid, wrong hash, wrong version); image pipeline (EXIF/GPS removed, ≤640 px, ≤220 KB, blurred pixels changed, ID/card block); router (`LOCAL_ONLY` with a cloud fake that **fails on any call**); privacy guard; parsers; scam rules; idempotency canonical hashing | none (`pytest-socket`) |
+| `backend/api` | Status and error codes, 404 for private resources, consent 409, `matching_unavailable` 503, CSRF/Origin checks, rate limits; fake services | none |
+| `backend/integration` | **Emulators:** the 6 original rules tests rewritten as HTTP attacks with three users; the original e2e flow over HTTP; idempotency (replay returns the same body, different body gives 422, parallel duplicates give exactly one write); `new_message` uniqueness under parallel sends; notification privacy (no private fields); auth spike 6A scenarios | localhost emulators only |
+| `frontend/` | Streamlit AppTest with a fake client: sign-in gate, navigation, forms, consent, ID/card blocked state, idempotency key reused across reruns, escaped rendering, polling stops when the chat isn't open | none |
+| `e2e/` | AppTest driving the real `api_client`, backed by `TestClient(app)` and the emulators: post → claim → accept → chat → return → logout | localhost emulators |
+| `ml/` | Opt-in; models available offline | none |
+
+Ollama, Gemini, Google OAuth and Hugging Face are **always** fakes or offline in tests. Coverage target: ≥90% on `policies`, `services`, `api`, `auth`, `security`, `ai/router`, `ai/privacy_guard` and `imaging`.
+
+---
+
+## 10. Python percentage methodology
+
+- **Requirement:** more than 90% (teacher). **Engineering target:** at least 95%.
+- **Script:** `scripts/measure_python_share.py`, using only the Python standard library. It prints a per-file table, a per-language summary and the date and time of the run.
+- **Counted, as application source:** every file under `src/` and `scripts/`, plus any authored source file anywhere in the repo with a code extension: `.py .js .ts .css .scss .html .sql .sh .ps1 .rules`.
+- **Excluded:** `.venv/` and site-packages, `uv.lock`, `__pycache__`, generated files (marked with a `generated` header, if any appear), configuration (`pyproject.toml`, `.streamlit/*.toml`, `firebase.json`, `firestore.indexes.json`, `.env*`), documentation (`*.md`, `docs/`) and model artifacts. An **unknown extension** inside `src/` or `scripts/` makes the script **fail**, so nothing is skipped silently.
+- **Python lines:** a physical line counts if it contains at least one code token (found with `tokenize`).
+  - Blank lines and comment-only lines are **excluded**.
+  - **Docstrings** (module, class and function docstrings, found with `ast`) are **excluded**.
+  - Other multi-line strings count, because they are code.
+- **Non-Python lines (conservative):** every non-blank line counts, **including comments**. This can only overstate non-Python code and so understate the Python share.
+- **`firestore.rules`:** counted as non-Python source, even though it could be called configuration (conservative).
+- **Two separate figures:**
+  1. **Application-source share:** `src/`, `scripts/` and authored non-Python source (the figure for the >90% / ≥95% target)
+  2. **Application-plus-tests share:** the above plus `tests/`
+- Raw physical line counts are reported alongside for transparency.
+- **No percentage will be claimed until the script has actually been run** on the code at that point. Every phase review includes the measured output.
+
+**Frontend language rule:** no React, TypeScript or JavaScript is introduced unless absolutely necessary and explicitly justified and approved.
+
+---
+
+## 11. Implementation phases and acceptance criteria
+
+Every phase ends with: all tests passing, `ruff` and `mypy` clean, measured Python share reported, a short summary of the changes and any issues, and **a review checkpoint where work stops until the next phase is explicitly approved**.
+
+| # | Phase | Acceptance criteria |
+|---|---|---|
+| 1 | Scaffold and tooling | The 3 packages import; settings profiles with all refusal tests; network-guard fixture; architecture tests running (empty app); measurement script works with its own tests; nothing touches external services. *Needs separate dependency install approval (A4).* |
+| 2 | Contracts, domain, validation | All schemas with strict write and lenient read models; ported search, intent parser, parsers, `wrap_untrusted_text`, badge labels; **13 original unit tests ported and passing**; D5 limits tested |
+| 3 | Authorization policies | One policy per rule; allow/deny tables covering every condition in the original `firestore.rules` and the found-only, no-self-claim, forged-finder, terminal-state and returned-is-final cases |
+| 4 | Repositories and services | Firestore repositories and transactional services, idempotency service; emulator tests for every transaction, idempotency replay/reuse/race, delete behaviour = original (orphans documented in `known_issues.md`). *Needs separate emulator tooling approval (A4).* |
+| 5 | FastAPI core and endpoints | All non-auth, non-photo, non-AI endpoints; error format; CSRF/Origin middleware; route inventory passing; **6 rules tests + e2e flow over HTTP** using test-only ID tokens |
+| 6 | Auth spike + implementation | **6A**: all §5.6 scenarios pass on the emulator; session cookie attributes checked per environment; dev router absent in prod. **6B**: deferred (A5); until then the production path is documented as unverified. |
+| 7 | Image privacy pipeline | `/photos/check`, `/photos/redact`, approval check in `POST /items`; EXIF, 640 px, 220 KB, blur and ID/card tests; token attack tests |
+| 8 | AI providers, routing, privacy guard | Six tasks + endpoints with parity behaviour; LOCAL_ONLY proven never to touch the cloud; PRIVATE parts refused; consent rule; `matching_unavailable`; Ollama loopback rule |
+| 9 | Notifications | Deterministic IDs; transactional uniqueness under parallel sends; tests proving no private fields |
+| 10 | Streamlit frontend + API client | Typed client; navigation and sign-in bootstrap; Home, Browse (smart search + consent), Item detail, My posts, Post wizard with the simplest working redaction editor (D2: regions suggested by OpenCV plus number inputs and a live preview; a third-party component only if this proves unusable), Privacy (new wording), notification badge; AppTest suites |
+| 11 | Claims, chats, full workflow | Claims page, chats (polling section, block, report, return, scam check), Diagnostics (dev only); **cross-layer e2e** post → claim → accept → chat → return → logout passing |
+| 12 | Matching | **M0 parity** done and tested. M1–M4 and B1 only if each is approved later; never prerequisites. |
+| 13 | Hardening, docs, measurement | Security review checklist (OWASP-style); privacy wording audit (no "on your device" claims); `api.md`, `security.md`, `privacy.md`, `known_issues.md`, README; **final measured** Python share, both figures |
+
+---
+
+## 12. Open items
+
+| ID | Item | Status |
+|---|---|---|
+| A4 | Installing Python packages (PyPI via `uv`), Java 21 and `firebase-tools` | Ask before Phase 1 and Phase 4, listing exact packages and tools |
+| A5 | Real Firebase project + Google OAuth client; Phase 6B | Deferred; revisit after Phase 11 |
+| U1–U4 | Auth spike uncertainties (§1) | Settled in Phase 6A |
