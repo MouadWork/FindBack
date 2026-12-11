@@ -1,0 +1,71 @@
+"""AI contracts: result metadata, badge labels and AI endpoint bodies.
+
+Badge wording follows architecture section 8.2, which replaces the original
+"Processed on your device" claims (decision P2-2: the table lives here so the
+frontend can use it).
+"""
+
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Annotated, Final
+
+from pydantic import Field, StringConstraints
+
+from findback_contracts import limits
+from findback_contracts.common import ReadModel, WriteModel
+from findback_contracts.enums import InferenceSource, ItemCategory, RiskLevel
+from findback_contracts.items import Thumbnail, Title
+
+INFERENCE_SOURCE_UNAVAILABLE_LABEL: Final = "Inference source unavailable"
+
+INFERENCE_BADGE_LABELS: Final[Mapping[InferenceSource | None, str]] = MappingProxyType(
+    {
+        InferenceSource.LOCAL_SERVER: "Processed on the FindBack server (local AI)",
+        InferenceSource.CLOUD_GEMINI: "Processed in the cloud by Google Gemini",
+        None: INFERENCE_SOURCE_UNAVAILABLE_LABEL,
+    }
+)
+
+
+class AIResult(ReadModel):
+    """Metadata every AI result carries: where it ran, which model, how long it took."""
+
+    source: InferenceSource | None = None
+    model: str | None = None
+    latency_ms: int | None = None
+
+
+class OwnershipQuestionsRequest(WriteModel):
+    """``POST /ai/ownership-questions``. The original needs only a title to suggest questions."""
+
+    title: Title
+    description: Annotated[str, StringConstraints(max_length=limits.DESCRIPTION_MAX)] = ""
+
+
+class OwnershipQuestionsResponse(AIResult):
+    """Suggested questions. ``source`` is None when static templates were used."""
+
+    questions: list[str] = Field(default_factory=list)
+
+
+class DescribePhotoRequest(WriteModel):
+    """``POST /photos/describe``: an approved thumbnail and its approval token."""
+
+    thumbnail_data_url: Thumbnail
+    approval_token: str
+
+
+class DescribePhotoResponse(AIResult):
+    title: str = ""
+    category: ItemCategory = ItemCategory.OTHER
+    color: str = ""
+    description: str = ""
+
+
+class ScamCheckResponse(AIResult):
+    """``POST /chats/{id}/scam-check``. ``source`` is None when static tips were used."""
+
+    is_suspicious: bool = False
+    risk_level: RiskLevel = RiskLevel.SAFE
+    reasons: list[str] = Field(default_factory=list)
+    advice: str = ""
