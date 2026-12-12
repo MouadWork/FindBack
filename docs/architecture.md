@@ -313,7 +313,7 @@ Router → contract validation (`extra="forbid"`, 422) → `get_actor` → servi
 | Idempotency keys | Generated **once per form submit** and stored in `ui_state` until success or a definitive failure, so a rerun or double-click sends the same key (§7.4). |
 | Caching | `st.cache_resource`: the httpx client only. `st.cache_data`: **public** responses only (item list, item detail), with a short TTL. Never cached across users: secrets, claims, chats, messages, notifications, my posts. |
 | Photo upload | The original image stays in `ui_state` while the user is editing. It is sent as multipart to `/photos/check` and `/photos/redact` and deleted from `ui_state` after export, on cancel, or on sign-out. |
-| Live chat | A section marked `@st.fragment(run_every=3)` calls `GET /chats/{id}/messages?after=<lastCreatedAt>`. It runs only when the chat is open and the page is active. |
+| Live chat | A section marked `@st.fragment(run_every=3)` calls `GET /chats/{id}/messages?after=<nextCursor>`, sending the `nextCursor` from the previous response (`"<createdAt>:<messageId>"`). It merges messages by ID, dropping duplicates, and reloads the chat from the start when `overlapTruncated` is true (section 7.1 and `docs/known_issues.md`). It runs only when the chat is open and the page is active. |
 | Notification badge | A section refreshing every 30 s calls `GET /notifications/unread-count`. |
 | Safe rendering | User text goes through `safe_text` (escaped Markdown, or `st.text`). `unsafe_allow_html` is never used with user data. |
 
@@ -349,7 +349,7 @@ Access labels: **P** public · **S** signed in · **O** item owner · **F** find
 | | `GET /claims/{id}` | F/C | – | |
 | | `POST /claims/{id}/decision` | F | ✔ | accepting creates the chat in the same transaction |
 | Chats | `GET /chats`, `GET /chats/{id}` | S / Pa | – | |
-| | `GET /chats/{id}/messages?after&limit≤200` | Pa | – | |
+| | `GET /chats/{id}/messages?after&limit≤200` | Pa | – | `after` = cursor `"<createdAt>:<messageId>"`; response `messages`, `nextCursor`, `overlapTruncated` (see below) |
 | | `POST /chats/{id}/messages` | Pa | ✔ | transaction + `new_message` notification |
 | | `POST /chats/{id}/block` | Pa | ✔ | |
 | | `POST /chats/{id}/return` | F | ✔ | chat closed + item returned in one transaction |
@@ -361,6 +361,15 @@ Access labels: **P** public · **S** signed in · **O** item owner · **F** find
 | | `GET /diagnostics` | dev only | – | D9 |
 
 The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notification-read endpoints are naturally idempotent, so they don't need a key.
+
+**Message polling (Phase 4 hardening, approved).** `GET /chats/{id}/messages`:
+- **`after`:** a cursor `"<createdAt>:<messageId>"`. `createdAt` is milliseconds with no sign or leading zeros, at most 16 digits; only the first `:` separates the two parts; the message ID must be a valid document ID. Anything else is refused. Without `after`, the server reads from the start of the chat.
+- **`limit`:** 1–200 message documents read after the cursor.
+- **Response:** `messages` (oldest first), `nextCursor`, `overlapTruncated`.
+- **Overlap:** with `after`, `messages` starts with the newest 200 documents (a fixed server cap) from the 30 s before the cursor, so that a message which committed late with an older timestamp is still delivered. If the window holds more, `overlapTruncated` is `true` and the client must reload the chat from the start.
+- **`nextCursor`:** the position after the last document the server examined, readable or not, so unreadable documents never stall a client. It equals `after` when nothing new was examined, and is `null` only for an empty chat read from the start.
+- **Client:** sends `nextCursor` as the next `after`, merges messages by `id` and drops duplicates.
+- Both reads come from one consistent snapshot. Limits and remaining risks are listed in `docs/known_issues.md`.
 
 ### 7.2 Database (Firestore through the Admin SDK only; client rules deny everything, D3)
 

@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from findback_contracts.auth import MeResponse
-from findback_contracts.chats import ChatView, MessageCreateRequest
+from findback_contracts.chats import ChatView, MessageCreateRequest, MessageListResponse
 from findback_contracts.claims import ClaimView, FinderClaimView
 from findback_contracts.common import CreatedResponse
 from findback_contracts.enums import ItemCategory, ItemStatus, ItemType, NotificationType
@@ -171,3 +171,15 @@ def test_error_response_format() -> None:
     }
     unknown = ErrorResponse.model_validate({"code": "new_code", "message": "m"})
     assert (unknown.code, unknown.request_id) == ("new_code", "")
+
+
+def test_message_list_response_paging_fields() -> None:
+    """Additive fields (pagination review): camelCase out, defaults when absent."""
+    response = MessageListResponse(messages=[], next_cursor="5:m1", overlap_truncated=True)
+    assert response.model_dump(mode="json") == {
+        "messages": [],
+        "nextCursor": "5:m1",
+        "overlapTruncated": True,
+    }
+    older = MessageListResponse.model_validate({"messages": []})
+    assert (older.next_cursor, older.overlap_truncated) == (None, False)

@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// Deny-all (architecture D3). Only the Python backend, using the Admin SDK,
+// reads or writes Firestore; every client request is refused here.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

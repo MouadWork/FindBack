@@ -25,7 +25,19 @@ class MessageView(ReadModel):
 
 
 class MessageListResponse(ReadModel):
+    """``GET /chats/{id}/messages?after&limit``, oldest first.
+
+    ``next_cursor`` (``"<createdAt>:<messageId>"``) is the position after the last
+    message document the server examined, readable or not; send it as ``after`` on
+    the next poll. It is null only when no cursor was sent and the chat has no
+    message documents yet. ``overlap_truncated`` is true when the re-poll overlap
+    held more documents than the server returns; the client must then reload the
+    chat from the start. Clients merge messages by ``id`` and drop duplicates.
+    """
+
     messages: list[MessageView] = Field(default_factory=list)
+    next_cursor: str | None = None
+    overlap_truncated: bool = False
 
 
 class ChatView(ReadModel):

@@ -11,6 +11,8 @@ dependencies = [
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "httpx==0.29.0",
+    # Phase 4: Firestore client (repositories), approved under A4.
+    "google-cloud-firestore==2.34.2",
 ]
 
 [dependency-groups]
@@ -43,6 +45,8 @@ addopts = [
     "--import-mode=importlib",
     # Network guard, layer 1 (pytest-socket): connections only to loopback addresses.
     "--allow-hosts=127.0.0.1,::1",
+    # Emulator tests run only on request: pytest -m integration (decision P4-4).
+    "-m", "not integration",
 ]
 markers = [
     "integration: needs the local Firebase emulators (Phase 4+)",
