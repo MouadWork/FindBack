@@ -16,9 +16,13 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from google.cloud import firestore
 from google.cloud.firestore_v1.document import DocumentReference
+from httpx import Response
 
+from findback_backend.api.container import ServiceContainer
+from findback_backend.main import create_app
 from findback_backend.repositories.firestore_client import build_client
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
@@ -27,6 +31,9 @@ from findback_backend.services.reports import ReportService
 from findback_backend.services.search import SearchService
 from findback_backend.settings import TEST_PROJECT_ID, Environment
 from tests._factories import settings_for
+from tests._rule_ids import policy_rule_ids
+from tests.backend.unit.policies._samples import ATTACKER, CLAIMANT, FINDER
+from tests.fakes.actors import FakeVerifier
 from tests.fakes.clock import FakeClock
 
 EMULATOR = "http://127.0.0.1:8080"
@@ -101,3 +108,37 @@ def svc(db: firestore.Client) -> Services:
         reports=ReportService(db, clock),
         search=SearchService(db),
     )
+
+
+@pytest.fixture
+def api(svc: Services) -> TestClient:
+    """The real app over the emulator, with test-only tokens for three users.
+
+    It shares the emulator client and the fake clock with ``svc``, so a test can
+    mix HTTP calls with direct service calls and clock moves.
+    """
+    settings = settings_for(Environment.TEST)
+    container = ServiceContainer(
+        settings, client_factory=lambda _settings: svc.client, clock=svc.clock
+    )
+    app = create_app(
+        settings, verifier=FakeVerifier([FINDER, CLAIMANT, ATTACKER]), services=container
+    )
+    client = TestClient(app)
+    client.event_hooks = {"response": [_check_error_response]}
+    return client
+
+
+_RULE_IDS = policy_rule_ids()
+
+
+def _check_error_response(response: Response) -> None:
+    """Every error in the HTTP suite has exactly the documented shape and leaks no rule ID."""
+    if response.status_code < 400:
+        return
+    response.read()
+    body = response.json()
+    assert set(body) == {"code", "message", "requestId"}, body
+    assert body["requestId"] == response.headers["x-request-id"]
+    leaked = [rule for rule in _RULE_IDS if rule in response.text]
+    assert leaked == [], leaked

@@ -2,6 +2,7 @@
 
 Every route must be either declared public in the router registry or reject
 unauthenticated requests with 401. Dev-only routers must not exist in production.
+Public routes are declared by method and path (decision P5-5).
 """
 
 import re
@@ -17,7 +18,7 @@ from findback_backend.api.registry import (
     ROUTER_SPECS,
     RouterSpec,
     mount_routers,
-    public_paths,
+    public_routes,
 )
 from findback_backend.main import DOCS_PATH, OPENAPI_PATH, create_app
 from findback_backend.settings import EMULATOR_PROFILES, Environment
@@ -69,17 +70,49 @@ def _non_api_paths(app: FastAPI) -> set[str | None]:
     }
 
 
+def _non_public(app: FastAPI) -> list[tuple[str, str]]:
+    public = public_routes(ROUTER_SPECS, _env(app))
+    return [
+        (method, path)
+        for path, methods in _api_routes(app).items()
+        for method in sorted(methods)
+        if (method, path) not in public
+    ]
+
+
 def test_every_route_is_public_or_requires_authentication(app: FastAPI) -> None:
-    public = public_paths(ROUTER_SPECS, _env(app))
     api_routes = _api_routes(app)
     assert api_routes, "no API routes found: the route inventory would check nothing"
+    protected = _non_public(app)
+    assert protected
     with TestClient(app) as client:
-        for path, methods in api_routes.items():
-            if path in public:
-                continue
-            for method in sorted(methods):
-                response = client.request(method, _concrete(path))
-                assert response.status_code == 401, f"{method} {path} is not protected"
+        for method, path in protected:
+            response = client.request(method, _concrete(path))
+            assert response.status_code == 401, f"{method} {path} is not protected"
+            assert response.json()["code"] == "unauthenticated"
+
+
+def test_authentication_is_checked_before_the_body_is_parsed(app: FastAPI) -> None:
+    """FastAPI decodes JSON before dependencies run; ApiRoute must answer 401 first (P5-4)."""
+    with TestClient(app) as client:
+        for method, path in _non_public(app):
+            for body in ('{"broken": ', '{"unknownField": 1}', "[]"):
+                response = client.request(
+                    method,
+                    _concrete(path),
+                    content=body,
+                    headers={"content-type": "application/json"},
+                )
+                assert response.status_code == 401, f"{method} {path} parsed {body!r} first"
+
+
+def test_any_bearer_token_is_refused_by_the_default_verifier(app: FastAPI) -> None:
+    """Until Phase 6 no token is accepted, in any environment."""
+    headers = {"Authorization": "Bearer anything", "X-FindBack-Client": "streamlit"}
+    with TestClient(app) as client:
+        for method, path in _non_public(app):
+            response = client.request(method, _concrete(path), headers=headers)
+            assert response.status_code == 401, f"{method} {path} accepted a token"
 
 
 def test_every_api_route_is_under_the_api_prefix(app: FastAPI) -> None:
@@ -94,8 +127,17 @@ def test_only_documentation_routes_exist_outside_the_api(app: FastAPI) -> None:
     assert _non_api_paths(app) == expected
 
 
-def test_declared_public_paths_exist(app: FastAPI) -> None:
-    assert public_paths(ROUTER_SPECS, _env(app)) <= set(_api_routes(app))
+def test_declared_public_routes_exist(app: FastAPI) -> None:
+    served = {(m, path) for path, methods in _api_routes(app).items() for m in methods}
+    declared = public_routes(ROUTER_SPECS, _env(app))
+    assert declared
+    assert declared <= served
+
+
+def test_writes_are_never_public() -> None:
+    for spec in ROUTER_SPECS:
+        for method, path in spec.public_routes:
+            assert method == "GET", f"{spec.name}: {method} {path} must not be public"
 
 
 def test_health_is_public_and_reveals_nothing(app: FastAPI) -> None:

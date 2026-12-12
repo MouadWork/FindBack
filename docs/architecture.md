@@ -147,7 +147,10 @@ FindBack-Python/
 │   │   ├── main.py                         # create_app(settings); routers mounted per env
 │   │   ├── settings.py                     # env profiles + startup safety checks
 │   │   ├── api/
-│   │   │   ├── deps.py                     # get_actor, get_optional_actor, services
+│   │   │   ├── deps.py                     # services, idempotency key, signed-in actor
+│   │   │   ├── actor.py                    # verifier, auth-first route class (Phase 5)
+│   │   │   ├── container.py                # services built lazily (Phase 5)
+│   │   │   ├── responses.py                # idempotent results → HTTP (Phase 5)
 │   │   │   ├── middleware.py               # origin/CSRF, body limits, request ID
 │   │   │   ├── rate_limit.py
 │   │   │   ├── errors.py                   # domain error → HTTP + error code
@@ -296,9 +299,10 @@ Startup checks in `settings.py` refuse any mixed configuration, for example emul
 - The **one-time-code fallback** is built only if 6A or 6B shows the preferred design can't work.
 
 ### 5.7 Authorization flow on every request
-Router → contract validation (`extra="forbid"`, 422) → `get_actor` → service → **policy** checked against state re-read **inside a Firestore transaction** whenever the rule depends on other documents → write.
+Authentication (`401`, checked **before** the body is read; Phase 5 decision P5-4) → contract validation (`extra="forbid"`, `422 validation_failed`, no input echoed) → service → **policy** checked against state re-read **inside a Firestore transaction** whenever the rule depends on other documents → write.
 
 - Denials return 403. **Private resources** (secrets, claims, chats, messages, notifications) return **404** to non-members, so their existence isn't revealed.
+- Other refusals (Phase 5 decision P5-2): a state that does not allow the action → `409 invalid_state`; a request that does not fit the stored data → `400 invalid_request`; transaction contention or a Firestore timeout → `503 temporarily_unavailable` with `Retry-After: 1`. Policy rule IDs are never sent to clients.
 - Streamlit's `session_state` is never consulted for authorization.
 
 ---

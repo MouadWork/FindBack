@@ -1,0 +1,116 @@
+"""The Phase 4 services for one app, built lazily on first use.
+
+The Firestore client is created only when a request first needs a service, so an
+app can start (and refuse unauthenticated requests) without reaching Firestore.
+``build_client`` keeps its safety checks: loopback emulator and ``demo-*`` project
+in dev/test, no emulator variable in prod.
+"""
+
+import threading
+from collections.abc import Callable
+from typing import Protocol
+
+from google.cloud import firestore
+
+from findback_backend.domain.clock import Clock, SystemClock
+from findback_backend.repositories.firestore_client import build_client
+from findback_backend.services.chats import ChatService
+from findback_backend.services.claims import ClaimService
+from findback_backend.services.items import ItemService
+from findback_backend.services.reports import ReportService
+from findback_backend.services.search import SearchService
+from findback_backend.settings import Settings
+
+READY_PROBE_COLLECTION = "items"
+READY_PROBE_TIMEOUT_SECONDS = 2.0
+
+
+class Services(Protocol):
+    """What the routers use. Tests may provide their own implementation."""
+
+    @property
+    def items(self) -> ItemService: ...
+    @property
+    def claims(self) -> ClaimService: ...
+    @property
+    def chats(self) -> ChatService: ...
+    @property
+    def reports(self) -> ReportService: ...
+    @property
+    def search(self) -> SearchService: ...
+
+    def ping(self) -> None:
+        """Raise if Firestore cannot be reached (used by ``GET /ready``)."""
+
+
+class _Built:
+    def __init__(self, client: firestore.Client, clock: Clock) -> None:
+        self.client = client
+        self.items = ItemService(client, clock)
+        self.claims = ClaimService(client, clock)
+        self.chats = ChatService(client, clock)
+        self.reports = ReportService(client, clock)
+        self.search = SearchService(client)
+
+
+class ServiceContainer:
+    """Builds the client and every service once, on first use, thread-safely.
+
+    Whoever creates a container closes it. ``create_app`` closes only the container
+    it creates itself, never one passed in.
+    """
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        client_factory: Callable[[Settings], firestore.Client] = build_client,
+        clock: Clock | None = None,
+    ) -> None:
+        self._settings = settings
+        self._client_factory = client_factory
+        self._clock: Clock = clock if clock is not None else SystemClock()
+        self._lock = threading.Lock()
+        self._built: _Built | None = None
+
+    def _get(self) -> _Built:
+        with self._lock:
+            if self._built is None:
+                self._built = _Built(self._client_factory(self._settings), self._clock)
+            return self._built
+
+    @property
+    def items(self) -> ItemService:
+        return self._get().items
+
+    @property
+    def claims(self) -> ClaimService:
+        return self._get().claims
+
+    @property
+    def chats(self) -> ChatService:
+        return self._get().chats
+
+    @property
+    def reports(self) -> ReportService:
+        return self._get().reports
+
+    @property
+    def search(self) -> SearchService:
+        return self._get().search
+
+    def ping(self) -> None:
+        """One read of at most one document, tried once, with a 2 s deadline.
+
+        ``retry=None`` matters: the SDK's default retry for queries keeps retrying an
+        unreachable Firestore for up to 300 s (audit M1), which would hold a worker
+        thread for as long. Without it, an outage raises at once or after 2 s.
+        """
+        query = self._get().client.collection(READY_PROBE_COLLECTION).limit(1)
+        list(query.stream(retry=None, timeout=READY_PROBE_TIMEOUT_SECONDS))
+
+    def close(self) -> None:
+        with self._lock:
+            if self._built is not None:
+                self._built.client.close()  # type: ignore[no-untyped-call]  # untyped SDK
+                self._built = None

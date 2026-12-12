@@ -51,6 +51,46 @@ They are not deleted. A Firestore TTL policy on `expiresAt` is a deployment task
 
 ## Behaviour
 
+### No one can sign in until Phase 6 (new, decision P5-1)
+The API authenticates every signed-in route with an `ActorVerifier`. The default,
+`RejectAllVerifier`, refuses every bearer token in every environment, so every
+signed-in endpoint answers `401 unauthenticated` until the Phase 6 sign-in replaces
+it. The Phase 5 tests use a test-only verifier (`tests/fakes/actors.py`) that is
+never part of the application. Public routes (`GET /health`, `GET /ready`,
+`GET /items`, `GET /items/{id}`) work without sign-in.
+
+### Authentication is checked before the request body (new, decision P5-4)
+FastAPI 0.166 decodes a JSON body before it runs dependencies, so a plain sign-in
+dependency would answer malformed JSON with 422 before 401. Every router uses
+`ApiRoute`, which authenticates first for routes that need a signed-in user. The
+order is therefore 401, then 422 (body or query validation), then the service's own
+refusals. Validation errors are sent as `422 validation_failed` without any detail
+or echoed input.
+
+### No server runner is installed (decision P5-9)
+`uvicorn` is not a dependency yet, so the API runs only inside tests
+(`TestClient`). Running it by hand needs a separate dependency approval.
+
+### Requests run in a bounded thread pool (new)
+Service calls are synchronous, so FastAPI runs each one in its worker thread pool
+(40 threads by default). With one worker process, at most that many requests wait
+on Firestore at once; further requests queue. This fits the single-worker setup of
+section 7.3.
+
+### A Firestore outage makes requests wait before they fail (new, Phase 5 audit)
+Service calls keep the Firestore SDK's default retries. While Firestore is
+unreachable, a request is retried (`ServiceUnavailable`, `DeadlineExceeded` and
+similar) until the SDK's deadline for that call runs out. In the installed client that is
+about 60 s for starting or committing a transaction and about 300 s for document
+reads and queries; a request that makes several such calls can wait longer than
+one deadline. Only then does it answer
+`503 temporarily_unavailable` with `Retry-After: 1` (a `RetryError` whose last
+error is one of those transient errors; any other `RetryError` stays `500`).
+During an outage each waiting request holds one of the worker threads above, so
+the API can stop answering until Firestore is back. `GET /ready` is the exception:
+it tries once with a 2 s deadline and answers 503 at once. Shorter deadlines for
+service calls would change Phase 4 behaviour and are left for an approved change.
+
 ### Thumbnails are refused until Phase 7 (decision P4-7)
 Any create or replace request that carries a thumbnail is refused with
 `thumbnail_not_approved`, because the approval-token check arrives with the photo
