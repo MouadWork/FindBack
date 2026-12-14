@@ -3,9 +3,13 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from findback_backend.security.photo_tokens import issue_approval_token
+from findback_contracts.enums import PhotoCheckResult
 from tests.backend.integration._http import ITEM, call, code, new_key, post_item, url
+from tests.backend.integration.conftest import Services
 from tests.backend.unit.policies._samples import ATTACKER, CLAIMANT, FINDER
-from tests.fakes.actors import CLIENT_HEADERS
+from tests.fakes.actors import CLIENT_HEADERS, auth_headers
+from tests.fakes.images import encoded, photo
 
 pytestmark = pytest.mark.integration
 
@@ -79,7 +83,7 @@ def test_create_replays_and_refuses_a_reused_key(api: TestClient) -> None:
     assert len(api.get(url("/items")).json()["items"]) == 1
 
 
-def test_create_refuses_unknown_fields_and_thumbnails(api: TestClient) -> None:
+def test_create_refuses_unknown_fields_and_unapproved_thumbnails(api: TestClient) -> None:
     unknown = call(api, "POST", "/items", FINDER, json={**ITEM, "ownerUid": "x"}, key=new_key())
     assert code(unknown) == (422, "validation_failed")
     thumb = {
@@ -88,7 +92,24 @@ def test_create_refuses_unknown_fields_and_thumbnails(api: TestClient) -> None:
         "approvalToken": "token",
     }
     response = call(api, "POST", "/items", FINDER, json=thumb, key=new_key())
-    assert code(response) == (400, "thumbnail_not_approved")
+    assert code(response) == (422, "thumbnail_not_approved")
+
+
+def test_thumbnail_approval_over_http_for_create_and_replace(
+    api: TestClient, svc: Services
+) -> None:
+    token = issue_approval_token(svc.signer, FINDER.uid, b"\0\0\0", PhotoCheckResult.OK)
+    photo = {"thumbnailDataUrl": "data:image/jpeg;base64,AAAA", "approvalToken": token}
+    item_id = post_item(api, FINDER, **photo)
+    body = api.get(url(f"/items/{item_id}")).json()
+    assert body["thumbnailDataUrl"] == photo["thumbnailDataUrl"]
+    assert "approvalToken" not in body
+    update = {k: v for k, v in ITEM.items() if k not in {"type", "expectedDetails"}}
+    update = {**update, **photo, "status": "active"}
+    assert call(api, "PUT", f"/items/{item_id}", FINDER, json=update).status_code == 200
+    svc.clock.advance(30 * 60 * 1000)
+    expired = call(api, "PUT", f"/items/{item_id}", FINDER, json=update)
+    assert code(expired) == (422, "thumbnail_not_approved")
 
 
 def test_writes_need_the_client_header(api: TestClient) -> None:
@@ -156,3 +177,21 @@ def test_errors_carry_the_request_id(api: TestClient) -> None:
     response = api.get(url("/items/no-such-item"))
     assert response.json()["requestId"] == response.headers["x-request-id"]
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_check_redact_then_post_the_item_with_its_photo(api: TestClient) -> None:
+    """The whole photo path, as the client will use it."""
+    files = {"photo": ("a.jpg", encoded(photo()))}
+    headers = auth_headers(FINDER)
+    checked = api.post(url("/photos/check"), files=files, headers=headers).json()
+    form = {
+        "checkToken": checked["checkToken"],
+        "regions": '[{"x": 10, "y": 10, "width": 50, "height": 50}]',
+        "reviewed": "true",
+    }
+    approved = api.post(url("/photos/redact"), files=files, data=form, headers=headers).json()
+    item_id = post_item(api, FINDER, **approved)
+    stored = api.get(url(f"/items/{item_id}")).json()
+    assert stored["thumbnailDataUrl"] == approved["thumbnailDataUrl"]
+    stolen = call(api, "POST", "/items", CLAIMANT, json={**ITEM, **approved}, key=new_key())
+    assert code(stolen) == (422, "thumbnail_not_approved")

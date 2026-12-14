@@ -136,8 +136,10 @@ def test_app_shutdown_leaves_an_injected_container_open() -> None:
 def test_app_shutdown_closes_the_container_it_created(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _Client()
     created: list[ServiceContainer] = []
+    signers: list[object] = []
 
-    def make(_settings: Any) -> ServiceContainer:
+    def make(_settings: Any, *, token_signer: object) -> ServiceContainer:
+        signers.append(token_signer)
         container = _container(client, [])
         created.append(container)
         return container
@@ -145,6 +147,7 @@ def test_app_shutdown_closes_the_container_it_created(monkeypatch: pytest.Monkey
     monkeypatch.setattr(main, "ServiceContainer", make)
     app = create_app(settings_for(Environment.PROD))
     assert app.state.services is created[0]
+    assert signers == [app.state.token_signer]  # one signer issues and verifies approvals
     with TestClient(app) as test_client:
         assert test_client.get("/api/v1/ready").status_code == 200
         assert client.closed == 0

@@ -22,6 +22,7 @@ from findback_backend.security.tokens import TokenPurpose, TokenSigner
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
 from findback_backend.services.items import ItemService
+from findback_backend.services.photos import PhotoService
 from findback_backend.services.reports import ReportService
 from findback_backend.services.search import SearchService
 from findback_backend.settings import Environment
@@ -84,6 +85,10 @@ class TicketServices:
 
     @property
     def search(self) -> SearchService:
+        return self._unused()  # type: ignore[no-any-return]
+
+    @property
+    def photos(self) -> PhotoService:
         return self._unused()  # type: ignore[no-any-return]
 
     def ping(self) -> None:

@@ -369,7 +369,7 @@ Access labels: **P** public · **S** signed in · **O** item owner · **F** find
 | Items | `GET /items` | P | – | 100 newest + ported filter semantics |
 | | `GET /items/{id}` | P | – | public fields only |
 | | `POST /items` | S | ✔ | item + secret batch; checks the thumbnail approval token |
-| | `PUT /items/{id}` | O | – | full replace; immutable fields; active→returned only |
+| | `PUT /items/{id}` | O | – | full replace; immutable fields; active→returned only; checks the thumbnail approval token when one is sent |
 | | `DELETE /items/{id}` | O | – | item + secret; claims and chats are left behind (D4, known issue) |
 | | `GET /me/items` | S | – | |
 | | `GET /items/{id}/secret`, `PUT /items/{id}/secret` | O (404 otherwise) | – | |
@@ -509,22 +509,28 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 ### 8.4 Image privacy pipeline (stateless, works with several workers)
 
 **1. `POST /photos/check` (multipart original):**
-- Reject anything over 10 MB.
-- Decode by content (JPEG, PNG or WebP accepted, as in the original), with a decompression-bomb pixel cap.
+- Reject anything over 10 MB (`413 payload_too_large`).
+- Decode by content (JPEG, PNG or WebP accepted, as in the original), with a decompression-bomb pixel cap of **50 million pixels**. Anything else → `422 invalid_image`.
+- At most **2 image jobs** run at the same time per process.
 - Apply EXIF orientation, then resize to fit **640 px**.
 - Run the Ollama vision check and the OpenCV detectors (faces, QR codes and barcodes, card-shaped rectangles). OpenCV results are **suggested regions and advisory only**.
-- Return the result plus a **check token**: an HMAC-SHA256-signed payload `{v, uid, origSha256, result: ok|sensitive|id_or_card|unavailable, exp: now+15min}`.
+- Until the AI providers exist (Phase 8) the result is always `unavailable`: the user must review the photo, and IDs or cards are **not** detected automatically. No release to real users before Phase 8.
+- Return the result, the resized image's width and height (the regions refer to it) plus a **check token**: an HMAC-SHA256-signed payload `{v, uid, origSha256, result: ok|sensitive|id_or_card|unavailable, exp: now+15min}`.
+
+*As built (Phase 7):* the file field is `photo`. `redact` also takes the text fields `checkToken`, `regions` (a JSON array of `{x, y, width, height}` in pixels of the resized image) and `reviewed`. Uploads are read by `api/uploads.py`, never by the framework's form parser, which would write files over 1 MB to disk. Transparent areas become white.
 
 **2. `POST /photos/redact` (multipart original + check token + regions + `reviewed`):**
-- Verify the signature, expiry, `uid` and `sha256(upload) == origSha256`.
+- Verify the signature, expiry, `uid` and `sha256(upload) == origSha256`. If any check fails → `422 photo_check_invalid`.
 - Refuse with `422 id_or_card_blocked` if `result == id_or_card`.
 - Require `reviewed == true`.
-- Apply a Gaussian blur and tint to each region, re-encode as a JPEG starting at quality 0.78 and lowering in steps until it fits **220 KB** (floor 0.35; otherwise `422 thumbnail_too_large`). The new image is built from pixels only, so no EXIF is carried over.
+- Accept at most **50 regions**. Regions are clamped to the image; one entirely outside it → `422 validation_failed`, because ignoring it could publish what it should hide.
+- Apply a Gaussian blur, whose strength grows with the region's size, and a tint to each region, re-encode as a JPEG starting at quality 0.78 and lowering in steps until it fits **220 KB** (floor 0.35; otherwise `422 thumbnail_too_large`). The new image is built from pixels only, so no EXIF is carried over.
 - Return the data URL plus an **approval token** `{v, uid, thumbSha256, checkResult, exp: now+30min}`.
 
-**3. `POST /items` with a thumbnail:**
+**3. `POST /items` or `PUT /items/{id}` with a thumbnail:**
 - Verify the approval token: signature, `exp`, `uid == actor`, `thumbSha256 == sha256(decoded thumbnail)`, and `checkResult != id_or_card`.
 - If any check fails → `422 thumbnail_not_approved`.
+- `POST /items` looks up the idempotency record first, so a retry is answered from it even if the approval has expired since. A `PUT` without a thumbnail keeps the stored one.
 
 **Other properties:**
 - Nothing is cached on the server, and no image is ever stored except the approved thumbnail inside the item.
@@ -597,7 +603,7 @@ Every phase ends with: all tests passing, `ruff` and `mypy` clean, measured Pyth
 | 4 | Repositories and services | Firestore repositories and transactional services, idempotency service; emulator tests for every transaction, idempotency replay/reuse/race, delete behaviour = original (orphans documented in `known_issues.md`). *Needs separate emulator tooling approval (A4).* |
 | 5 | FastAPI core and endpoints | All non-auth, non-photo, non-AI endpoints; error format; CSRF/Origin middleware; route inventory passing; **6 rules tests + e2e flow over HTTP** using test-only ID tokens |
 | 6 | Auth spike + implementation | **6A**: all §5.6 scenarios pass on the emulator; session cookie attributes checked per environment; dev router absent in prod. **6B**: split into 6B-1 and 6B-2 (A5); until both pass the production path is documented as unverified. *Result:* 6A passed, except "Streamlit reads the cookie", which moves to Phase 10 (D9-3); the tampered-cookie case is proven offline (§5.6). 6B-1: L1 to L8 passed live, L9 offline only. 6B-2: deferred, not started. |
-| 7 | Image privacy pipeline | `/photos/check`, `/photos/redact`, approval check in `POST /items`; EXIF, 640 px, 220 KB, blur and ID/card tests; token attack tests |
+| 7 | Image privacy pipeline | `/photos/check`, `/photos/redact`, approval check in `POST /items` and `PUT /items/{id}`; EXIF, 640 px, 220 KB, blur and ID/card tests; token attack tests |
 | 8 | AI providers, routing, privacy guard | Six tasks + endpoints with parity behaviour; LOCAL_ONLY proven never to touch the cloud; PRIVATE parts refused; consent rule; `matching_unavailable`; Ollama loopback rule |
 | 9 | Notifications | Deterministic IDs; transactional uniqueness under parallel sends; tests proving no private fields |
 | 10 | Streamlit frontend + API client | Typed client; navigation and sign-in bootstrap; Home, Browse (smart search + consent), Item detail, My posts, Post wizard with the simplest working redaction editor (D2: regions suggested by OpenCV plus number inputs and a live preview; a third-party component only if this proves unusable), Privacy (new wording), notification badge; AppTest suites |

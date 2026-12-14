@@ -25,6 +25,7 @@ from httpx import Response
 from findback_backend.api.container import ServiceContainer
 from findback_backend.main import create_app
 from findback_backend.repositories.firestore_client import build_client
+from findback_backend.security.tokens import TokenSigner
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
 from findback_backend.services.items import ItemService
@@ -81,6 +82,7 @@ def emulator_http() -> Iterator[httpx.Client]:
 class Services:
     client: firestore.Client
     clock: FakeClock
+    signer: TokenSigner
     items: ItemService
     claims: ClaimService
     chats: ChatService
@@ -100,10 +102,12 @@ def db(emulator_env: dict[str, str], emulator_http: httpx.Client) -> Iterator[fi
 @pytest.fixture
 def svc(db: firestore.Client) -> Services:
     clock = FakeClock()
+    signer = TokenSigner({"k1": b"k" * 32}, "k1", clock=clock)
     return Services(
         client=db,
         clock=clock,
-        items=ItemService(db, clock),
+        signer=signer,
+        items=ItemService(db, clock, signer),
         claims=ClaimService(db, clock),
         chats=ChatService(db, clock),
         reports=ReportService(db, clock),
@@ -120,10 +124,16 @@ def api(svc: Services) -> TestClient:
     """
     settings = settings_for(Environment.TEST)
     container = ServiceContainer(
-        settings, client_factory=lambda _settings: svc.client, clock=svc.clock
+        settings,
+        client_factory=lambda _settings: svc.client,
+        clock=svc.clock,
+        token_signer=svc.signer,
     )
     app = create_app(
-        settings, verifier=FakeVerifier([FINDER, CLAIMANT, ATTACKER]), services=container
+        settings,
+        verifier=FakeVerifier([FINDER, CLAIMANT, ATTACKER]),
+        services=container,
+        token_signer=svc.signer,
     )
     client = TestClient(app)
     client.event_hooks = {"response": [_check_error_response]}

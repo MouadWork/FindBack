@@ -4,9 +4,10 @@ Ports the original ``createItemPost``, ``updateItemPost``, ``deleteItemPost``,
 ``getItemById``, ``getItemSecret`` and ``listItemsByOwner``, with every write checked
 by the Phase 3 policies against state re-read inside a transaction.
 
-Thumbnails: the approval token check arrives in Phase 7, so until then any request
-that carries a thumbnail is refused (``thumbnail_not_approved``, decision P4-7). A
-replace without a thumbnail keeps the stored one, as in the original.
+Thumbnails (architecture section 8.4): create and replace accept one only with the
+approval token issued for exactly that image and user, otherwise they refuse with
+``thumbnail_not_approved``. A replace without a thumbnail keeps the stored one, as in
+the original.
 """
 
 from dataclasses import replace
@@ -34,6 +35,8 @@ from findback_backend.repositories.firestore_client import run_transaction
 from findback_backend.repositories.idempotency import IdempotencyRepository
 from findback_backend.repositories.items import ItemRepository
 from findback_backend.repositories.secrets import SecretRepository
+from findback_backend.security.photo_tokens import InvalidPhotoTokenError, verify_approval
+from findback_backend.security.tokens import TokenSigner
 from findback_backend.services import idempotency
 from findback_backend.services.errors import ServiceError, check
 from findback_backend.services.idempotency import IdempotencyService, Idempotent
@@ -71,25 +74,34 @@ def item_public(item: Item) -> ItemPublic:
     )
 
 
-def _refuse_thumbnail(thumbnail: str | None, rule: str) -> None:
-    if thumbnail is not None:
-        raise ServiceError(DenyReason.INVALID_REQUEST, rule, ErrorCode.THUMBNAIL_NOT_APPROVED)
-
-
 class ItemService:
-    def __init__(self, client: firestore.Client, clock: Clock) -> None:
+    def __init__(self, client: firestore.Client, clock: Clock, signer: TokenSigner) -> None:
         self._client = client
         self._clock = clock
+        self._signer = signer
         self._items = ItemRepository(client)
         self._secrets = SecretRepository(client)
         self._idempotency = IdempotencyService(IdempotencyRepository(client))
+
+    def _check_thumbnail(
+        self, actor: Actor, request: ItemCreateRequest | ItemUpdateRequest, rule: str
+    ) -> None:
+        if request.thumbnail_data_url is None:
+            return
+        try:
+            verify_approval(
+                self._signer, request.approval_token, actor.uid, request.thumbnail_data_url
+            )
+        except InvalidPhotoTokenError:
+            raise ServiceError(
+                DenyReason.INVALID_REQUEST, rule, ErrorCode.THUMBNAIL_NOT_APPROVED
+            ) from None
 
     def create(
         self, actor: Actor, request: ItemCreateRequest, idempotency_key: str | None
     ) -> Idempotent[CreatedResponse]:
         """``POST /items``: the item and, for found items or non-empty notes, its secret."""
         scope = idempotency.scope(actor, OPERATION_CREATE, idempotency_key, request, {})
-        _refuse_thumbnail(request.thumbnail_data_url, "items.create.thumbnail_approved")
         now = self._clock.now_ms()
         item = Item(
             id=self._items.new_id(),
@@ -104,6 +116,7 @@ class ItemService:
             date=request.date,
             status=ItemStatus.ACTIVE,
             questions=tuple(request.questions),
+            thumbnail_data_url=request.thumbnail_data_url,
             created_at=now,
             updated_at=now,
         )
@@ -118,6 +131,8 @@ class ItemService:
             started = self._idempotency.begin(tx, scope, now, CreatedResponse)
             if isinstance(started, Idempotent):
                 return started
+            # After the replay: a retry gets its stored answer even once its token expired.
+            self._check_thumbnail(actor, request, "items.create.thumbnail_approved")
             self._items.create(tx, item)
             if secret is not None:
                 self._secrets.put(tx, secret)
@@ -140,13 +155,14 @@ class ItemService:
 
     def replace(self, actor: Actor, item_id: str, request: ItemUpdateRequest) -> ItemPublic:
         """``PUT /items/{id}``: full replace of editable fields (original ``updateItemPost``)."""
-        _refuse_thumbnail(request.thumbnail_data_url, "items.update.thumbnail_approved")
+        self._check_thumbnail(actor, request, "items.update.thumbnail_approved")
         now = self._clock.now_ms()
 
         def work(tx: Transaction) -> Item:
             current = self._items.get(item_id, tx)
+            base = current if current is not None else _placeholder(item_id)
             proposed = replace(
-                current if current is not None else _placeholder(item_id),
+                base,
                 title=request.title,
                 category=request.category,
                 color=request.color,
@@ -155,6 +171,7 @@ class ItemService:
                 date=request.date,
                 status=request.status,
                 questions=tuple(request.questions),
+                thumbnail_data_url=request.thumbnail_data_url or base.thumbnail_data_url,
                 updated_at=now,
             )
             check(can_update_item(actor, current, proposed))

@@ -31,6 +31,7 @@ from findback_backend.api.errors import (
     ErrorKind,
     error_response,
 )
+from findback_contracts.limits import PHOTO_MAX_BYTES
 
 logger = logging.getLogger("findback.api")
 
@@ -47,6 +48,9 @@ SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
 
 DEFAULT_BODY_LIMIT = 64 * 1024
 ITEM_BODY_LIMIT = 448 * 1024  # an item may carry a thumbnail of up to 350,000 characters
+# A photo upload: the file (checked against PHOTO_MAX_BYTES by the route) plus the
+# multipart framing, the check token and the regions.
+PHOTO_BODY_LIMIT = PHOTO_MAX_BYTES + 64 * 1024
 
 
 def _state(scope: Scope) -> MutableMapping[str, Any]:
@@ -203,12 +207,15 @@ class BodyLimitMiddleware:
         self.app = app
         self._item_create = f"{api_prefix}/items"
         self._item_replace = re.compile(rf"{re.escape(api_prefix)}/items/[^/]+")
+        self._photo_uploads = {f"{api_prefix}/photos/check", f"{api_prefix}/photos/redact"}
 
     def limit_for(self, method: str, path: str) -> int:
         if (method == "POST" and path == self._item_create) or (
             method == "PUT" and self._item_replace.fullmatch(path)
         ):
             return ITEM_BODY_LIMIT
+        if method == "POST" and path in self._photo_uploads:
+            return PHOTO_BODY_LIMIT
         return DEFAULT_BODY_LIMIT
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

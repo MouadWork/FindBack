@@ -21,6 +21,9 @@ class ErrorCode(StrEnum):
     ID_OR_CARD_BLOCKED = "id_or_card_blocked"
     THUMBNAIL_TOO_LARGE = "thumbnail_too_large"
     THUMBNAIL_NOT_APPROVED = "thumbnail_not_approved"
+    # Phase 7: an upload that is not a usable image; a refused photo check token.
+    INVALID_IMAGE = "invalid_image"
+    PHOTO_CHECK_INVALID = "photo_check_invalid"
     # Generic codes (Phase 5).
     UNAUTHENTICATED = "unauthenticated"
     FORBIDDEN = "forbidden"

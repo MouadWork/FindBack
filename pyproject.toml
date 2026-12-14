@@ -20,6 +20,11 @@ dependencies = [
     "google-auth==2.63.4",
     "cryptography==51.0.1",
     "requests==2.34.2",
+    # Phase 7: image privacy pipeline, approved 2026-12-14. OpenCV stays on 4.x.
+    "pillow==13.0.0",
+    "opencv-python-headless==4.14.0.94",
+    "numpy==2.5.5",
+    "python-multipart==0.0.34",
 ]
 
 [dependency-groups]

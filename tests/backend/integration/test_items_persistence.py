@@ -9,8 +9,9 @@ from findback_backend.policies.decision import DenyReason
 from findback_backend.repositories.claims import ClaimRepository
 from findback_backend.repositories.items import ItemRepository
 from findback_backend.repositories.secrets import SecretRepository
+from findback_backend.security.photo_tokens import issue_approval_token
 from findback_backend.services.errors import ServiceError
-from findback_contracts.enums import ItemStatus, ItemType
+from findback_contracts.enums import ItemStatus, ItemType, PhotoCheckResult
 from findback_contracts.errors import ErrorCode
 from findback_contracts.items import ItemUpdateRequest
 from findback_contracts.search import ItemSearchFilters
@@ -28,7 +29,12 @@ from tests.backend.integration.conftest import Services
 
 pytestmark = pytest.mark.integration
 
-THUMB = "data:image/jpeg;base64,AAAA"
+THUMB = "data:image/jpeg;base64,AAAA"  # three zero bytes
+NEW_THUMB = "data:image/jpeg;base64,AAAB"
+
+
+def approval(svc: Services, actor: Actor = FINDER, thumbnail: bytes = b"\0\0\0") -> str:
+    return issue_approval_token(svc.signer, actor.uid, thumbnail, PhotoCheckResult.UNAVAILABLE)
 
 
 def _update(**changes: object) -> ItemUpdateRequest:
@@ -82,11 +88,38 @@ def test_secret_written_for_found_or_non_empty_notes(
     assert (SecretRepository(svc.client).get(item_id) is not None) is has_secret
 
 
-def test_create_with_thumbnail_is_refused_until_phase_7(svc: Services) -> None:
-    with pytest.raises(ServiceError) as info:
-        svc.items.create(FINDER, item_request(thumbnailDataUrl=THUMB, approvalToken="t"), key())
-    assert info.value.code is ErrorCode.THUMBNAIL_NOT_APPROVED
+def test_create_stores_an_approved_thumbnail(svc: Services) -> None:
+    request = item_request(thumbnailDataUrl=THUMB, approvalToken=approval(svc))
+    item_id = svc.items.create(FINDER, request, key()).response.id
+    assert svc.items.get(None, item_id).thumbnail_data_url == THUMB
+
+
+def test_create_refuses_a_thumbnail_without_a_valid_approval(svc: Services) -> None:
+    used_key = key()
+    for token in ("t", approval(svc, CLAIMANT), approval(svc, thumbnail=b"other")):
+        request = item_request(thumbnailDataUrl=THUMB, approvalToken=token)
+        with pytest.raises(ServiceError) as info:
+            svc.items.create(FINDER, request, used_key)
+        assert info.value.code is ErrorCode.THUMBNAIL_NOT_APPROVED
+        assert info.value.rule == "items.create.thumbnail_approved"
     assert ItemRepository(svc.client).newest() == []
+    # A refusal stores nothing, so the same key still works once the photo is approved.
+    request = item_request(thumbnailDataUrl=THUMB, approvalToken=approval(svc))
+    assert not svc.items.create(FINDER, request, used_key).replayed
+
+
+def test_retry_is_replayed_after_the_approval_expired(svc: Services) -> None:
+    request = item_request(thumbnailDataUrl=THUMB, approvalToken=approval(svc))
+    used_key = key()
+    first = svc.items.create(FINDER, request, used_key)
+    svc.clock.advance(31 * 60 * 1000)
+    again = svc.items.create(FINDER, request, used_key)
+    assert again.replayed
+    assert again.response == first.response
+    with pytest.raises(ServiceError) as info:  # a new post needs a valid approval
+        svc.items.create(FINDER, request, key())
+    assert info.value.code is ErrorCode.THUMBNAIL_NOT_APPROVED
+    assert len(ItemRepository(svc.client).newest()) == 1
 
 
 def test_missing_item_is_not_found(svc: Services) -> None:
@@ -143,7 +176,7 @@ def test_returned_item_stays_returned(svc: Services) -> None:
     svc.items.replace(FINDER, item_id, _update(status="returned", color="dark grey"))
 
 
-def test_replace_keeps_stored_thumbnail_and_refuses_new_one(svc: Services) -> None:
+def test_replace_keeps_stored_thumbnail_and_refuses_unapproved_one(svc: Services) -> None:
     item_id = found_item(svc)
     items = ItemRepository(svc.client)
     stored = items.get(item_id)
@@ -155,8 +188,23 @@ def test_replace_keeps_stored_thumbnail_and_refuses_new_one(svc: Services) -> No
     assert after is not None
     assert after.thumbnail_data_url == THUMB
     with pytest.raises(ServiceError) as info:
-        svc.items.replace(FINDER, item_id, _update(thumbnailDataUrl=THUMB, approvalToken="t"))
+        svc.items.replace(FINDER, item_id, _update(thumbnailDataUrl=NEW_THUMB, approvalToken="t"))
     assert info.value.code is ErrorCode.THUMBNAIL_NOT_APPROVED
+    assert info.value.rule == "items.update.thumbnail_approved"
+    assert svc.items.get(None, item_id).thumbnail_data_url == THUMB
+
+
+def test_replace_stores_an_approved_thumbnail_for_the_owner_only(svc: Services) -> None:
+    item_id = found_item(svc)
+    token = approval(svc, thumbnail=b"\0\0\1")
+    update = _update(thumbnailDataUrl=NEW_THUMB, approvalToken=token)
+    assert svc.items.replace(FINDER, item_id, update).thumbnail_data_url == NEW_THUMB
+    assert svc.items.get(None, item_id).thumbnail_data_url == NEW_THUMB
+    own = _update(thumbnailDataUrl=THUMB, approvalToken=approval(svc, CLAIMANT))
+    with pytest.raises(ServiceError) as info:  # approved for its sender, but not their item
+        svc.items.replace(CLAIMANT, item_id, own)
+    assert info.value.reason is DenyReason.FORBIDDEN
+    assert svc.items.get(None, item_id).thumbnail_data_url == NEW_THUMB
 
 
 def test_delete_removes_item_and_secret_but_leaves_claims_and_chats(svc: Services) -> None:

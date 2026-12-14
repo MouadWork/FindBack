@@ -13,7 +13,17 @@ from dataclasses import dataclass
 
 from fastapi import APIRouter, FastAPI
 
-from findback_backend.api.routers import auth, auth_dev, chats, claims, items, me, ops, reports
+from findback_backend.api.routers import (
+    auth,
+    auth_dev,
+    chats,
+    claims,
+    items,
+    me,
+    ops,
+    photos,
+    reports,
+)
 from findback_backend.settings import EMULATOR_PROFILES, Environment
 
 API_PREFIX = "/api/v1"
@@ -52,6 +62,7 @@ ROUTER_SPECS: tuple[RouterSpec, ...] = (
     ),
     RouterSpec(name="claims", router=claims.router, environments=ALL_ENVIRONMENTS),
     RouterSpec(name="chats", router=chats.router, environments=ALL_ENVIRONMENTS),
+    RouterSpec(name="photos", router=photos.router, environments=ALL_ENVIRONMENTS),
     RouterSpec(name="reports", router=reports.router, environments=ALL_ENVIRONMENTS),
     # Google sign-in (section 5.1): public browser navigations, in every environment
     # (D7-6); without an OAuth client (dev) they answer 503 oauth_unavailable.

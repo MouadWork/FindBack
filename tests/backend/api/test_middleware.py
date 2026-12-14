@@ -12,6 +12,7 @@ from findback_backend.api.errors import install_error_handlers
 from findback_backend.api.middleware import (
     DEFAULT_BODY_LIMIT,
     ITEM_BODY_LIMIT,
+    PHOTO_BODY_LIMIT,
     BodyLimitMiddleware,
     OriginGuardMiddleware,
     RequestContextMiddleware,
@@ -44,6 +45,8 @@ def _app() -> FastAPI:
 
     @app.post(PREFIX + "/items")
     @app.put(PREFIX + "/items/{item_id}")
+    @app.post(PREFIX + "/photos/check")
+    @app.post(PREFIX + "/photos/redact")
     async def item(request: Request) -> dict[str, int]:
         return {"size": len(await request.body())}
 
@@ -201,6 +204,23 @@ def test_other_item_paths_keep_the_default_limit() -> None:
     assert guard.limit_for("POST", PREFIX + "/items/abc/claims") == DEFAULT_BODY_LIMIT
     assert guard.limit_for("DELETE", PREFIX + "/items/abc") == DEFAULT_BODY_LIMIT
     assert guard.limit_for("PUT", PREFIX + "/items/abc") == ITEM_BODY_LIMIT
+
+
+def test_only_the_two_photo_uploads_have_the_photo_limit(client: TestClient) -> None:
+    assert PHOTO_BODY_LIMIT == 10 * 1024 * 1024 + 64 * 1024
+    for path in ("/photos/check", "/photos/redact"):
+        ok = client.post(PREFIX + path, content=b"x" * PHOTO_BODY_LIMIT)
+        assert ok.json() == {"size": PHOTO_BODY_LIMIT}
+        big = client.post(PREFIX + path, content=b"x" * (PHOTO_BODY_LIMIT + 1))
+        assert (big.status_code, big.json()["code"]) == (413, "payload_too_large")
+    guard = BodyLimitMiddleware(_app(), api_prefix=PREFIX)
+    for method, path in (
+        ("PUT", "/photos/check"),
+        ("POST", "/photos/describe"),
+        ("POST", "/photos/check/x"),
+        ("POST", "/photos"),
+    ):
+        assert guard.limit_for(method, PREFIX + path) == DEFAULT_BODY_LIMIT
 
 
 def test_streamed_bodies_without_length_are_counted(client: TestClient) -> None:

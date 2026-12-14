@@ -86,7 +86,11 @@ def test_every_deny_reason_is_mapped() -> None:
     [
         (ErrorCode.IDEMPOTENCY_KEY_REQUIRED, 400),
         (ErrorCode.IDEMPOTENCY_KEY_REUSED, 422),
-        (ErrorCode.THUMBNAIL_NOT_APPROVED, 400),
+        (ErrorCode.THUMBNAIL_NOT_APPROVED, 422),
+        (ErrorCode.THUMBNAIL_TOO_LARGE, 422),
+        (ErrorCode.ID_OR_CARD_BLOCKED, 422),
+        (ErrorCode.INVALID_IMAGE, 422),
+        (ErrorCode.PHOTO_CHECK_INVALID, 422),
         (ErrorCode.CLAIM_EXISTS, 409),
     ],
 )

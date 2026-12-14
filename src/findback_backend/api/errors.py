@@ -83,8 +83,21 @@ IDEMPOTENCY_KEY_REUSED = ErrorKind(
     ErrorCode.IDEMPOTENCY_KEY_REUSED,
     "This Idempotency-Key was already used for a different request.",
 )
+# Photo pipeline (architecture section 8.4): every refusal is a 422.
 THUMBNAIL_NOT_APPROVED = ErrorKind(
-    400, ErrorCode.THUMBNAIL_NOT_APPROVED, "The thumbnail has not been approved."
+    422, ErrorCode.THUMBNAIL_NOT_APPROVED, "The thumbnail has not been approved."
+)
+THUMBNAIL_TOO_LARGE = ErrorKind(
+    422, ErrorCode.THUMBNAIL_TOO_LARGE, "The photo could not be made small enough."
+)
+ID_OR_CARD_BLOCKED = ErrorKind(
+    422, ErrorCode.ID_OR_CARD_BLOCKED, "Photos of IDs or bank cards cannot be posted."
+)
+INVALID_IMAGE = ErrorKind(
+    422, ErrorCode.INVALID_IMAGE, "The file is not a supported JPEG, PNG or WebP image."
+)
+PHOTO_CHECK_INVALID = ErrorKind(
+    422, ErrorCode.PHOTO_CHECK_INVALID, "The photo must be checked again."
 )
 
 # A policy refusal, by reason (P5-2: INVALID_STATE -> 409, INVALID_REQUEST -> 400).
@@ -103,6 +116,11 @@ BY_CODE: dict[ErrorCode, ErrorKind] = {
     ErrorCode.IDEMPOTENCY_KEY_REQUIRED: IDEMPOTENCY_KEY_REQUIRED,
     ErrorCode.IDEMPOTENCY_KEY_REUSED: IDEMPOTENCY_KEY_REUSED,
     ErrorCode.THUMBNAIL_NOT_APPROVED: THUMBNAIL_NOT_APPROVED,
+    ErrorCode.THUMBNAIL_TOO_LARGE: THUMBNAIL_TOO_LARGE,
+    ErrorCode.ID_OR_CARD_BLOCKED: ID_OR_CARD_BLOCKED,
+    ErrorCode.INVALID_IMAGE: INVALID_IMAGE,
+    ErrorCode.PHOTO_CHECK_INVALID: PHOTO_CHECK_INVALID,
+    ErrorCode.VALIDATION_FAILED: VALIDATION_FAILED,
 }
 
 # Framework HTTP errors (unknown route, wrong method, body too large, ...).

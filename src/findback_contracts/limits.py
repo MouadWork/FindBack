@@ -29,6 +29,11 @@ QUESTION_MAX: Final = 200
 THUMBNAIL_MAX_CHARS: Final = 350_000
 THUMBNAIL_PREFIXES: Final = ("data:image/jpeg;base64,", "data:image/png;base64,")
 
+# Photo uploads (architecture section 8.4)
+PHOTO_MAX_BYTES: Final = 10 * 1024 * 1024
+PHOTO_MAX_PIXELS: Final = 50_000_000
+PHOTO_REGIONS_MAX: Final = 50
+
 # Item secrets (original rules)
 SECRET_MAX: Final = 2000
 

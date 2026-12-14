@@ -14,16 +14,25 @@ from google.cloud import firestore
 
 from findback_backend.domain.clock import Clock, SystemClock
 from findback_backend.repositories.firestore_client import build_client
+from findback_backend.security.tokens import TokenSigner
 from findback_backend.services.auth_tickets import AuthTicketService, TicketConsumer
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
 from findback_backend.services.items import ItemService
+from findback_backend.services.photos import PhotoService
 from findback_backend.services.reports import ReportService
 from findback_backend.services.search import SearchService
 from findback_backend.settings import Settings
 
 READY_PROBE_COLLECTION = "items"
 READY_PROBE_TIMEOUT_SECONDS = 2.0
+SIGNING_KEY_ID = "k1"  # D7-1: a single key; no rotation setting yet
+
+
+def token_signer_for(settings: Settings, clock: Clock | None = None) -> TokenSigner:
+    """The signer over the configured key (P6-4; a random per-process key in dev/test)."""
+    keys = {SIGNING_KEY_ID: settings.effective_token_signing_key}
+    return TokenSigner(keys, SIGNING_KEY_ID, clock=clock)
 
 
 class Services(Protocol):
@@ -40,6 +49,8 @@ class Services(Protocol):
     @property
     def search(self) -> SearchService: ...
     @property
+    def photos(self) -> PhotoService: ...
+    @property
     def auth_tickets(self) -> TicketConsumer: ...
 
     def ping(self) -> None:
@@ -47,9 +58,9 @@ class Services(Protocol):
 
 
 class _Built:
-    def __init__(self, client: firestore.Client, clock: Clock) -> None:
+    def __init__(self, client: firestore.Client, clock: Clock, signer: TokenSigner) -> None:
         self.client = client
-        self.items = ItemService(client, clock)
+        self.items = ItemService(client, clock, signer)
         self.claims = ClaimService(client, clock)
         self.chats = ChatService(client, clock)
         self.reports = ReportService(client, clock)
@@ -70,17 +81,22 @@ class ServiceContainer:
         *,
         client_factory: Callable[[Settings], firestore.Client] = build_client,
         clock: Clock | None = None,
+        token_signer: TokenSigner | None = None,
     ) -> None:
         self._settings = settings
         self._client_factory = client_factory
         self._clock: Clock = clock if clock is not None else SystemClock()
+        self._signer = token_signer or token_signer_for(settings, self._clock)
+        self._photos = PhotoService(self._signer)
         self._lock = threading.Lock()
         self._built: _Built | None = None
 
     def _get(self) -> _Built:
         with self._lock:
             if self._built is None:
-                self._built = _Built(self._client_factory(self._settings), self._clock)
+                self._built = _Built(
+                    self._client_factory(self._settings), self._clock, self._signer
+                )
             return self._built
 
     @property
@@ -102,6 +118,11 @@ class ServiceContainer:
     @property
     def search(self) -> SearchService:
         return self._get().search
+
+    @property
+    def photos(self) -> PhotoService:
+        """Never needs Firestore, so it does not build the client."""
+        return self._photos
 
     @property
     def auth_tickets(self) -> AuthTicketService:

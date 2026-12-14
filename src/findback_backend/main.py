@@ -5,6 +5,7 @@ an app exists. Run with ``uvicorn --factory findback_backend.main:create_app``
 (uvicorn is added in a later phase).
 """
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -12,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.telemetry import TelemetryConfig
 
 from findback_backend.api.actor import ActorVerifier
-from findback_backend.api.container import ServiceContainer, Services
+from findback_backend.api.container import ServiceContainer, Services, token_signer_for
 from findback_backend.api.errors import install_error_handlers
 from findback_backend.api.middleware import (
     BodyLimitMiddleware,
@@ -21,6 +22,7 @@ from findback_backend.api.middleware import (
 )
 from findback_backend.api.registry import API_PREFIX, ROUTER_SPECS, mount_routers
 from findback_backend.api.routers.auth import LOGOUT_COMPLETE_PATH
+from findback_backend.api.routers.photos import MAX_IMAGE_JOBS
 from findback_backend.auth.firebase_identity import FirebaseIdentity
 from findback_backend.auth.google_oauth import GoogleOAuthClient, HttpGoogleOAuthClient
 from findback_backend.auth.sessions import (
@@ -37,7 +39,6 @@ APP_VERSION = "0.1.0"
 DOCS_PATH = "/api/docs"
 OPENAPI_PATH = "/api/openapi.json"
 DEV_LOGIN_PATH = "/auth/dev/login"
-SIGNING_KEY_ID = "k1"  # D7-1: a single key; no rotation setting yet
 
 # FastAPI's built-in OpenTelemetry support is switched off completely. An explicit
 # value overrides FASTAPI_OTEL_AUTO_CONFIGURE, so environment variables cannot turn
@@ -79,10 +80,12 @@ def create_app(
     """
     resolved = settings if settings is not None else load_settings()
     docs_enabled = resolved.api_docs_enabled
+    if token_signer is None:
+        token_signer = token_signer_for(resolved)
     owned: ServiceContainer | None = None
     container: Services
     if services is None:
-        owned = ServiceContainer(resolved)
+        owned = ServiceContainer(resolved, token_signer=token_signer)
         container = owned
     else:
         container = services
@@ -97,10 +100,6 @@ def create_app(
                 FirebaseIdentity.from_settings(resolved),
                 ttl_seconds=resolved.session_ttl_seconds,
             )
-    if token_signer is None:
-        token_signer = TokenSigner(
-            {SIGNING_KEY_ID: resolved.effective_token_signing_key}, SIGNING_KEY_ID
-        )
     if google_oauth is None:
         google_oauth = HttpGoogleOAuthClient.from_settings(resolved)
     # P6-7: the dev login form posts from the backend's own origin (dev/test only).
@@ -133,6 +132,7 @@ def create_app(
     app.state.token_signer = token_signer
     app.state.google_oauth = google_oauth
     app.state.services = container
+    app.state.image_jobs = asyncio.Semaphore(MAX_IMAGE_JOBS)
     install_error_handlers(app)
     # Added innermost first: RequestContextMiddleware ends up outermost.
     app.add_middleware(BodyLimitMiddleware, api_prefix=API_PREFIX)

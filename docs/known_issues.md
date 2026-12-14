@@ -96,10 +96,25 @@ the API can stop answering until Firestore is back. `GET /ready` is the exceptio
 it tries once with a 2 s deadline and answers 503 at once. Shorter deadlines for
 service calls would change Phase 4 behaviour and are left for an approved change.
 
-### Thumbnails are refused until Phase 7 (decision P4-7)
-Any create or replace request that carries a thumbnail is refused with
-`thumbnail_not_approved`, because the approval-token check arrives with the photo
-pipeline in Phase 7. A replace without a thumbnail keeps the stored one.
+### The photo check cannot judge photos until Phase 8 (Phase 7 decision)
+`POST /photos/check` always answers `unavailable`, because there is no AI provider yet.
+IDs and bank cards are therefore not blocked automatically: the user's own review is the
+only protection. The regions suggested by OpenCV are advice. They miss faces seen from the
+side, small or blurred codes and cards without clear edges, and they can mark harmless
+objects. No release to real users before Phase 8.
+
+### Photo uploads are not limited per user (new, Phase 7)
+A photo is held in memory (up to 10 MB) while it is read and while it waits for one of the
+two image jobs. Many signed-in uploads at once can use a lot of memory. Rate limits
+(architecture section 7.3) are not built yet.
+
+### Colour profiles are dropped (new, Phase 7)
+Photos are treated as sRGB and their colour profile is removed with the other metadata, so
+wide-gamut phone photos can look slightly less saturated.
+
+### An approval can be used more than once (new, Phase 7)
+Approval tokens are stateless (architecture section 8.4): for 30 minutes the same user
+can use one for several items, always with exactly the approved thumbnail.
 
 ### Heavy contention can fail a request without writing (new)
 Firestore retries a transaction that loses a lock conflict at commit. If many
