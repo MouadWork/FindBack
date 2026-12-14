@@ -17,6 +17,9 @@ def settings_for(env: Environment) -> Settings:
                 "env": "prod",
                 "firebase_project_id": PROJECT_BY_ENV[env],
                 "frontend_origin": "https://findback.example.edu",
+                "backend_public_url": "https://api.findback.example.edu",
+                "firebase_web_api_key": "web-api-key-value",
+                "token_signing_key": "test-signing-key-0123456789abcdefghij",
                 "google_oauth_client_id": "client-id.apps.googleusercontent.com",
                 "google_oauth_client_secret": "client-secret-value",
             }

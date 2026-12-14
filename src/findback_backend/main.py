@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.telemetry import TelemetryConfig
 
-from findback_backend.api.actor import ActorVerifier, RejectAllVerifier
+from findback_backend.api.actor import ActorVerifier
 from findback_backend.api.container import ServiceContainer, Services
 from findback_backend.api.errors import install_error_handlers
 from findback_backend.api.middleware import (
@@ -20,12 +20,24 @@ from findback_backend.api.middleware import (
     RequestContextMiddleware,
 )
 from findback_backend.api.registry import API_PREFIX, ROUTER_SPECS, mount_routers
+from findback_backend.api.routers.auth import LOGOUT_COMPLETE_PATH
+from findback_backend.auth.firebase_identity import FirebaseIdentity
+from findback_backend.auth.google_oauth import GoogleOAuthClient, HttpGoogleOAuthClient
+from findback_backend.auth.sessions import (
+    FirebaseAdminAuth,
+    SessionIssuer,
+    firebase_admin_auth_for,
+    session_verifier_for,
+)
+from findback_backend.security.tokens import TokenSigner
 from findback_backend.settings import Settings, load_settings
 
 APP_TITLE = "FindBack API"
 APP_VERSION = "0.1.0"
 DOCS_PATH = "/api/docs"
 OPENAPI_PATH = "/api/openapi.json"
+DEV_LOGIN_PATH = "/auth/dev/login"
+SIGNING_KEY_ID = "k1"  # D7-1: a single key; no rotation setting yet
 
 # FastAPI's built-in OpenTelemetry support is switched off completely. An explicit
 # value overrides FASTAPI_OTEL_AUTO_CONFIGURE, so environment variables cannot turn
@@ -44,15 +56,26 @@ def create_app(
     *,
     verifier: ActorVerifier | None = None,
     services: Services | None = None,
+    session_issuer: SessionIssuer | None = None,
+    token_signer: TokenSigner | None = None,
+    google_oauth: GoogleOAuthClient | None = None,
 ) -> FastAPI:
     """Build the backend app for a validated configuration.
 
-    ``verifier`` defaults to ``RejectAllVerifier``: until sign-in arrives (Phase 6)
-    no bearer token is accepted in any environment. Tests pass their own verifier.
+    ``verifier`` defaults to the Firebase session verifier (P6-3) in every environment:
+    every bearer token is checked with ``check_revoked=True``; raw ID tokens are also
+    accepted in ``test`` only. The app creates its firebase-admin connection on first
+    use and closes it on shutdown. A verifier passed in (tests) stays the caller's.
     ``services`` defaults to a lazy ``ServiceContainer`` (no Firestore connection
     until a request needs one), which the app owns and closes on shutdown. Services
-    passed in stay owned by the caller and are never closed by the app. CORS is
-    deliberately not configured (section 5.3).
+    passed in stay owned by the caller and are never closed by the app.
+    ``session_issuer`` (sign-in steps 4 to 6) defaults to ``SessionIssuer`` over the
+    same firebase-admin connection and ``FirebaseIdentity`` (``signInWithIdp``).
+    ``token_signer`` defaults to a ``TokenSigner`` over the configured signing key
+    (P6-4; a random per-process key in dev/test when none is set). ``google_oauth``
+    defaults to the real Google client when an OAuth client is configured (prod) and
+    to none otherwise, so Google sign-in answers ``503 oauth_unavailable`` (D7-6);
+    tests pass a fake. CORS is deliberately not configured (section 5.3).
     """
     resolved = settings if settings is not None else load_settings()
     docs_enabled = resolved.api_docs_enabled
@@ -63,12 +86,35 @@ def create_app(
         container = owned
     else:
         container = services
+    owned_auth: FirebaseAdminAuth | None = None
+    if verifier is None or session_issuer is None:
+        owned_auth = firebase_admin_auth_for(resolved)  # connects lazily, on first use
+        if verifier is None:
+            verifier = session_verifier_for(resolved, owned_auth)
+        if session_issuer is None:
+            session_issuer = SessionIssuer(
+                owned_auth,
+                FirebaseIdentity.from_settings(resolved),
+                ttl_seconds=resolved.session_ttl_seconds,
+            )
+    if token_signer is None:
+        token_signer = TokenSigner(
+            {SIGNING_KEY_ID: resolved.effective_token_signing_key}, SIGNING_KEY_ID
+        )
+    if google_oauth is None:
+        google_oauth = HttpGoogleOAuthClient.from_settings(resolved)
+    # P6-7: the dev login form posts from the backend's own origin (dev/test only).
+    extra_origins: dict[str, tuple[str, ...]] = {}
+    if resolved.dev_routes_enabled:
+        extra_origins[API_PREFIX + DEV_LOGIN_PATH] = (resolved.effective_backend_public_url,)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
         if owned is not None:
             owned.close()
+        if owned_auth is not None:
+            owned_auth.close()
 
     app = FastAPI(
         title=APP_TITLE,
@@ -82,12 +128,21 @@ def create_app(
     )
     app.state.settings = resolved
     app.state.api_prefix = API_PREFIX
-    app.state.verifier = verifier if verifier is not None else RejectAllVerifier()
+    app.state.verifier = verifier
+    app.state.session_issuer = session_issuer
+    app.state.token_signer = token_signer
+    app.state.google_oauth = google_oauth
     app.state.services = container
     install_error_handlers(app)
     # Added innermost first: RequestContextMiddleware ends up outermost.
     app.add_middleware(BodyLimitMiddleware, api_prefix=API_PREFIX)
-    app.add_middleware(OriginGuardMiddleware, allowed_origins=resolved.allowed_origins)
+    app.add_middleware(
+        OriginGuardMiddleware,
+        allowed_origins=resolved.allowed_origins,
+        extra_origins=extra_origins,
+        # D8-3: the logout-complete navigation is a GET, checked all the same.
+        guarded_paths=(API_PREFIX + LOGOUT_COMPLETE_PATH,),
+    )
     app.add_middleware(RequestContextMiddleware)
     mount_routers(app, ROUTER_SPECS, resolved.env)
     return app

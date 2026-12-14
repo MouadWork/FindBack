@@ -1,9 +1,10 @@
 """Who is calling: bearer-token verification and the auth-first route class (P5-1, P5-4).
 
-Phase 5 has no sign-in yet (it arrives in Phase 6). The app therefore takes an
-``ActorVerifier``; the default, ``RejectAllVerifier``, refuses every token in every
-environment, so no request can be authenticated until Phase 6 replaces it. Tests
-pass their own verifier to ``create_app``; it exists only under ``tests/``.
+The app takes an ``ActorVerifier``. The default (Phase 6, P6-3) is
+``auth.sessions.SessionVerifier``, which checks every token with Firebase
+(``check_revoked=True``). A verifier may raise ``auth.sessions.AuthUnavailableError``
+when Firebase Auth cannot answer; that becomes 503, never 401. Tests pass their own
+verifier to ``create_app``; test-only verifiers exist only under ``tests/``.
 
 **Authentication before validation.** FastAPI 0.166 reads and decodes the JSON body
 *before* it solves dependencies, so malformed JSON would get ``422`` before a plain
@@ -30,13 +31,16 @@ MAX_TOKEN_LENGTH = 4096  # Firebase session cookies and ID tokens are far shorte
 
 
 class ActorVerifier(Protocol):
-    """Turns a bearer token into an ``Actor``, or ``None`` if the token is not valid."""
+    """Turns a bearer token into an ``Actor``, or ``None`` if the token is not valid.
+
+    Raises ``AuthUnavailableError`` if it cannot decide (an outage, not a refusal).
+    """
 
     def verify(self, token: str) -> Actor | None: ...
 
 
 class RejectAllVerifier:
-    """Default verifier until Phase 6: no token is ever accepted, in any environment."""
+    """Accepts no token at all. Used by tests that need an app nobody can sign in to."""
 
     def verify(self, token: str) -> Actor | None:
         del token
@@ -71,7 +75,7 @@ async def authenticate(request: Request) -> Actor:
     token = bearer_token(request)
     if token is None:
         raise _unauthenticated()
-    # A real verifier (Phase 6) makes blocking network calls: keep it off the event loop.
+    # The session verifier makes blocking network calls: keep it off the event loop.
     actor = await run_in_threadpool(verifier_of(request).verify, token)
     if not isinstance(actor, Actor):
         raise _unauthenticated()

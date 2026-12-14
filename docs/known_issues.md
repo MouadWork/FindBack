@@ -51,13 +51,18 @@ They are not deleted. A Firestore TTL policy on `expiresAt` is a deployment task
 
 ## Behaviour
 
-### No one can sign in until Phase 6 (new, decision P5-1)
-The API authenticates every signed-in route with an `ActorVerifier`. The default,
-`RejectAllVerifier`, refuses every bearer token in every environment, so every
-signed-in endpoint answers `401 unauthenticated` until the Phase 6 sign-in replaces
-it. The Phase 5 tests use a test-only verifier (`tests/fakes/actors.py`) that is
-never part of the application. Public routes (`GET /health`, `GET /ready`,
-`GET /items`, `GET /items/{id}`) work without sign-in.
+### How signed-in requests are authenticated (decision P5-1, replaced in Phase 6)
+The API authenticates every signed-in route with an `ActorVerifier`. Since Phase 6
+the default, in every environment, is the Firebase session verifier (P6-3): each
+bearer token is checked by firebase-admin with `check_revoked=True`, then by the
+backend's own `exp`, `iat`, `auth_time` and `sub` checks. Raw Firebase ID tokens are
+also accepted in `test` only, against the emulator. `RejectAllVerifier`, the Phase 5
+default, is now used only in tests, as are the test-only verifier in
+`tests/fakes/actors.py` and the fakes in `tests/fakes/`; none of them is part of the
+application. Sessions come from Google sign-in (prod) or the dev login (dev/test,
+emulator only). Public routes (`GET /health`, `GET /ready`, `GET /items`,
+`GET /items/{id}`, the sign-in routes and `GET /auth/logout/complete`) work without
+sign-in. Limitations of the sign-in are listed under "Authentication" below.
 
 ### Authentication is checked before the request body (new, decision P5-4)
 FastAPI 0.166 decodes a JSON body before it runs dependencies, so a plain sign-in
@@ -186,6 +191,79 @@ change.
 ### Rate limiting is per process (architecture section 7.3)
 The backend runs as one worker until a shared rate limiter comes with the
 deployment decision (D7).
+
+## Authentication (Phase 6)
+
+### The production sign-in path is not fully verified (architecture A5)
+Phase 6A ran on the Auth emulator, with Google faked. Phase 6B-1 then checked parts of
+the path against real Google and a separate Firebase verification project: live checks
+L1 to L8 passed on 2026-12-13. L9, the whole app in `prod` mode, has passed offline
+only. No real user has ever signed in through Google in a browser; that is Phase 6B-2,
+which has not started. Until it passes, the production sign-in counts as unverified.
+What each check proves, and what is still open, is in `docs/live_verification.md`.
+
+### The Auth emulator checks neither signatures nor expiry (new)
+In emulator mode, firebase-admin accepts a session cookie's claims without checking
+its signature or expiry. The backend's own `exp` and `auth_time` checks cover expiry
+there, but a forged cookie naming another existing user is accepted on the emulator.
+This never applies in production, where firebase-admin checks the RS256 signature;
+that check is proven offline, in production mode with a test key
+(`tests/unit/auth/test_prod_cookie_signature.py`). That test replaces three private
+SDK functions and may need updating after a firebase-admin or google-auth upgrade.
+The emulator also accepts any fake Google token in `signInWithIdp`.
+
+### A session created in the same second as a logout survives it (new)
+Firebase records a revocation (`validSince`) in whole seconds. A session created in
+the same second as `revoke_refresh_tokens` is still accepted afterwards. The tests
+wait for the next second before logging out.
+
+### Every signed-in request calls Firebase (architecture A3)
+`check_revoked=True` means one Auth API call per signed-in request, which adds
+latency and cost.
+
+### Fetching signing certificates (new)
+- Session cookies: firebase-admin fetches Google's public certificates itself, with
+  google-auth's default timeout of 120 s; the 10 s `httpTimeout` does not apply to
+  it. The certificates are cached, and an outage answers 503, not 401, but a cold
+  fetch can hold a worker thread.
+- Google sign-in: the backend fetches Google's certificates with a 10 s timeout and
+  no cache (D7-2), so every sign-in fetches them.
+
+### Production needs Application Default Credentials (deployment)
+firebase-admin loads Application Default Credentials on the first request. Without
+them, every request with a bearer token answers `503 temporarily_unavailable`.
+
+### Logout tickets (new, Phase 6 step 8)
+- A lost write acknowledgement looks like reuse: if Firestore stores the
+  `authTickets` record but the reply is lost, the same ticket is then refused with
+  `?signout=failed`. The session is already revoked, so only clearing that browser's
+  cookie fails.
+- A lost ticket leaves a dead cookie: if Streamlit loses the ticket, the revoked
+  cookie stays in the browser until the next sign-in replaces it. Every API call
+  already refuses it, and a second logout answers 401.
+- A ticket stays usable for its 60 s even after the user signs in again; it only
+  clears a cookie.
+- `authTickets` records are never deleted by the app. A Firestore TTL policy on
+  `expiresAt` is a deployment task; the emulator does not apply TTL policies.
+
+### Logout without a `Referer` (architecture section 5.3)
+`GET /auth/logout/complete` checks `Origin`/`Referer` only when present. A page that
+hides its `Referer` could send a victim's browser there with the attacker's own fresh
+ticket. That clears the session cookie in that browser; nothing is exposed and no
+other session is revoked.
+
+### The dev signing key changes on restart (P6-4)
+In dev and test, without `FINDBACK_TOKEN_SIGNING_KEY`, a random key is made per
+process. A restart therefore breaks a sign-in in progress or an unused logout ticket.
+
+### The dev login page allows inline styles (Phase 6 step 6)
+Its Content-Security-Policy allows `style-src 'unsafe-inline'` for its small built-in
+stylesheet. Scripts are not allowed at all. The page exists only in dev and test.
+
+### Streamlit questions U2 and U4 are open until Phase 10 (D9-3)
+Whether Streamlit can read the HttpOnly session cookie (U2) and whether its link
+button navigates correctly to the sign-in start URL (U4) need the frontend. The
+backend half is proven: the `Set-Cookie` value works as a bearer token.
 
 ## Tooling
 

@@ -3,7 +3,8 @@
 * Routers only translate HTTP: they never import repositories, policies, Firestore
   or Google libraries, so no business rule can be duplicated in a route.
 * Every router uses ``ApiRoute`` (authentication before body parsing, P5-4).
-* CORS is not configured, and the default verifier accepts no token.
+* CORS is not configured, and the default verifier is the Firebase session verifier,
+  which accepts raw ID tokens in ``test`` only (P6-3).
 * Every policy rule ID is a dotted name that error responses never contain (S5).
 """
 
@@ -14,8 +15,9 @@ import pytest
 from fastapi.routing import APIRoute
 from starlette.middleware.cors import CORSMiddleware
 
-from findback_backend.api.actor import ApiRoute, RejectAllVerifier
+from findback_backend.api.actor import ApiRoute
 from findback_backend.api.registry import ROUTER_SPECS
+from findback_backend.auth.sessions import SessionVerifier
 from findback_backend.main import create_app
 from findback_backend.settings import EMULATOR_PROFILES, Environment
 from tests._factories import settings_for
@@ -59,7 +61,7 @@ def test_every_registered_router_uses_the_auth_first_route_class() -> None:
 
 
 @pytest.mark.parametrize("env", list(Environment), ids=lambda env: env.value)
-def test_cors_is_not_configured_and_tokens_are_refused_by_default(
+def test_cors_is_not_configured_and_the_session_verifier_is_the_default(
     env: Environment, request: pytest.FixtureRequest
 ) -> None:
     if env in EMULATOR_PROFILES:
@@ -67,7 +69,8 @@ def test_cors_is_not_configured_and_tokens_are_refused_by_default(
     app = create_app(settings_for(env))
     names = {getattr(m.cls, "__name__", "") for m in app.user_middleware}
     assert CORSMiddleware.__name__ not in names
-    assert isinstance(app.state.verifier, RejectAllVerifier)
+    assert isinstance(app.state.verifier, SessionVerifier)
+    assert app.state.verifier.accepts_id_tokens is (env is Environment.TEST)
 
 
 def test_rule_ids_are_found_by_the_leak_check() -> None:

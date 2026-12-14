@@ -10,9 +10,16 @@ dependencies = [
     "fastapi==0.166.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
-    "httpx==0.29.0",
+    # 0.28.1, not 0.29.0: firebase-admin 7.x requires exactly httpx 0.28.1 (Phase 6, option B).
+    "httpx==0.28.1",
     # Phase 4: Firestore client (repositories), approved under A4.
     "google-cloud-firestore==2.34.2",
+    # Phase 6: Firebase session cookies and revocation (P6-1, option B).
+    "firebase-admin==7.8.0",
+    # Already locked as transitive dependencies; pinned directly in Phase 6 (P6-1).
+    "google-auth==2.63.4",
+    "cryptography==51.0.1",
+    "requests==2.34.2",
 ]
 
 [dependency-groups]
@@ -92,6 +99,12 @@ explicit_package_bases = true
 namespace_packages = true
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
+
+# firebase-admin ships no py.typed marker. Follow its sources instead of skipping them;
+# calls into it stay confined to one adapter module with targeted ignores (Phase 6).
+[[tool.mypy.overrides]]
+module = ["firebase_admin", "firebase_admin.*"]
+follow_untyped_imports = true
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

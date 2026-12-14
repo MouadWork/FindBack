@@ -25,6 +25,7 @@ from google.api_core.exceptions import (
 )
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from findback_backend.auth.sessions import AuthUnavailableError
 from findback_backend.policies.decision import DenyReason
 from findback_backend.repositories.firestore_client import (
     DocumentExistsError,
@@ -70,6 +71,10 @@ TEMPORARILY_UNAVAILABLE = ErrorKind(
     503, ErrorCode.TEMPORARILY_UNAVAILABLE, "Temporarily unavailable. Please retry."
 )
 INTERNAL_ERROR = ErrorKind(500, ErrorCode.INTERNAL_ERROR, "Something went wrong.")
+# P6-8: no Google OAuth client in this environment (dev). Not transient: no Retry-After.
+OAUTH_UNAVAILABLE = ErrorKind(
+    503, ErrorCode.OAUTH_UNAVAILABLE, "Google sign-in is not available here."
+)
 IDEMPOTENCY_KEY_REQUIRED = ErrorKind(
     400, ErrorCode.IDEMPOTENCY_KEY_REQUIRED, "A valid Idempotency-Key header is required."
 )
@@ -189,6 +194,12 @@ async def _contention(request: Request, exc: Exception) -> JSONResponse:
     return _unavailable(request)
 
 
+async def _auth_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    # Firebase Auth could not answer: the caller may well be signed in (P6-9), so 503.
+    logger.warning("request %s unavailable: auth (%s)", request_id_of(request), exc)
+    return _unavailable(request)
+
+
 async def _retry_exhausted(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RetryError)  # noqa: S101 (registered for this type only)
     request_id = request_id_of(request)
@@ -229,6 +240,7 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(TransactionContentionError, _contention)
     app.add_exception_handler(DeadlineExceeded, _contention)
     app.add_exception_handler(ServiceUnavailable, _contention)
+    app.add_exception_handler(AuthUnavailableError, _auth_unavailable)
     app.add_exception_handler(RetryError, _retry_exhausted)
     app.add_exception_handler(DocumentExistsError, _document_exists)
     app.add_exception_handler(RequestValidationError, _validation)

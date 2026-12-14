@@ -10,8 +10,8 @@ from google.auth.credentials import AnonymousCredentials
 from google.cloud import firestore
 
 from findback_backend import main
-from findback_backend.api.actor import RejectAllVerifier
 from findback_backend.api.container import READY_PROBE_COLLECTION, ServiceContainer
+from findback_backend.auth.sessions import SessionVerifier
 from findback_backend.main import create_app
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
@@ -183,9 +183,10 @@ def test_ready_fails_fast_when_firestore_is_unreachable(
     assert outcome["seconds"] < READY_DEADLINE_SECONDS
 
 
-def test_default_app_rejects_every_token_and_has_no_cors() -> None:
+def test_default_app_refuses_a_junk_token_and_has_no_cors() -> None:
     app = create_app(settings_for(Environment.PROD))
-    assert isinstance(app.state.verifier, RejectAllVerifier)
+    assert isinstance(app.state.verifier, SessionVerifier)
+    assert not app.state.verifier.accepts_id_tokens
     assert isinstance(app.state.services, ServiceContainer)
     with TestClient(app) as client:
         preflight = client.options(

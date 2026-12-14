@@ -8,11 +8,19 @@ fails validation, so the backend refuses to start.
 
 import ipaddress
 import os
+import secrets
 from enum import StrEnum
 from typing import Self
 from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,7 +34,12 @@ EMULATOR_PROFILES = frozenset({Environment.DEV, Environment.TEST})
 DEMO_PROJECT_PREFIX = "demo-"
 TEST_PROJECT_ID = "demo-findback-test"
 DEFAULT_DEV_FRONTEND_ORIGIN = "http://localhost:8501"
+DEFAULT_DEV_BACKEND_URL = "http://localhost:8000"
+# The Auth emulator accepts any API key; dev/test never hold a real one (P6-6).
+DEV_FIREBASE_WEB_API_KEY = "demo-api-key"
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+# P6-4 / D7-1: the HMAC master key for signed tokens (OAuth state, logout tickets).
+TOKEN_SIGNING_KEY_MIN_BYTES = 32  # counted as UTF-8 bytes
 
 SESSION_TTL_MIN_SECONDS = 5 * 60  # Firebase session cookie minimum
 SESSION_TTL_MAX_SECONDS = 14 * 24 * 3600  # Firebase session cookie maximum
@@ -99,17 +112,28 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("firebase_auth_emulator_host", AUTH_EMULATOR_VAR),
     )
     frontend_origin: str | None = None
+    # P6-6: the backend's own public origin (OAuth redirect URI, dev login form origin)
+    # and the Firebase Web API key used for signInWithIdp. Both required in prod.
+    backend_public_url: str | None = None
+    firebase_web_api_key: SecretStr | None = None
     session_ttl_seconds: int = Field(
         default=SESSION_TTL_DEFAULT_SECONDS,
         ge=SESSION_TTL_MIN_SECONDS,
         le=SESSION_TTL_MAX_SECONDS,
     )
+    # P6-4: required in prod; dev/test use a random key per process when unset.
+    token_signing_key: SecretStr | None = None
     google_oauth_client_id: str | None = None
     google_oauth_client_secret: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     ai_providers_enabled: bool | None = None
     ollama_base_url: str = DEFAULT_OLLAMA_BASE_URL
     ollama_allow_private_network: bool = False
+    # Dev/test only, when no key is configured: lives as long as this Settings object
+    # (one per process), so tokens signed before a restart are refused afterwards.
+    _process_signing_key: bytes = PrivateAttr(
+        default_factory=lambda: secrets.token_bytes(TOKEN_SIGNING_KEY_MIN_BYTES)
+    )
 
     @field_validator("firebase_project_id")
     @classmethod
@@ -121,7 +145,7 @@ class Settings(BaseSettings):
             raise ValueError("Firebase project ID must be lowercase letters, digits and hyphens")
         return value
 
-    @field_validator("frontend_origin")
+    @field_validator("frontend_origin", "backend_public_url")
     @classmethod
     def _check_origin(cls, value: str | None) -> str | None:
         return None if value is None else _validate_origin(value)
@@ -136,6 +160,7 @@ class Settings(BaseSettings):
         if self.env is Environment.TEST:
             problems += self._test_profile_problems()
         problems += self._ollama_problems()
+        problems += self._signing_key_problems()
         if problems:
             raise ValueError("unsafe configuration refused: " + "; ".join(problems))
         return self
@@ -178,17 +203,38 @@ class Settings(BaseSettings):
             present.append("emulator host settings")
         if present:
             problems.append("prod must not have emulator configuration: " + ", ".join(present))
-        if self.frontend_origin is None:
-            problems.append("prod requires FINDBACK_FRONTEND_ORIGIN")
-        else:
-            origin = urlsplit(self.frontend_origin)
+        for label, variable, value in (
+            ("frontend origin", "FINDBACK_FRONTEND_ORIGIN", self.frontend_origin),
+            ("backend public URL", "FINDBACK_BACKEND_PUBLIC_URL", self.backend_public_url),
+        ):
+            if value is None:
+                problems.append(f"prod requires {variable}")
+                continue
+            origin = urlsplit(value)
             if origin.scheme != "https":
-                problems.append("prod frontend origin must use https")
+                problems.append(f"prod {label} must use https")
             if origin.hostname is not None and _is_loopback_host(origin.hostname):
-                problems.append("prod frontend origin must not be a loopback address")
+                problems.append(f"prod {label} must not be a loopback address")
         if not self.google_oauth_client_id or self.google_oauth_client_secret is None:
             problems.append("prod requires Google OAuth client ID and secret")
+        if self.firebase_web_api_key is None or not self.firebase_web_api_key.get_secret_value():
+            problems.append("prod requires FINDBACK_FIREBASE_WEB_API_KEY")
         return problems
+
+    def _signing_key_problems(self) -> list[str]:
+        # Checked here rather than in a field validator so that the refusal can never
+        # echo the key: only its length requirement is reported.
+        if self.token_signing_key is None:
+            if self.env is Environment.PROD:
+                return ["prod requires FINDBACK_TOKEN_SIGNING_KEY"]
+            return []
+        size = len(self.token_signing_key.get_secret_value().encode("utf-8"))
+        if size < TOKEN_SIGNING_KEY_MIN_BYTES:
+            return [
+                f"FINDBACK_TOKEN_SIGNING_KEY must be at least {TOKEN_SIGNING_KEY_MIN_BYTES} "
+                "bytes (UTF-8)"
+            ]
+        return []
 
     def _test_profile_problems(self) -> list[str]:
         problems: list[str] = []
@@ -251,6 +297,24 @@ class Settings(BaseSettings):
         if self.frontend_origin is not None:
             return self.frontend_origin
         return DEFAULT_DEV_FRONTEND_ORIGIN
+
+    @property
+    def effective_backend_public_url(self) -> str:
+        if self.backend_public_url is not None:
+            return self.backend_public_url
+        return DEFAULT_DEV_BACKEND_URL
+
+    @property
+    def effective_firebase_web_api_key(self) -> str:
+        if self.firebase_web_api_key is not None:
+            return self.firebase_web_api_key.get_secret_value()
+        return DEV_FIREBASE_WEB_API_KEY  # emulator profiles only: prod requires the key
+
+    @property
+    def effective_token_signing_key(self) -> bytes:
+        if self.token_signing_key is not None:
+            return self.token_signing_key.get_secret_value().encode("utf-8")
+        return self._process_signing_key  # emulator profiles only: prod requires the key
 
     @property
     def allowed_origins(self) -> tuple[str, ...]:

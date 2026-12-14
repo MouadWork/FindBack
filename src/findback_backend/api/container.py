@@ -14,6 +14,7 @@ from google.cloud import firestore
 
 from findback_backend.domain.clock import Clock, SystemClock
 from findback_backend.repositories.firestore_client import build_client
+from findback_backend.services.auth_tickets import AuthTicketService, TicketConsumer
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
 from findback_backend.services.items import ItemService
@@ -38,6 +39,8 @@ class Services(Protocol):
     def reports(self) -> ReportService: ...
     @property
     def search(self) -> SearchService: ...
+    @property
+    def auth_tickets(self) -> TicketConsumer: ...
 
     def ping(self) -> None:
         """Raise if Firestore cannot be reached (used by ``GET /ready``)."""
@@ -51,6 +54,7 @@ class _Built:
         self.chats = ChatService(client, clock)
         self.reports = ReportService(client, clock)
         self.search = SearchService(client)
+        self.auth_tickets = AuthTicketService(client, clock)
 
 
 class ServiceContainer:
@@ -98,6 +102,10 @@ class ServiceContainer:
     @property
     def search(self) -> SearchService:
         return self._get().search
+
+    @property
+    def auth_tickets(self) -> AuthTicketService:
+        return self._get().auth_tickets
 
     def ping(self) -> None:
         """One read of at most one document, tried once, with a 2 s deadline.

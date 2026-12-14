@@ -134,10 +134,31 @@ def test_declared_public_routes_exist(app: FastAPI) -> None:
     assert declared <= served
 
 
+# The only public write: the dev login form (section 5.5, P6-7), which exists in
+# dev/test only. Every other public route must be a GET.
+DEV_ONLY_PUBLIC_WRITES = frozenset({("auth_dev", "POST", "/auth/dev/login")})
+
+
 def test_writes_are_never_public() -> None:
     for spec in ROUTER_SPECS:
         for method, path in spec.public_routes:
+            if (spec.name, method, path) in DEV_ONLY_PUBLIC_WRITES:
+                assert Environment.PROD not in spec.environments, spec.name
+                continue
             assert method == "GET", f"{spec.name}: {method} {path} must not be public"
+
+
+def test_no_public_write_exists_in_production() -> None:
+    assert all(method == "GET" for method, _ in public_routes(ROUTER_SPECS, Environment.PROD))
+
+
+def test_dev_login_does_not_exist_in_production() -> None:
+    prod_app = create_app(settings_for(Environment.PROD))
+    paths = set(_api_routes(prod_app))
+    assert not any("/auth/dev" in path for path in paths)
+    with TestClient(prod_app) as client:
+        assert client.get(f"{API_PREFIX}/auth/dev/login").status_code == 404
+        assert client.post(f"{API_PREFIX}/auth/dev/login").status_code == 404
 
 
 def test_health_is_public_and_reveals_nothing(app: FastAPI) -> None:

@@ -1,8 +1,9 @@
-"""Fixtures for the Firestore emulator tests (marker ``integration``).
+"""Fixtures for the emulator tests (marker ``integration``).
 
-Run them with the existing emulator, which ``firebase.json`` binds to 127.0.0.1:
+Run them with the existing emulators, which ``firebase.json`` binds to 127.0.0.1
+(Firestore for every test, Auth for the session tests since Phase 6):
 
-    firebase emulators:exec --only firestore --project demo-findback-test \
+    firebase emulators:exec --only firestore,auth --project demo-findback-test \
         "python -m uv run --no-sync pytest -m integration"
 
 Safety: the client is built by ``build_client``, which refuses anything but a

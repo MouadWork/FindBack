@@ -38,7 +38,7 @@
 | A2 | Matching stays **public** (as in the original), with rate limits | Approved |
 | A3 | Session revocation is checked **on every request** at first | Approved |
 | A4 | Installing dependencies and emulator tooling | **Not approved yet.** Ask separately, listing the exact packages and tools first. |
-| A5 | Real Firebase project and Google OAuth client (Phase 6B) | **Deferred.** Revisit after Phase 11. |
+| A5 | Real Firebase project and Google OAuth client (Phase 6B) | **Partly lifted.** 6B-1 (limited checks on a separate verification project) was approved and run early, step by step. 6B-2 (real Google sign-in in a browser) stays **deferred**; revisit after Phase 11. |
 | A6 | Save this document as `docs/architecture.md` | Approved (this file) |
 
 **Working process:** work proceeds one phase at a time. After every phase: test results, a measured Python share, and any issues are reported, and work stops until the next phase is explicitly approved.
@@ -60,7 +60,7 @@
 | C9 | "Local AI" was not defined. | Ollama must be on loopback unless a private network is explicitly allowed (§8.1). |
 | C10 | Stricter validation (D5) could reject older data if any is ever imported. | Write models are strict; read models are lenient. |
 | C11 | Installing packages contacts PyPI; the emulator needs Java and the Node `firebase-tools` CLI. | Needs separate explicit approval (A4). |
-| C12 | Real Google sign-in needs a real Firebase project and OAuth client. | Phase 6 is split into 6A (emulator) and 6B (real, deferred, A5). |
+| C12 | Real Google sign-in needs a real Firebase project and OAuth client. | Phase 6 is split into 6A (emulator) and 6B (real, A5). 6B is split again into 6B-1 (limited live checks, §5.6) and 6B-2 (browser sign-in, deferred). |
 | C13 | The original enforced the ID/card block and redaction only in the browser. | **[CHANGE, stricter]** The backend enforces them with signed tokens. User-visible behaviour is unchanged. |
 | C14 | The original took timestamps from the browser clock. | **[CHANGE, stricter]** The server sets all timestamps. Field names and millisecond-integer format are kept. |
 
@@ -164,20 +164,21 @@ FindBack-Python/
 │   │   │   ├── firebase_identity.py        # signInWithIdp (REST)
 │   │   │   ├── sessions.py                 # auth_time check, create/verify/revoke
 │   │   │   ├── cookies.py                  # cookie attributes per environment
+│   │   │   ├── logout_tickets.py           # signed single-use logout tickets (Phase 6)
 │   │   │   └── dev_identity.py             # fake Google token, emulator only
 │   │   ├── domain/   models.py  actor.py  clock.py  ids.py
 │   │   ├── policies/ decision.py items.py secrets.py claims.py chats.py
 │   │   │             messages.py reports.py notifications.py matches.py
 │   │   ├── services/ items.py search.py photos.py safety.py matches.py
 │   │   │             claims.py chats.py reports.py notifications.py
-│   │   │             idempotency.py diagnostics.py
+│   │   │             idempotency.py diagnostics.py auth_tickets.py
 │   │   ├── repositories/
 │   │   │   ├── firestore_client.py  mappers.py
 │   │   │   └── items.py secrets.py claims.py chats.py messages.py reports.py
-│   │   │       notifications.py idempotency.py
+│   │   │       notifications.py idempotency.py auth_tickets.py
 │   │   ├── search/   basic_intent.py  filters.py
 │   │   ├── imaging/  decode.py  detectors.py  redact.py  export.py
-│   │   ├── security/ tokens.py  hashing.py  origin.py
+│   │   ├── security/ tokens.py  hashing.py  # Origin/Referer check: api/middleware.py
 │   │   ├── ai/
 │   │   │   ├── modes.py  sensitivity.py  privacy_guard.py  router.py
 │   │   │   ├── results.py  untrusted.py  parsers.py
@@ -201,6 +202,8 @@ FindBack-Python/
 │                        notification_badge.py
 ├── scripts/   measure_python_share.py  seed_emulator.py  run_dev.py
 ├── docs/      architecture.md  api.md  security.md  privacy.md  known_issues.md
+│              live_verification.md
+├── tests_live/                 # opt-in live checks (Phase 6B-1), never in the normal run
 └── tests/
     ├── conftest.py                 # network guard, env=test, demo project
     ├── fakes/   ollama.py gemini.py google_oauth.py api_client.py clock.py
@@ -230,7 +233,10 @@ FindBack-Python/
 | Emulator host variables | required | required | **startup fails if present** |
 | `auth_dev` router (fake login) | mounted | mounted | **not mounted** (route doesn't exist) |
 | `diagnostics` router | mounted | mounted | not mounted (D9) |
-| Google OAuth client | not used | faked | required |
+| Google OAuth client | not used (`/auth/google/*` → `503 oauth_unavailable`, P6-8) | faked | required |
+| Token signing key, `FINDBACK_TOKEN_SIGNING_KEY` (P6-4, D7-1) | optional; random per process if unset | optional; random per process if unset | **required**, at least 32 UTF-8 bytes |
+| `FINDBACK_BACKEND_PUBLIC_URL` (OAuth `redirect_uri`) and `FINDBACK_FIREBASE_WEB_API_KEY` (`signInWithIdp`) (P6-6) | loopback / emulator defaults | loopback / emulator defaults | **required** |
+| Raw Firebase ID tokens as bearer tokens (§5.2) | refused | accepted (emulator only) | refused |
 | Cookie `Secure` | off (http://localhost) | off | **on** |
 | Cookie name | `findback_session` | `findback_session` | `__Host-findback_session` |
 | Gemini key | optional (diagnostics only) | never (fake provider) | required for cloud tasks |
@@ -249,8 +255,11 @@ Startup checks in `settings.py` refuse any mixed configuration, for example emul
    - check `state` against the cookie, then delete the cookie
    - exchange the code using PKCE
    - verify the Google ID token's audience, issuer, expiry and `nonce`
+   - *As built (D7-2, Phase 6):* the backend fetches Google's certificates itself over httpx (10 s timeout, P6-13; no cache, so every sign-in fetches them) and checks the token with `google.auth.jwt.decode`: signature, audience = the configured client ID, expiry with 60 s clock allowance, then issuer `accounts.google.com`, `nonce` (constant-time comparison) and a non-empty `sub`.
 4. Call Identity Toolkit `accounts:signInWithIdp` (`providerId=google.com`), which returns a Firebase ID token.
-5. `verify_id_token(id_token, check_revoked=True)`, then **check that `auth_time` is no more than 5 minutes old**. If it is older, reject with `401 recent_login_required`.
+5. `verify_id_token(id_token, check_revoked=True)`, then **check that `auth_time` is no more than 5 minutes old**. If it is older, the sign-in is refused like any other refusal (D7-3): the browser is redirected (303) to `<frontend>/?signin=failed` and no session cookie is created.
+
+**Failures (P6-8, P6-9; as built in Phase 6).** Every refusal in steps 3 to 5 (bad or missing state cookie, refused code, invalid Google token, Firebase refusal, stale `auth_time`) redirects (303) to the fixed `<frontend>/?signin=failed`, with no detail. An outage of Google or Firebase answers `503 temporarily_unavailable` with `Retry-After`, never a refusal. Without a configured Google client (dev), both routes answer `503 oauth_unavailable`. The state cookie is deleted on every outcome; together with Google's single-use code and PKCE this makes `state` single-use, with no server record (D7-5).
 6. `create_session_cookie(id_token, expires_in=SESSION_TTL)`. The default is **5 days**, inside Firebase's allowed 5 minutes to 14 days, and configurable.
 7. `Set-Cookie: <name>=<cookie>; HttpOnly; SameSite=Lax; Path=/; Max-Age=SESSION_TTL` (plus `Secure` in prod).
 8. Redirect (303) to a **fixed, configured** Streamlit URL. There is no `next=` parameter, so the redirect can't be abused to send users elsewhere.
@@ -262,6 +271,8 @@ Startup checks in `settings.py` refuse any mixed configuration, for example emul
    - In `test` only, it also accepts raw Firebase ID tokens via `verify_id_token`, so that tests can pose as several users.
 4. The result is `Actor(uid, display_name)`. The display name is cleaned so it can never contain an email address.
 5. A failure returns `401`. Streamlit then forgets its cached view data and shows the sign-in gate.
+   - *As built (Phase 6):* after firebase-admin accepts a token, the backend also checks `exp`, `iat`, `auth_time` and `sub` itself, because the Auth emulator checks neither signatures nor expiry. The 5-minute `auth_time` rule applies only when a session is created (§5.1 step 5), never to an existing session.
+   - If Firebase cannot answer (outage, certificates unavailable), the answer is `503 temporarily_unavailable` with `Retry-After`, never `401` (P6-9).
 
 **FastAPI never authenticates data endpoints from the `Cookie` header**, only from `Authorization`. A malicious website can't make the browser send an `Authorization` header to another site, which removes the main cookie-CSRF risk.
 
@@ -273,7 +284,8 @@ Startup checks in `settings.py` refuse any mixed configuration, for example emul
 - **Browser-reachable auth endpoints:**
   - `start` changes no server state.
   - `callback` is protected against login-CSRF by `state`, PKCE and `nonce`.
-  - `logout/complete` requires a single-use, signed **logout ticket** (§5.4), and `Referer`/`Origin` must be on the allowlist when present.
+  - `logout/complete` requires a single-use, signed **logout ticket** (§5.4), and `Referer`/`Origin` must be on the allowlist when present. *As built (D8-3):* the check is done by the Origin middleware's "guarded paths" option, for every method on that path; the allowlist is the frontend origin.
+  - *Dev login (P6-7, dev/test only):* the login form posts from the backend's own page, so the backend's own origin is also allowed on `POST /auth/dev/login`, and nowhere else.
 - **Streamlit itself:** `enableXsrfProtection = true` protects its WebSocket and file uploads.
 
 ### 5.4 Logout and revocation (A1)
@@ -283,6 +295,12 @@ Startup checks in `settings.py` refuse any mixed configuration, for example emul
 2. Streamlit sends the browser to `GET /api/v1/auth/logout/complete?ticket=…`. FastAPI checks the ticket, clears the cookie (`Max-Age=0`) and redirects to Streamlit.
 
 **[CHANGE]** This signs the user out on **all devices** (approved).
+
+*As built (Phase 6, P6-5 and D8-1 to D8-8):*
+- Revocation happens **before** the ticket is issued; if Firebase cannot answer, the answer is `503 temporarily_unavailable` and no ticket is issued. A user deleted in between counts as signed out (D8-4).
+- The ticket is a `TokenSigner` token for the logout purpose, valid 60 s, carrying only `{uid}` plus the token's random ID; `complete` does not look at the browser's cookie (D8-8).
+- Single use is enforced by a create-only Firestore record `authTickets/{sha256(token ID)}` (`uid`, `expiresAt`, `consumedAt`), written with no retry and a 10 s timeout (D8-7). The raw token ID is never stored or logged.
+- A refused ticket (missing, invalid, expired or already used) redirects (303) to `<frontend>/?signout=failed` and leaves the cookie alone (D8-2).
 
 ### 5.5 Development sign-in (emulator only)
 - `GET /api/v1/auth/dev/login` shows a minimal page where you pick a display name and email.
@@ -295,8 +313,21 @@ Startup checks in `settings.py` refuse any mixed configuration, for example emul
   - Set-Cookie → Streamlit reads it → API call succeeds
   - logout → revocation → the next API call gets 401
   - rejection cases: stale `auth_time`, tampered cookie, missing CSRF header, foreign Origin, reused logout ticket
-- **6B, real Google + real Firebase.** **Deferred (A5)** until after Phase 11. It needs a new Firebase project and OAuth client. Until 6B passes, the **production sign-in path counts as unverified**, and the docs will say so.
+- **6B, real Google + real Firebase** (A5), in two parts. Until both pass, the **production sign-in path counts as unverified**, and the docs say so.
+  - **6B-1, limited live checks (L1 to L9)**, against a separate Firebase verification project, never a production one. They live in `tests_live/`, need an explicit opt-in and are never part of the normal test run.
+  - **6B-2, real Google sign-in in a browser**, with real cookies and HTTPS. **Deferred** until after Phase 11.
 - The **one-time-code fallback** is built only if 6A or 6B shows the preferred design can't work.
+
+*6A result (Phase 6, emulator only; the fallback was not needed):*
+- Fake Google token → `signInWithIdp` → `auth_time` check → session cookie: **passed** (`test_dev_login_sessions.py`, `test_auth_6a_checklist.py`).
+- Set-Cookie → API call succeeds: the **backend half passed** (the `Set-Cookie` value works as a bearer token). "Streamlit reads it" (U2) and the link button (U4) need the frontend and **move to Phase 10** (D9-3).
+- Logout → revocation → next call 401: **passed** (`test_logout_sessions.py`, `test_api_e2e_sessions.py`).
+- Rejection cases: stale `auth_time`, missing CSRF header, foreign Origin/Referer and reused logout ticket **passed** on the emulator. **Tampered cookie:** the Auth emulator does not check signatures, so this is proven offline instead, in production mode with a test key (`tests/unit/auth/test_prod_cookie_signature.py`, D9-2).
+
+*6B-1 result (2026-12-13; details in `docs/live_verification.md`):*
+- **L1 to L8 passed live:** the real clients connect; a real Firebase ID token and session cookie pass the backend's checks; tampered cookies and revoked, disabled or deleted users are refused; a Google-signed token is verified with Google's live certificates; invalid input is refused; a logout ticket works once in real Firestore, also under concurrent requests.
+- **L9 (the whole app in `prod` mode: session, then logout) passed offline only**, against fakes. It has not been run live.
+- **6B-2 has not started.** No real user has signed in through Google, so the production sign-in path is **still not fully verified**.
 
 ### 5.7 Authorization flow on every request
 Authentication (`401`, checked **before** the body is read; Phase 5 decision P5-4) → contract validation (`extra="forbid"`, `422 validation_failed`, no input echoed) → service → **policy** checked against state re-read **inside a Firestore transaction** whenever the rule depends on other documents → write.
@@ -386,6 +417,7 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 | `reports` | original | original |
 | `notifications/{deterministicId}` | **new** | §7.5 |
 | `idempotencyRecords/{hash}` | **new, server-only** | §7.4 |
+| `authTickets/{hash}` | **new, server-only** (Phase 6, P6-5) | create-only; `uid`, `expiresAt`, `consumedAt`; one per used logout ticket (§5.4); needs a TTL policy on `expiresAt` in deployment |
 
 - Field names (camelCase), document IDs, millisecond-integer timestamps and the 5 composite indexes are kept. Two indexes are added for `notifications`.
 - Read models are lenient (C10).
@@ -496,7 +528,7 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 
 **Other properties:**
 - Nothing is cached on the server, and no image is ever stored except the approved thumbnail inside the item.
-- The signing keys are kept separate (check, approval, logout tickets), each with a key ID for rotation.
+- The signing keys are kept separate (check, approval, logout tickets), each with a key ID for rotation. *As built (D7-1, Phase 6):* one configured master key (`FINDBACK_TOKEN_SIGNING_KEY`, key ID `k1`); `TokenSigner` derives a separate HMAC-SHA256 key from it for each purpose, so a token made for one purpose never verifies for another. Rotation is possible through key IDs; no rotation setting exists yet.
 - The token format includes `v` so it can be versioned.
 
 **Privacy wording:** *"Your photo is uploaded to the FindBack server for checking and blurring. The original is held in memory only and never stored. Only the blurred, metadata-free version you approve is published."*
@@ -525,8 +557,9 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 | `frontend/` | Streamlit AppTest with a fake client: sign-in gate, navigation, forms, consent, ID/card blocked state, idempotency key reused across reruns, escaped rendering, polling stops when the chat isn't open | none |
 | `e2e/` | AppTest driving the real `api_client`, backed by `TestClient(app)` and the emulators: post → claim → accept → chat → return → logout | localhost emulators |
 | `ml/` | Opt-in; models available offline | none |
+| `tests_live/` (separate suite, Phase 6B-1) | Live checks L1 to L9 (§5.6). Own configuration and explicit opt-ins; a normal run never collects it | real Google, and the Firebase verification project only |
 
-Ollama, Gemini, Google OAuth and Hugging Face are **always** fakes or offline in tests. Coverage target: ≥90% on `policies`, `services`, `api`, `auth`, `security`, `ai/router`, `ai/privacy_guard` and `imaging`.
+Ollama, Gemini, Google OAuth and Hugging Face are **always** fakes or offline in tests; the only exception is the opt-in `tests_live/` suite, for Google and Firebase. Coverage target: ≥90% on `policies`, `services`, `api`, `auth`, `security`, `ai/router`, `ai/privacy_guard` and `imaging`.
 
 ---
 
@@ -563,7 +596,7 @@ Every phase ends with: all tests passing, `ruff` and `mypy` clean, measured Pyth
 | 3 | Authorization policies | One policy per rule; allow/deny tables covering every condition in the original `firestore.rules` and the found-only, no-self-claim, forged-finder, terminal-state and returned-is-final cases |
 | 4 | Repositories and services | Firestore repositories and transactional services, idempotency service; emulator tests for every transaction, idempotency replay/reuse/race, delete behaviour = original (orphans documented in `known_issues.md`). *Needs separate emulator tooling approval (A4).* |
 | 5 | FastAPI core and endpoints | All non-auth, non-photo, non-AI endpoints; error format; CSRF/Origin middleware; route inventory passing; **6 rules tests + e2e flow over HTTP** using test-only ID tokens |
-| 6 | Auth spike + implementation | **6A**: all §5.6 scenarios pass on the emulator; session cookie attributes checked per environment; dev router absent in prod. **6B**: deferred (A5); until then the production path is documented as unverified. |
+| 6 | Auth spike + implementation | **6A**: all §5.6 scenarios pass on the emulator; session cookie attributes checked per environment; dev router absent in prod. **6B**: split into 6B-1 and 6B-2 (A5); until both pass the production path is documented as unverified. *Result:* 6A passed, except "Streamlit reads the cookie", which moves to Phase 10 (D9-3); the tampered-cookie case is proven offline (§5.6). 6B-1: L1 to L8 passed live, L9 offline only. 6B-2: deferred, not started. |
 | 7 | Image privacy pipeline | `/photos/check`, `/photos/redact`, approval check in `POST /items`; EXIF, 640 px, 220 KB, blur and ID/card tests; token attack tests |
 | 8 | AI providers, routing, privacy guard | Six tasks + endpoints with parity behaviour; LOCAL_ONLY proven never to touch the cloud; PRIVATE parts refused; consent rule; `matching_unavailable`; Ollama loopback rule |
 | 9 | Notifications | Deterministic IDs; transactional uniqueness under parallel sends; tests proving no private fields |
@@ -579,5 +612,6 @@ Every phase ends with: all tests passing, `ruff` and `mypy` clean, measured Pyth
 | ID | Item | Status |
 |---|---|---|
 | A4 | Installing Python packages (PyPI via `uv`), Java 21 and `firebase-tools` | Ask before Phase 1 and Phase 4, listing exact packages and tools |
-| A5 | Real Firebase project + Google OAuth client; Phase 6B | Deferred; revisit after Phase 11 |
-| U1–U4 | Auth spike uncertainties (§1) | Settled in Phase 6A |
+| A5 | Real Firebase project + Google OAuth client; Phase 6B | 6B-1: L1 to L8 passed live, the live run of L9 is open and needs its own approval. 6B-2 (browser sign-in): deferred; revisit after Phase 11 |
+| U1, U3 | Auth spike uncertainties (§1) | Settled in Phase 6A: the emulator supports session cookies and revocation checks (U1), and its `signInWithIdp` accepts a fake Google token and fills in `auth_time` (U3) |
+| U2, U4 | Streamlit reading the HttpOnly cookie; the link button's top-level navigation (§1) | Open; moved to Phase 10, the first phase with a frontend (D9-3) |

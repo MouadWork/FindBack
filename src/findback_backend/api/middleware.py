@@ -13,7 +13,7 @@ and never depend on how a route reads its body. Order, outermost first:
 import logging
 import re
 import uuid
-from collections.abc import Iterable, MutableMapping
+from collections.abc import Iterable, Mapping, MutableMapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -127,6 +127,10 @@ def origin_of(value: str) -> str | None:
     return f"{parts.scheme}://{host}{shown_port}"
 
 
+def _origins(values: Iterable[str]) -> frozenset[str]:
+    return frozenset(origin for value in values if (origin := origin_of(value)) is not None)
+
+
 class OriginGuardMiddleware:
     """Architecture section 5.3, for POST/PUT/PATCH/DELETE.
 
@@ -136,26 +140,45 @@ class OriginGuardMiddleware:
       ``X-FindBack-Client: streamlit`` (``403 client_header_required``). A request
       without ``Authorization`` passes on and is refused with 401 by the route.
     * Cookies are never read (data endpoints authenticate from ``Authorization`` only).
+
+    ``extra_origins`` adds origins for one exact path only. ``create_app`` uses it in
+    dev/test for the dev login form, which posts from the backend's own origin (P6-7);
+    prod passes none.
+
+    ``guarded_paths`` are exact paths checked the same way for **every** method, GETs
+    included: ``GET /auth/logout/complete`` is a browser navigation whose ``Origin`` and
+    ``Referer`` must be on the allowlist when present (section 5.3, decision D8-3).
     """
 
-    def __init__(self, app: ASGIApp, allowed_origins: Iterable[str]) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        allowed_origins: Iterable[str],
+        extra_origins: Mapping[str, Iterable[str]] | None = None,
+        guarded_paths: Iterable[str] = (),
+    ) -> None:
         self.app = app
-        self.allowed = frozenset(
-            origin for value in allowed_origins if (origin := origin_of(value)) is not None
-        )
+        self.guarded = frozenset(guarded_paths)
+        self.allowed = _origins(allowed_origins)
+        self.extra = {
+            path: self.allowed | _origins(values) for path, values in (extra_origins or {}).items()
+        }
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["method"] in UNSAFE_METHODS:
-            kind = self._refusal(Headers(scope=scope))
+        if scope["type"] == "http" and (
+            scope["method"] in UNSAFE_METHODS or scope["path"] in self.guarded
+        ):
+            allowed = self.extra.get(scope["path"], self.allowed)
+            kind = self._refusal(Headers(scope=scope), allowed)
             if kind is not None:
                 await _send_error(scope, receive, send, kind)
                 return
         await self.app(scope, receive, send)
 
-    def _refusal(self, headers: Headers) -> ErrorKind | None:
+    def _refusal(self, headers: Headers, allowed: frozenset[str]) -> ErrorKind | None:
         for name in ("origin", "referer"):
             for value in headers.getlist(name):
-                if origin_of(value) not in self.allowed:
+                if origin_of(value) not in allowed:
                     return ORIGIN_REJECTED
         if "authorization" in headers and headers.get(CLIENT_HEADER) != CLIENT_HEADER_VALUE:
             return CLIENT_HEADER_REQUIRED

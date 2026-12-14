@@ -1,6 +1,6 @@
 """Test-only sign-in: a verifier that accepts fixed tokens for known actors.
 
-It exists only under ``tests/``; the app's default verifier refuses every token.
+It exists only under ``tests/``; the app's default is the Firebase session verifier.
 Tokens look like ``test-id-token:<uid>`` and are accepted only for the actors a
 test registers, so a test can pose as several users (architecture section 5.2).
 """

@@ -33,6 +33,8 @@ class ErrorCode(StrEnum):
     PAYLOAD_TOO_LARGE = "payload_too_large"
     CLIENT_HEADER_REQUIRED = "client_header_required"
     TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"
+    # Phase 6 (P6-8): Google sign-in is not configured here (dev has no OAuth client).
+    OAUTH_UNAVAILABLE = "oauth_unavailable"
     INTERNAL_ERROR = "internal_error"
 
 

@@ -13,8 +13,8 @@ from dataclasses import dataclass
 
 from fastapi import APIRouter, FastAPI
 
-from findback_backend.api.routers import chats, claims, items, me, ops, reports
-from findback_backend.settings import Environment
+from findback_backend.api.routers import auth, auth_dev, chats, claims, items, me, ops, reports
+from findback_backend.settings import EMULATOR_PROFILES, Environment
 
 API_PREFIX = "/api/v1"
 ALL_ENVIRONMENTS = frozenset(Environment)
@@ -53,6 +53,29 @@ ROUTER_SPECS: tuple[RouterSpec, ...] = (
     RouterSpec(name="claims", router=claims.router, environments=ALL_ENVIRONMENTS),
     RouterSpec(name="chats", router=chats.router, environments=ALL_ENVIRONMENTS),
     RouterSpec(name="reports", router=reports.router, environments=ALL_ENVIRONMENTS),
+    # Google sign-in (section 5.1): public browser navigations, in every environment
+    # (D7-6); without an OAuth client (dev) they answer 503 oauth_unavailable.
+    # Logout (section 5.4): POST /auth/logout requires sign-in.
+    RouterSpec(
+        name="auth",
+        router=auth.router,
+        environments=ALL_ENVIRONMENTS,
+        public_routes=frozenset(
+            {
+                ("GET", "/auth/google/start"),
+                ("GET", "/auth/google/callback"),
+                # Public, but only with a valid ticket (section 7.1: "P + ticket").
+                ("GET", "/auth/logout/complete"),
+            }
+        ),
+    ),
+    # Fake sign-in (section 5.5): never mounted in prod, so the route does not exist there.
+    RouterSpec(
+        name="auth_dev",
+        router=auth_dev.router,
+        environments=EMULATOR_PROFILES,
+        public_routes=frozenset({("GET", "/auth/dev/login"), ("POST", "/auth/dev/login")}),
+    ),
 )
 
 
