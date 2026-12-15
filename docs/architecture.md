@@ -442,6 +442,8 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 
 **Workers:** the design is safe with several backend workers. Tokens are stateless; idempotency and notifications live in Firestore. **Rate limiting is per process in the parity release**, so the backend runs as **one worker** for local development, and this limitation is documented. A shared rate limiter comes with the deployment decision (D7).
 
+*As built (Phase 8):* the six AI endpoints share **10 requests per minute per signed-in user**, or **5 per network address** when signed out (an IPv6 /64 counts as one address). Over the limit → `429 rate_limited` with `Retry-After`. The address is the direct peer only; forwarded headers are never read, so uvicorn must run with `--no-proxy-headers`.
+
 ### 7.4 Idempotency
 - **Key:** client-generated UUID, 16–128 characters. Missing or invalid on a required endpoint → `400 idempotency_key_required`.
 - **Scope:** record ID = `sha256(uid + "\n" + operation + "\n" + key)`. Here `operation` is a fixed name such as `items.create` or `claims.decide`, plus the path parameters. The same key from another user or for another operation can never collide.
@@ -481,6 +483,13 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 - **`GeminiProvider`:** official `google-genai` SDK. The key is server-side only. The model name comes from configuration and defaults to the original `gemini-3.5-flash-lite`, to be confirmed when implemented.
 - **Timeouts:** 25 s per AI call (same as the original), running in a bounded thread pool.
 
+*As built (Phase 8.1 to 8.5):*
+- **No real provider is connected.** `OllamaProvider` exists and is tested with mocked HTTP only; `GeminiProvider` does not exist yet (8.6). The app is built without providers, so every task uses its fallback. An architecture test enforces this.
+- `OllamaProvider` checks its address itself, replaces `localhost` by `127.0.0.1`, ignores proxy settings, follows no redirect, and refuses Ollama's `cloud` models, which a local Ollama forwards to a remote server. Private addresses mean 10/8, 172.16/12, 192.168/16 and fc00::/7 only (not link-local).
+- It is the only AI module that may use `httpx`.
+- At most **4 AI calls** run at once, and none waits for a place: the next one uses its task's fallback. A call that timed out keeps its place until it ends.
+- Gemini calls will be capped per UTC day for all users together (`FINDBACK_GEMINI_DAILY_CAP`, default 200).
+
 ### 8.2 Routing and the privacy guard
 - **Routing modes:**
   - `LOCAL_ONLY` routers are **built without a cloud provider**.
@@ -492,6 +501,8 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 - **Prompt safety:**
   - `wrap_untrusted_text` (ported: removes control characters, truncates, wraps text in `<untrusted_*>` tags)
   - ported defensive parsers (invented IDs dropped, enums whitelisted, lengths capped)
+- *As built (Phase 8):* prompts use the stricter `untrusted_json`. Instructions go into the system role and never contain user data. User data is sent as JSON, with every character that could imitate a tag or hide text escaped, so it cannot close its own tag. Long texts are cut before they are encoded, so the JSON is always complete.
+- *As built (Phase 8):* a reply must contain every required field with the right type. Anything else counts as no answer, so the fallback applies and a default is never taken for a result.
 - **Results** carry `source ∈ {LOCAL_SERVER, CLOUD_GEMINI}`, the model name and latency.
 - **Badge wording** (replaces the original "on your device" claims): "Processed on the FindBack server (local AI)" or "Processed in the cloud by Google Gemini".
 
@@ -506,6 +517,12 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 | Match ranking | PREFER_CLOUD → local, public fields only | **Error `503 matching_unavailable`** |
 | Scam check | LOCAL_ONLY | Static safety tips |
 
+*Decided for Phase 8 (stricter than the table where they differ):*
+- **Search without consent is LOCAL_ONLY, then the keyword parser.** It never goes to the cloud, in any language: Darija is often written in Latin letters, so the script alone proves nothing. Arabic script without consent is still refused with `409 consent_required`. With consent it is CLOUD_ONLY.
+- **Photo check:** a missing, malformed or incomplete answer is `unavailable`, which needs a manual review. A contradictory one is read as sensitive.
+- **Match ranking:** each text field is cut on its own, so all 20 candidates always reach the model as valid JSON.
+- **Scam check:** the latest 10 messages of the **other** person, found among the chat's newest 200. `riskLevel` is `null` when nothing was checked; a client must not show that as safe. The advice shown is always a static tip, and the model's reasons are kept only for a warning, because the scammer's own text reaches the model.
+
 ### 8.4 Image privacy pipeline (stateless, works with several workers)
 
 **1. `POST /photos/check` (multipart original):**
@@ -514,7 +531,7 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 - At most **2 image jobs** run at the same time per process.
 - Apply EXIF orientation, then resize to fit **640 px**.
 - Run the Ollama vision check and the OpenCV detectors (faces, QR codes and barcodes, card-shaped rectangles). OpenCV results are **suggested regions and advisory only**.
-- Until the AI providers exist (Phase 8) the result is always `unavailable`: the user must review the photo, and IDs or cards are **not** detected automatically. No release to real users before Phase 8.
+- Until a local AI provider is connected (not before its own approval) the result is always `unavailable`: the user must review the photo, and IDs or cards are **not** detected automatically. No release to real users before then.
 - Return the result, the resized image's width and height (the regions refer to it) plus a **check token**: an HMAC-SHA256-signed payload `{v, uid, origSha256, result: ok|sensitive|id_or_card|unavailable, exp: now+15min}`.
 
 *As built (Phase 7):* the file field is `photo`. `redact` also takes the text fields `checkToken`, `regions` (a JSON array of `{x, y, width, height}` in pixels of the resized image) and `reviewed`. Uploads are read by `api/uploads.py`, never by the framework's form parser, which would write files over 1 MB to disk. Transparent areas become white.

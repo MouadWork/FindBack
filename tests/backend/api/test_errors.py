@@ -92,6 +92,9 @@ def test_every_deny_reason_is_mapped() -> None:
         (ErrorCode.INVALID_IMAGE, 422),
         (ErrorCode.PHOTO_CHECK_INVALID, 422),
         (ErrorCode.CLAIM_EXISTS, 409),
+        (ErrorCode.CONSENT_REQUIRED, 409),
+        (ErrorCode.MATCHING_UNAVAILABLE, 503),
+        (ErrorCode.TEMPORARILY_UNAVAILABLE, 503),
     ],
 )
 def test_named_service_codes_keep_their_code(code: ErrorCode, status: int) -> None:
@@ -177,7 +180,12 @@ def test_framework_headers_other_than_allow_and_retry_after_are_dropped() -> Non
 
 @pytest.mark.parametrize(
     ("status", "code"),
-    [(418, "invalid_request"), (502, "internal_error"), (413, "payload_too_large")],
+    [
+        (429, "rate_limited"),
+        (418, "invalid_request"),
+        (502, "internal_error"),
+        (413, "payload_too_large"),
+    ],
 )
 def test_unlisted_statuses_fall_back_by_class(status: int, code: str) -> None:
     assert kind_for_status(status).code.value == code

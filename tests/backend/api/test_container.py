@@ -16,7 +16,9 @@ from findback_backend.main import create_app
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
 from findback_backend.services.items import ItemService
+from findback_backend.services.matches import MatchService
 from findback_backend.services.reports import ReportService
+from findback_backend.services.safety import SafetyService
 from findback_backend.services.search import SearchService
 from findback_backend.settings import Environment
 from tests._factories import settings_for
@@ -74,7 +76,15 @@ def test_nothing_is_built_until_a_service_is_used() -> None:
     assert isinstance(container.chats, ChatService)
     assert isinstance(container.reports, ReportService)
     assert isinstance(container.search, SearchService)
+    assert isinstance(container.matches, MatchService)
+    assert isinstance(container.safety, SafetyService)
     assert builds == [1]
+
+
+def test_no_ai_provider_is_configured_by_default() -> None:
+    """Real AI calls need their own approval (Phase 8.6): the app must not make any."""
+    providers = ServiceContainer(settings_for(Environment.PROD))._ai._providers
+    assert (providers.local, providers.cloud) == (None, None)
 
 
 def test_concurrent_first_use_builds_one_client() -> None:

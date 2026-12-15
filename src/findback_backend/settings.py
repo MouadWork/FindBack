@@ -6,7 +6,6 @@ for example emulator variables in production or a real project in development,
 fails validation, so the backend refuses to start.
 """
 
-import ipaddress
 import os
 import secrets
 from enum import StrEnum
@@ -23,6 +22,8 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from findback_backend.security.ollama_url import is_loopback_host, ollama_url_problem
+
 
 class Environment(StrEnum):
     DEV = "dev"
@@ -38,6 +39,7 @@ DEFAULT_DEV_BACKEND_URL = "http://localhost:8000"
 # The Auth emulator accepts any API key; dev/test never hold a real one (P6-6).
 DEV_FIREBASE_WEB_API_KEY = "demo-api-key"
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+GEMINI_DAILY_CAP_DEFAULT = 200
 # P6-4 / D7-1: the HMAC master key for signed tokens (OAuth state, logout tickets).
 TOKEN_SIGNING_KEY_MIN_BYTES = 32  # counted as UTF-8 bytes
 
@@ -56,18 +58,8 @@ ALL_EMULATOR_VARS = (
     "FIREBASE_EMULATOR_HUB",
 )
 
-LOOPBACK_HOST_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
 PROJECT_ID_MIN_LENGTH = 6
 PROJECT_ID_MAX_LENGTH = 30
-
-
-def _is_loopback_host(host: str) -> bool:
-    if host.lower() in LOOPBACK_HOST_NAMES:
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 def _split_host_port(value: str) -> tuple[str, int]:
@@ -126,9 +118,14 @@ class Settings(BaseSettings):
     google_oauth_client_id: str | None = None
     google_oauth_client_secret: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
+    # Gemini calls per UTC day for all users together; 0 allows none. Counted in memory.
+    gemini_daily_cap: int = Field(default=GEMINI_DAILY_CAP_DEFAULT, ge=0)
     ai_providers_enabled: bool | None = None
     ollama_base_url: str = DEFAULT_OLLAMA_BASE_URL
     ollama_allow_private_network: bool = False
+    # Which local models to use; none is chosen yet (that needs its own approval).
+    ollama_text_model: str | None = None
+    ollama_vision_model: str | None = None
     # Dev/test only, when no key is configured: lives as long as this Settings object
     # (one per process), so tokens signed before a restart are refused afterwards.
     _process_signing_key: bytes = PrivateAttr(
@@ -183,7 +180,7 @@ class Settings(BaseSettings):
             except ValueError as exc:
                 problems.append(f"{var}: {exc}")
                 continue
-            if not _is_loopback_host(host):
+            if not is_loopback_host(host):
                 problems.append(f"{var} must point to a loopback address, got {value!r}")
             # The Firebase Admin SDK reads these from the process environment, not from
             # these settings, so a value supplied only through a .env file would be ignored
@@ -213,7 +210,7 @@ class Settings(BaseSettings):
             origin = urlsplit(value)
             if origin.scheme != "https":
                 problems.append(f"prod {label} must use https")
-            if origin.hostname is not None and _is_loopback_host(origin.hostname):
+            if origin.hostname is not None and is_loopback_host(origin.hostname):
                 problems.append(f"prod {label} must not be a loopback address")
         if not self.google_oauth_client_id or self.google_oauth_client_secret is None:
             problems.append("prod requires Google OAuth client ID and secret")
@@ -245,26 +242,10 @@ class Settings(BaseSettings):
         return problems
 
     def _ollama_problems(self) -> list[str]:
-        parsed = urlsplit(self.ollama_base_url)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            return [f"Ollama URL must be an absolute http(s) URL, got {self.ollama_base_url!r}"]
-        host = parsed.hostname
-        if _is_loopback_host(host):
-            return []
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError:
-            return [
-                "Ollama URL must be a loopback address, or a private IP address when "
-                "FINDBACK_OLLAMA_ALLOW_PRIVATE_NETWORK=true (host names are not accepted)"
-            ]
-        if address.is_private and self.ollama_allow_private_network:
-            return []
-        if address.is_private:
-            return [
-                "Ollama on a private network requires FINDBACK_OLLAMA_ALLOW_PRIVATE_NETWORK=true"
-            ]
-        return ["Ollama must never be reached over a public address"]
+        problem = ollama_url_problem(
+            self.ollama_base_url, allow_private_network=self.ollama_allow_private_network
+        )
+        return [problem] if problem is not None else []
 
     # Derived, read-only profile properties ------------------------------------------
 

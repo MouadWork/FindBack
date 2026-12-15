@@ -11,11 +11,12 @@ dropped. Ported behaviour is kept, with these documented differences:
   sensitive"; refusing lets the caller use the documented fallback instead.
 
 Flags use JavaScript truthiness (``Boolean(x)``) to match the original exactly, so
-an empty list or object counts as true.
+an empty list or object counts as true. The tasks (``ai.tasks``) call ``require_fields``
+first, so a reply with a missing or mistyped field never reaches those defaults.
 """
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any, Final, NoReturn
 
 from findback_backend.ai.results import AIParseError, SensitiveCheckResult
@@ -51,14 +52,27 @@ def _reject_constant(name: str) -> NoReturn:
 
 
 def _load_object(raw: str) -> dict[str, Any]:
-    if len(raw.encode("utf-8")) > MAX_RAW_AI_TEXT_BYTES:
+    if len(raw.encode("utf-8", "surrogatepass")) > MAX_RAW_AI_TEXT_BYTES:
         raise AIParseError("model reply is larger than 64 KB")
     try:
         parsed = json.loads(extract_json_string(raw), parse_constant=_reject_constant)
-    except json.JSONDecodeError as exc:
+        # Half a surrogate pair is valid JSON but not text that could be sent on.
+        json.dumps(parsed, ensure_ascii=False).encode("utf-8")
+    except AIParseError:
+        raise
+    except (ValueError, RecursionError) as exc:  # also huge numbers and deep nesting
         raise AIParseError("model reply is not valid JSON") from exc
     if not isinstance(parsed, dict):
         raise AIParseError("model reply is not a JSON object")
+    return parsed
+
+
+def require_fields(raw: str, fields: Mapping[str, type]) -> dict[str, Any]:
+    """The reply as an object, or ``AIParseError`` unless every field has exactly its type."""
+    parsed = _load_object(raw)
+    for name, kind in fields.items():
+        if type(parsed.get(name)) is not kind:
+            raise AIParseError("model reply lacks a required field")
     return parsed
 
 

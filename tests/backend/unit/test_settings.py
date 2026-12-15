@@ -365,6 +365,15 @@ def test_all_problems_are_reported_together(monkeypatch: pytest.MonkeyPatch) -> 
         assert fragment in message
 
 
+# --- Daily cloud AI cap (Phase 8) ------------------------------------------------------
+
+
+def test_the_daily_gemini_cap_has_a_default_and_can_be_zero() -> None:
+    assert prod_settings().gemini_daily_cap == 200
+    assert prod_settings(gemini_daily_cap=0).gemini_daily_cap == 0
+    assert_refused("gemini_daily_cap", prod_settings, gemini_daily_cap=-1)
+
+
 # --- Ollama loopback rule (section 8.1) ----------------------------------------------
 
 
@@ -395,6 +404,47 @@ def test_ollama_public_address_is_always_refused(flag: bool) -> None:
         ollama_base_url="http://8.8.8.8:11434",
         ollama_allow_private_network=flag,
     )
+
+
+@pytest.mark.parametrize("flag", [False, True])
+@pytest.mark.parametrize(
+    "host", ["169.254.169.254", "0.0.0.1", "100.64.0.1", "192.0.2.1", "[fe80::1]", "[::]"]
+)
+def test_ollama_special_addresses_are_always_refused(host: str, flag: bool) -> None:
+    """``is_private`` would accept most of these, the cloud metadata address included."""
+    assert_refused(
+        "never be reached",
+        prod_settings,
+        ollama_base_url=f"http://{host}:11434",
+        ollama_allow_private_network=flag,
+    )
+
+
+@pytest.mark.parametrize("host", ["10.1.2.3", "172.31.0.1", "192.168.1.20", "[fd00::1]"])
+def test_ollama_private_addresses_are_accepted_with_the_flag(host: str) -> None:
+    url = f"http://{host}:11434"
+    allowed = prod_settings(ollama_base_url=url, ollama_allow_private_network=True)
+    assert allowed.ollama_base_url == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://user:hidden-pass@127.0.0.1:11434",
+        "http://127.0.0.1:11434/hidden-pass",
+        "http://127.0.0.1:11434?x=hidden-pass",
+        "http://127.0.0.1:11434#hidden-pass",
+        "http://127.0.0.1:hidden-pass",
+        "http://[hidden-pass",
+        "hidden-pass",
+    ],
+)
+def test_ollama_url_is_only_an_address_and_never_repeated_in_our_message(url: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        prod_settings(ollama_base_url=url)
+    (error,) = caught.value.errors()
+    assert "Ollama URL must be" in error["msg"]
+    assert "hidden-pass" not in error["msg"]
 
 
 def test_ollama_host_names_are_refused() -> None:

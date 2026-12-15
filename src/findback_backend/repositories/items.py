@@ -10,7 +10,7 @@ from findback_backend.repositories.firestore_client import (
     new_document_id,
 )
 from findback_backend.repositories.mappers import item_from_doc, item_to_doc
-from findback_contracts.enums import ItemStatus
+from findback_contracts.enums import ItemStatus, ItemType
 from findback_contracts.limits import ITEMS_LIST_MAX
 
 COLLECTION = "items"
@@ -53,6 +53,18 @@ class ItemRepository:
         """The newest items first (original ``listRecentItems``, architecture C4)."""
         query = (
             self._client.collection(COLLECTION)
+            .order_by("createdAt", direction=firestore.Query.DESCENDING)
+            .limit(limit)
+        )
+        found = (item_from_doc(s.id, s.to_dict()) for s in query.stream())
+        return [item for item in found if item is not None]
+
+    def newest_active(self, item_type: ItemType, limit: int) -> list[Item]:
+        """Active items of one type, newest first (original ``listOppositeActiveCandidates``)."""
+        query = (
+            self._client.collection(COLLECTION)
+            .where(filter=firestore.FieldFilter("status", "==", ItemStatus.ACTIVE.value))
+            .where(filter=firestore.FieldFilter("type", "==", item_type.value))
             .order_by("createdAt", direction=firestore.Query.DESCENDING)
             .limit(limit)
         )

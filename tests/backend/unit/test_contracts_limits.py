@@ -219,6 +219,13 @@ def test_empty_search_query_is_refused(query: str) -> None:
         SearchIntentRequest.model_validate({"query": query})
 
 
+def test_search_query_has_at_most_300_characters() -> None:
+    for query in ("x" * 300, " " * 9 + "\u0628" * 300):  # counted after trimming
+        assert len(SearchIntentRequest.model_validate({"query": query}).query) == 300
+    with pytest.raises(ValidationError):
+        SearchIntentRequest.model_validate({"query": "x" * 301})
+
+
 def test_search_query_and_consent() -> None:
     request = SearchIntentRequest.model_validate({"query": " black wallet ", "cloudConsent": True})
     assert (request.query, request.cloud_consent) == ("black wallet", True)

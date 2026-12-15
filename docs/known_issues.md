@@ -96,17 +96,48 @@ the API can stop answering until Firestore is back. `GET /ready` is the exceptio
 it tries once with a 2 s deadline and answers 503 at once. Shorter deadlines for
 service calls would change Phase 4 behaviour and are left for an approved change.
 
-### The photo check cannot judge photos until Phase 8 (Phase 7 decision)
-`POST /photos/check` always answers `unavailable`, because there is no AI provider yet.
-IDs and bank cards are therefore not blocked automatically: the user's own review is the
-only protection. The regions suggested by OpenCV are advice. They miss faces seen from the
-side, small or blurred codes and cards without clear edges, and they can mark harmless
-objects. No release to real users before Phase 8.
+### No AI provider is connected yet (Phase 8.1 to 8.5)
+The AI code is complete and tested with fakes, but the app makes no AI call: connecting
+Ollama or Gemini needs separate approval. Until then:
+- `POST /photos/check` always answers `unavailable`. IDs and bank cards are not blocked
+  automatically: the user's own review is the only protection. The regions suggested by
+  OpenCV are advice. They miss faces seen from the side, small or blurred codes and cards
+  without clear edges, and they can mark harmless objects. No release to real users before
+  a local AI is connected and tested with real photos.
+- Search uses the keyword parser, ownership questions are the static ones, and the scam
+  check returns a tip with `riskLevel: null`.
+- `POST /photos/describe` and `POST /items/{id}/matches` (with candidates) answer 503.
 
-### Photo uploads are not limited per user (new, Phase 7)
-A photo is held in memory (up to 10 MB) while it is read and while it waits for one of the
-two image jobs. Many signed-in uploads at once can use a lot of memory. Rate limits
-(architecture section 7.3) are not built yet.
+No model was ever asked, so the quality of the prompts is unknown.
+
+### AI limits are simple, in-memory counts (Phase 8)
+- A restart resets the per-minute limits and the daily Gemini cap. Several workers would
+  each count on their own.
+- Signed-out users are counted by the address that connects to the backend. All of them
+  share 5 requests per minute when they come through one proxy or the Streamlit server.
+  Forwarded headers are ignored on purpose, because anyone can send them.
+- Uvicorn trusts forwarded headers from local proxies by default. It must be started with
+  `--no-proxy-headers`, or the address limit can be bypassed.
+- The daily cap is shared. One group of users can use it up, after which matching falls
+  back to local AI and consented searches to the keyword parser.
+- A request that uses its second provider can take up to twice 25 s.
+
+### An AI can still be fooled (Phase 8)
+Escaping keeps user text from leaving its place in a prompt, but a model can still be
+influenced by what it reads. The reasons shown with a match come from a model that read
+other people's posts: clients must show them as plain text, never as advice from FindBack.
+A "safe" scam check is no guarantee, and photo checks can miss things.
+
+### Ollama must not use its own cloud (Phase 8)
+A local Ollama can forward some models to a remote server. The provider refuses models
+whose name ends in `cloud` and answers marked as remote, but a renamed copy of such a model
+would be noticed only after the data was sent. Turn Ollama's cloud features off before it
+is connected.
+
+### Photo uploads can use a lot of memory (Phase 7, reduced in Phase 8)
+A photo is held in memory (up to 10 MB) while it is read, while it waits for one of the
+two image jobs, and during its AI check. `POST /photos/check` is now limited per user;
+`POST /photos/redact` is not.
 
 ### Colour profiles are dropped (new, Phase 7)
 Photos are treated as sRGB and their colour profile is removed with the other metadata, so

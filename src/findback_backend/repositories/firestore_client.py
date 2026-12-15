@@ -26,12 +26,12 @@ from google.auth.credentials import AnonymousCredentials
 from google.cloud import firestore
 from google.cloud.firestore_v1.transaction import Transaction
 
+from findback_backend.security.ollama_url import is_loopback_host
 from findback_backend.settings import (
     DEMO_PROJECT_PREFIX,
     EMULATOR_PROFILES,
     FIRESTORE_EMULATOR_VAR,
     Settings,
-    _is_loopback_host,
     _split_host_port,
 )
 
@@ -70,7 +70,7 @@ def build_client(
                 f"{settings.env} needs {FIRESTORE_EMULATOR_VAR} set to the configured emulator"
             )
         hostname, _port = _split_host_port(host)
-        if not _is_loopback_host(hostname):
+        if not is_loopback_host(hostname):
             raise FirestoreConfigError("the Firestore emulator must be on a loopback address")
         if not settings.firebase_project_id.startswith(DEMO_PROJECT_PREFIX):
             raise FirestoreConfigError(f"{settings.env} needs a '{DEMO_PROJECT_PREFIX}*' project")

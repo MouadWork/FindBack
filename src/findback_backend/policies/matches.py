@@ -1,7 +1,7 @@
 """Matching policy (architecture sections 7.3 and 8.5; decision A2).
 
 Matching stays public, as in the original Matches page: anyone may rank matches for
-any item. Rate limits come with the endpoint (Phase 5).
+any item. The endpoint is rate limited (``api/rate_limit.py``).
 
 Candidates are active items of the opposite type, never the source item itself.
 """

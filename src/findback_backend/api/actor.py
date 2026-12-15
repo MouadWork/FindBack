@@ -23,6 +23,7 @@ from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 
 from findback_backend.api.errors import UNAUTHENTICATED, ApiError
+from findback_backend.auth.sessions import AuthUnavailableError
 from findback_backend.domain.actor import Actor
 
 ACTOR_STATE = "actor"
@@ -67,20 +68,40 @@ def verifier_of(request: Request) -> ActorVerifier:
     return verifier
 
 
-async def authenticate(request: Request) -> Actor:
-    """The signed-in caller, or ``ApiError`` 401. Stores the actor for this request."""
+async def _verified_actor(request: Request) -> Actor | None:
+    """The caller if the token is valid. Stores the actor for this request."""
     existing = getattr(request.state, ACTOR_STATE, None)
     if isinstance(existing, Actor):
         return existing
     token = bearer_token(request)
     if token is None:
-        raise _unauthenticated()
+        return None
     # The session verifier makes blocking network calls: keep it off the event loop.
     actor = await run_in_threadpool(verifier_of(request).verify, token)
     if not isinstance(actor, Actor):
-        raise _unauthenticated()
+        return None
     setattr(request.state, ACTOR_STATE, actor)
     return actor
+
+
+async def authenticate(request: Request) -> Actor:
+    """The signed-in caller, or ``ApiError`` 401."""
+    actor = await _verified_actor(request)
+    if actor is None:
+        raise _unauthenticated()
+    return actor
+
+
+async def optional_actor(request: Request) -> Actor | None:
+    """The signed-in caller of a public route, or None.
+
+    An invalid token, or one that cannot be checked right now, counts as signed out: a
+    public route must not start failing because of it.
+    """
+    try:
+        return await _verified_actor(request)
+    except AuthUnavailableError:
+        return None
 
 
 async def require_actor(request: Request) -> Actor:

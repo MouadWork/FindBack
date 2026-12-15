@@ -61,6 +61,10 @@ REPORT_REASON_MAX: Final = 500
 ITEMS_LIST_MAX: Final = 100
 MATCH_CANDIDATES_MAX: Final = 20
 
+# AI endpoints (Phase 8)
+SEARCH_QUERY_MAX: Final = 300
+SCAM_CHECK_MESSAGES_MAX: Final = 10
+
 # Idempotency keys (architecture section 7.4)
 IDEMPOTENCY_KEY_MIN: Final = 16
 IDEMPOTENCY_KEY_MAX: Final = 128

@@ -13,6 +13,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
+from findback_backend.api.rate_limit import limit_ai_requests
 from findback_backend.api.registry import (
     API_PREFIX,
     ROUTER_SPECS,
@@ -139,9 +140,21 @@ def test_declared_public_routes_exist(app: FastAPI) -> None:
 DEV_ONLY_PUBLIC_WRITES = frozenset({("auth_dev", "POST", "/auth/dev/login")})
 
 
+# Public POST requests that change nothing (section 7.1 and A2, approved for Phase 8): they
+# carry a search text or start an AI ranking, and are rate limited. Nothing else is allowed.
+PUBLIC_AI_QUERIES = frozenset(
+    {
+        ("search", "POST", "/search/intent"),
+        ("matches", "POST", "/items/{item_id}/matches"),
+    }
+)
+
+
 def test_writes_are_never_public() -> None:
     for spec in ROUTER_SPECS:
         for method, path in spec.public_routes:
+            if (spec.name, method, path) in PUBLIC_AI_QUERIES:
+                continue
             if (spec.name, method, path) in DEV_ONLY_PUBLIC_WRITES:
                 assert Environment.PROD not in spec.environments, spec.name
                 continue
@@ -149,7 +162,33 @@ def test_writes_are_never_public() -> None:
 
 
 def test_no_public_write_exists_in_production() -> None:
-    assert all(method == "GET" for method, _ in public_routes(ROUTER_SPECS, Environment.PROD))
+    queries = {(method, API_PREFIX + path) for _, method, path in PUBLIC_AI_QUERIES}
+    public = public_routes(ROUTER_SPECS, Environment.PROD)
+    assert queries <= public
+    assert all(method == "GET" for method, _ in public - queries)
+
+
+AI_ROUTES = frozenset(
+    {
+        "/photos/check",
+        "/photos/describe",
+        "/search/intent",
+        "/ai/ownership-questions",
+        "/items/{item_id}/matches",
+        "/chats/{chat_id}/scam-check",
+    }
+)
+
+
+def test_exactly_the_ai_routes_are_rate_limited() -> None:
+    limited = {
+        route.path
+        for spec in ROUTER_SPECS
+        for route in spec.router.routes
+        if isinstance(route, APIRoute)
+        and any(sub.call is limit_ai_requests for sub in route.dependant.dependencies)
+    }
+    assert limited == AI_ROUTES
 
 
 def test_dev_login_does_not_exist_in_production() -> None:

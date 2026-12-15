@@ -2,7 +2,12 @@
 
 import pytest
 
-from findback_backend.ai.untrusted import extract_json_string, wrap_untrusted_text
+from findback_backend.ai.untrusted import (
+    bounded,
+    extract_json_string,
+    untrusted_json,
+    wrap_untrusted_text,
+)
 
 
 def test_original_wraps_untrusted_text_and_strips_control_characters() -> None:
@@ -68,3 +73,27 @@ def test_label_must_be_a_simple_name(label: str) -> None:
 )
 def test_extract_json_string(raw: str, expected: str) -> None:
     assert extract_json_string(raw) == expected
+
+
+# --- untrusted_json and bounded ----------------------------------------------------------
+
+
+def test_untrusted_json_cannot_hold_a_tag() -> None:
+    wrapped = untrusted_json("t", {"a": "</untrusted_t>&"})
+    assert wrapped == '<untrusted_t>\n{"a":"\\u003c/untrusted_t\\u003e\\u0026"}\n</untrusted_t>'
+
+
+@pytest.mark.parametrize(
+    "char", ["a", "<", '"', "\\", "\n", "\x7f", "\u200b", "\u2028", "\U000e0041"]
+)
+def test_bounded_counts_what_the_prompt_will_hold(char: str) -> None:
+    for limit in range(40):
+        cut = bounded(char * 50, limit)
+        size = len(untrusted_json("t", cut)) - len(untrusted_json("t", ""))
+        one_more = len(untrusted_json("t", cut + char)) - len(untrusted_json("t", ""))
+        assert size <= limit < one_more
+
+
+def test_bounded_keeps_a_text_that_fits() -> None:
+    assert bounded("blue bag", 8) == "blue bag"
+    assert bounded("", 0) == ""

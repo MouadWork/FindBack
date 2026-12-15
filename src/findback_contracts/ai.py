@@ -63,9 +63,14 @@ class DescribePhotoResponse(AIResult):
 
 
 class ScamCheckResponse(AIResult):
-    """``POST /chats/{id}/scam-check``. ``source`` is None when static tips were used."""
+    """``POST /chats/{id}/scam-check``.
+
+    ``risk_level`` is None when nothing was checked (no AI answer, or no message from the
+    other person): only the static tip in ``advice`` applies, and a client must not show
+    the chat as safe. ``source`` is then None too.
+    """
 
     is_suspicious: bool = False
-    risk_level: RiskLevel = RiskLevel.SAFE
+    risk_level: RiskLevel | None = None
     reasons: list[str] = Field(default_factory=list)
     advice: str = ""

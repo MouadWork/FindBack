@@ -5,7 +5,9 @@ from fastapi.responses import JSONResponse
 
 from findback_backend.api.actor import ApiRoute
 from findback_backend.api.deps import CurrentActor, IdempotencyKey, ServicesDep
+from findback_backend.api.rate_limit import AiRateLimit
 from findback_backend.api.responses import idempotent_response
+from findback_contracts.ai import ScamCheckResponse
 from findback_contracts.chats import (
     ChatListResponse,
     ChatView,
@@ -49,6 +51,14 @@ def send_message(
     idempotency_key: IdempotencyKey = None,
 ) -> JSONResponse:
     return idempotent_response(services.chats.send(actor, chat_id, request, idempotency_key))
+
+
+@router.post("/chats/{chat_id}/scam-check", response_model=ScamCheckResponse)
+def scam_check(
+    chat_id: str, actor: CurrentActor, services: ServicesDep, _limit: AiRateLimit
+) -> ScamCheckResponse:
+    """The server loads the messages itself; the client sends none."""
+    return services.safety.scam_check(actor, chat_id)
 
 
 @router.post("/chats/{chat_id}/block", response_model=ChatView)

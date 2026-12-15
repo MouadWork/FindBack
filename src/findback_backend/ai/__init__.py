@@ -1,1 +1,1 @@
-"""AI integration. Phase 2 holds only the pure text-safety helpers and parsers."""
+"""AI integration: privacy guard, routing, limits, tasks and reply parsers (section 8)."""

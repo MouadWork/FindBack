@@ -129,10 +129,13 @@ def test_checker_reports_denylist_violations(tmp_path: Path) -> None:
     assert found == ["service.py imports streamlit"]
 
 
-# Phase 6 narrow adapters: the Auth SDK and outgoing HTTP stay in the auth package.
+# Narrow adapters: the Auth SDK and outgoing HTTP stay in the auth package (Phase 6), with
+# one approved exception, the local AI provider (Phase 8, decision 10).
 ADAPTERS: dict[str, frozenset[str]] = {
     "firebase_admin": frozenset({"auth/sessions.py"}),
-    "httpx": frozenset({"auth/firebase_identity.py", "auth/google_oauth.py"}),
+    "httpx": frozenset(
+        {"auth/firebase_identity.py", "auth/google_oauth.py", "ai/providers/ollama.py"}
+    ),
 }
 
 

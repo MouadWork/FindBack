@@ -36,6 +36,7 @@ from tests._factories import settings_for
 from tests._rule_ids import policy_rule_ids
 from tests.backend.unit.policies._samples import ATTACKER, CLAIMANT, FINDER
 from tests.fakes.actors import FakeVerifier
+from tests.fakes.ai import routers
 from tests.fakes.clock import FakeClock
 
 EMULATOR = "http://127.0.0.1:8080"
@@ -111,7 +112,7 @@ def svc(db: firestore.Client) -> Services:
         claims=ClaimService(db, clock),
         chats=ChatService(db, clock),
         reports=ReportService(db, clock),
-        search=SearchService(db),
+        search=SearchService(db, routers()),
     )
 
 

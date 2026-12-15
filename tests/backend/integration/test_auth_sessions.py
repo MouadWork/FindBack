@@ -106,10 +106,14 @@ class AuthEmulator:
         )
         response.raise_for_status()
 
-    def revoke(self, uid: str, signed_in_at: int) -> None:
+    def revoke(self, uid: str, cookie: str) -> None:
         """What ``revoke_refresh_tokens`` does. ``validSince`` has one-second resolution,
-        and a session from the same second still counts as valid, so wait it out."""
-        while int(time.time()) <= signed_in_at:
+        and a session from the same second still counts as valid, so wait it out.
+
+        firebase-admin compares ``validSince`` with the cookie's own ``iat``, which can be
+        a second later than the sign-in (``auth_time``)."""
+        created_at: int = _claims(cookie)["iat"]
+        while int(time.time()) <= created_at:
             time.sleep(0.05)
         self.update(uid, validSince=str(int(time.time())))
 
@@ -194,7 +198,7 @@ def test_revoked_session_is_refused_and_a_new_sign_in_works(
     uid, id_token = emulator.sign_in("google-amine", "Amine")
     cookie = emulator.session_cookie(id_token)
     assert me(client, cookie).status_code == 200
-    emulator.revoke(uid, signed_in_at=_claims(cookie)["auth_time"])
+    emulator.revoke(uid, cookie)
     assert me(client, cookie).status_code == 401
     assert me(client, id_token).status_code == 401
     _, fresh_token = emulator.sign_in("google-amine", "Amine")

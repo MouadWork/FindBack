@@ -107,14 +107,16 @@ def _thumbnail_bytes(data_url: str) -> bytes:
     return raw
 
 
-def verify_approval(signer: TokenSigner, token: object, uid: str, thumbnail_data_url: str) -> None:
-    """Raise ``InvalidPhotoTokenError`` unless ``uid`` may publish exactly this thumbnail."""
+def verify_approval(signer: TokenSigner, token: object, uid: str, thumbnail_data_url: str) -> bytes:
+    """The thumbnail's JPEG, or ``InvalidPhotoTokenError`` unless ``uid`` may publish it."""
     data = _open(signer, token, TokenPurpose.PHOTO_APPROVAL, {"uid", "thumbSha256", "checkResult"})
     if not _same(uid, data["uid"]):
         raise InvalidPhotoTokenError("photo token user")
-    if not _same(_sha256(_thumbnail_bytes(thumbnail_data_url)), data["thumbSha256"]):
+    thumbnail = _thumbnail_bytes(thumbnail_data_url)
+    if not _same(_sha256(thumbnail), data["thumbSha256"]):
         raise InvalidPhotoTokenError("photo token image")
     if not _is_result(data["checkResult"]):
         raise InvalidPhotoTokenError("photo token contents")
     if data["checkResult"] == PhotoCheckResult.ID_OR_CARD:
         raise InvalidPhotoTokenError("photo token result")
+    return thumbnail

@@ -1,8 +1,10 @@
 """FastAPI application factory.
 
 There is deliberately no module-level ``app``: settings must be validated before
-an app exists. Run with ``uvicorn --factory findback_backend.main:create_app``
-(uvicorn is added in a later phase).
+an app exists. Run with
+``uvicorn --factory findback_backend.main:create_app --no-proxy-headers --workers 1``
+(uvicorn is added in a later phase). Both options matter: the rate limits use the direct
+peer address, never a forwarded one, and live in one process.
 """
 
 import asyncio
@@ -20,6 +22,7 @@ from findback_backend.api.middleware import (
     OriginGuardMiddleware,
     RequestContextMiddleware,
 )
+from findback_backend.api.rate_limit import AiRateLimits
 from findback_backend.api.registry import API_PREFIX, ROUTER_SPECS, mount_routers
 from findback_backend.api.routers.auth import LOGOUT_COMPLETE_PATH
 from findback_backend.api.routers.photos import MAX_IMAGE_JOBS
@@ -133,6 +136,7 @@ def create_app(
     app.state.google_oauth = google_oauth
     app.state.services = container
     app.state.image_jobs = asyncio.Semaphore(MAX_IMAGE_JOBS)
+    app.state.ai_rate_limits = AiRateLimits()
     install_error_handlers(app)
     # Added innermost first: RequestContextMiddleware ends up outermost.
     app.add_middleware(BodyLimitMiddleware, api_prefix=API_PREFIX)

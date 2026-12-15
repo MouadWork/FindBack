@@ -48,6 +48,8 @@ SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
 
 DEFAULT_BODY_LIMIT = 64 * 1024
 ITEM_BODY_LIMIT = 448 * 1024  # an item may carry a thumbnail of up to 350,000 characters
+# An approved thumbnail (as above) and its token (decision 9 of Phase 8).
+DESCRIBE_BODY_LIMIT = 512 * 1024
 # A photo upload: the file (checked against PHOTO_MAX_BYTES by the route) plus the
 # multipart framing, the check token and the regions.
 PHOTO_BODY_LIMIT = PHOTO_MAX_BYTES + 64 * 1024
@@ -207,6 +209,7 @@ class BodyLimitMiddleware:
         self.app = app
         self._item_create = f"{api_prefix}/items"
         self._item_replace = re.compile(rf"{re.escape(api_prefix)}/items/[^/]+")
+        self._photo_describe = f"{api_prefix}/photos/describe"
         self._photo_uploads = {f"{api_prefix}/photos/check", f"{api_prefix}/photos/redact"}
 
     def limit_for(self, method: str, path: str) -> int:
@@ -216,6 +219,8 @@ class BodyLimitMiddleware:
             return ITEM_BODY_LIMIT
         if method == "POST" and path in self._photo_uploads:
             return PHOTO_BODY_LIMIT
+        if method == "POST" and path == self._photo_describe:
+            return DESCRIBE_BODY_LIMIT
         return DEFAULT_BODY_LIMIT
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

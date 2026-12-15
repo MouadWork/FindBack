@@ -11,6 +11,7 @@ from starlette.types import Message, Receive, Scope, Send
 from findback_backend.api.errors import install_error_handlers
 from findback_backend.api.middleware import (
     DEFAULT_BODY_LIMIT,
+    DESCRIBE_BODY_LIMIT,
     ITEM_BODY_LIMIT,
     PHOTO_BODY_LIMIT,
     BodyLimitMiddleware,
@@ -47,6 +48,7 @@ def _app() -> FastAPI:
     @app.put(PREFIX + "/items/{item_id}")
     @app.post(PREFIX + "/photos/check")
     @app.post(PREFIX + "/photos/redact")
+    @app.post(PREFIX + "/photos/describe")
     async def item(request: Request) -> dict[str, int]:
         return {"size": len(await request.body())}
 
@@ -216,11 +218,23 @@ def test_only_the_two_photo_uploads_have_the_photo_limit(client: TestClient) -> 
     guard = BodyLimitMiddleware(_app(), api_prefix=PREFIX)
     for method, path in (
         ("PUT", "/photos/check"),
-        ("POST", "/photos/describe"),
+        ("PUT", "/photos/describe"),
+        ("POST", "/photos/describe/x"),
+        ("POST", "/search/intent"),
+        ("POST", "/ai/ownership-questions"),
+        ("POST", "/items/abc/matches"),
         ("POST", "/photos/check/x"),
         ("POST", "/photos"),
     ):
         assert guard.limit_for(method, PREFIX + path) == DEFAULT_BODY_LIMIT
+
+
+def test_photo_description_has_its_own_limit(client: TestClient) -> None:
+    assert DESCRIBE_BODY_LIMIT == 512 * 1024
+    path = PREFIX + "/photos/describe"
+    assert client.post(path, content=b"x" * DESCRIBE_BODY_LIMIT).status_code == 200
+    big = client.post(path, content=b"x" * (DESCRIBE_BODY_LIMIT + 1))
+    assert (big.status_code, big.json()["code"]) == (413, "payload_too_large")
 
 
 def test_streamed_bodies_without_length_are_counted(client: TestClient) -> None:

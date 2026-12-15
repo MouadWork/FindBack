@@ -99,6 +99,16 @@ INVALID_IMAGE = ErrorKind(
 PHOTO_CHECK_INVALID = ErrorKind(
     422, ErrorCode.PHOTO_CHECK_INVALID, "The photo must be checked again."
 )
+# AI endpoints (Phase 8).
+CONSENT_REQUIRED = ErrorKind(
+    409, ErrorCode.CONSENT_REQUIRED, "Searching in this language needs your consent to cloud help."
+)
+MATCHING_UNAVAILABLE = ErrorKind(
+    503, ErrorCode.MATCHING_UNAVAILABLE, "Matching is not available right now."
+)
+RATE_LIMITED = ErrorKind(
+    429, ErrorCode.RATE_LIMITED, "Too many requests. Please wait a moment and try again."
+)
 
 # A policy refusal, by reason (P5-2: INVALID_STATE -> 409, INVALID_REQUEST -> 400).
 BY_REASON: dict[DenyReason, ErrorKind] = {
@@ -121,6 +131,9 @@ BY_CODE: dict[ErrorCode, ErrorKind] = {
     ErrorCode.INVALID_IMAGE: INVALID_IMAGE,
     ErrorCode.PHOTO_CHECK_INVALID: PHOTO_CHECK_INVALID,
     ErrorCode.VALIDATION_FAILED: VALIDATION_FAILED,
+    ErrorCode.CONSENT_REQUIRED: CONSENT_REQUIRED,
+    ErrorCode.MATCHING_UNAVAILABLE: MATCHING_UNAVAILABLE,
+    ErrorCode.TEMPORARILY_UNAVAILABLE: TEMPORARILY_UNAVAILABLE,
 }
 
 # Framework HTTP errors (unknown route, wrong method, body too large, ...).
@@ -133,6 +146,7 @@ BY_STATUS: dict[int, ErrorKind] = {
     409: CONFLICT,
     413: PAYLOAD_TOO_LARGE,
     422: VALIDATION_FAILED,
+    429: RATE_LIMITED,
     503: TEMPORARILY_UNAVAILABLE,
 }
 

@@ -24,6 +24,7 @@ class ErrorCode(StrEnum):
     # Phase 7: an upload that is not a usable image; a refused photo check token.
     INVALID_IMAGE = "invalid_image"
     PHOTO_CHECK_INVALID = "photo_check_invalid"
+    RATE_LIMITED = "rate_limited"  # Phase 8: too many AI requests
     # Generic codes (Phase 5).
     UNAUTHENTICATED = "unauthenticated"
     FORBIDDEN = "forbidden"

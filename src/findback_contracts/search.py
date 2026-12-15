@@ -11,6 +11,7 @@ from pydantic import Field, StringConstraints
 from findback_contracts.ai import AIResult
 from findback_contracts.common import WriteModel
 from findback_contracts.enums import ItemCategory, ItemStatus, ItemType
+from findback_contracts.limits import SEARCH_QUERY_MAX
 
 
 class ItemSearchFilters(WriteModel):
@@ -28,9 +29,13 @@ class ItemSearchFilters(WriteModel):
 
 
 class SearchIntentRequest(WriteModel):
-    """``POST /search/intent``. An empty query is not searched, as in the original."""
+    """``POST /search/intent``. An empty query is not searched, as in the original.
 
-    query: Annotated[str, StringConstraints(min_length=1)]
+    ``cloud_consent``: the user allows this query to be sent to the cloud AI. Without it
+    the query never leaves the FindBack server.
+    """
+
+    query: Annotated[str, StringConstraints(min_length=1, max_length=SEARCH_QUERY_MAX)]
     cloud_consent: bool = False
 
 

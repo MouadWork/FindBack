@@ -185,6 +185,11 @@ class MessageRepository:
                 break
         return MessagePage(_readable(examined), next_cursor)
 
+    def newest(self, chat_id: str, limit: int = MESSAGES_PAGE_MAX) -> list[ChatMessage]:
+        """The readable messages among the newest ``limit`` documents, oldest first."""
+        query = self._in_range(chat_id, 0, firestore.Query.DESCENDING).limit(limit)
+        return _readable(self._examine(query, None)[::-1])
+
     def overlap(
         self,
         chat_id: str,

@@ -4,16 +4,23 @@ Stateless: the check token carries the result of ``check`` to ``redact``, and th
 approval token carries the exported thumbnail to ``ItemService``. Nothing is stored or
 cached, and image data never reaches a log or an error.
 
-Until the AI providers exist (Phase 8) every check is ``unavailable``: the user has to
-review the photo, with the detected regions as advice only.
+The check uses local AI only. Without a complete, usable answer the result is
+``unavailable``, never ``ok``: the user then has to review the photo alone, with the
+detected regions as advice only. A review is required in every case.
 """
 
 import base64
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Final
 
 from PIL import Image
 
+from findback_backend.ai.providers.base import AIUnavailableError
+from findback_backend.ai.results import SensitiveCheckResult
+from findback_backend.ai.router import AIRouters
+from findback_backend.ai.tasks.describe_photo import describe_photo
+from findback_backend.ai.tasks.sensitive_check import check_photo
 from findback_backend.domain.actor import Actor
 from findback_backend.imaging.decode import InvalidImageError, decode_photo
 from findback_backend.imaging.detectors import suggest_regions
@@ -26,9 +33,11 @@ from findback_backend.security.photo_tokens import (
     issue_approval_token,
     issue_check_token,
     open_check_token,
+    verify_approval,
 )
 from findback_backend.security.tokens import TokenSigner
 from findback_backend.services.errors import ServiceError
+from findback_contracts.ai import DescribePhotoRequest, DescribePhotoResponse
 from findback_contracts.enums import PhotoCheckResult
 from findback_contracts.errors import ErrorCode
 from findback_contracts.photos import (
@@ -43,6 +52,19 @@ REVIEW_ADVICE: Final = (
     "The automatic privacy check is not available. Please review the photo and blur any "
     "faces, cards, or numbers manually."
 )
+ID_OR_CARD_ADVICE: Final = (
+    "This photo seems to show an ID or a bank card. Such photos cannot be posted."
+)
+# The AI looks at the same 640 px image the regions refer to, barely compressed.
+AI_IMAGE_MAX_BYTES: Final = 2_000_000
+
+
+@dataclass(frozen=True)
+class PreparedPhoto:
+    """The image work of a check, done before the AI call."""
+
+    image: Image.Image
+    regions: list[Box]
 
 
 def _refused(rule: str, code: ErrorCode) -> ServiceError:
@@ -60,22 +82,58 @@ def _boxes(regions: Sequence[PhotoRegion]) -> list[Box]:
     return [Box(r.x, r.y, r.width, r.height) for r in regions]
 
 
-class PhotoService:
-    def __init__(self, signer: TokenSigner) -> None:
-        self._signer = signer
+def _verdict(found: SensitiveCheckResult) -> PhotoCheckResult:
+    if found.is_id_or_bank_card:
+        return PhotoCheckResult.ID_OR_CARD
+    return PhotoCheckResult.SENSITIVE if found.has_sensitive_data else PhotoCheckResult.OK
 
-    def check(self, actor: Actor, photo: bytes) -> PhotoCheckResponse:
-        """``POST /photos/check``."""
+
+class PhotoService:
+    def __init__(self, signer: TokenSigner, ai: AIRouters) -> None:
+        self._signer = signer
+        self._ai = ai
+
+    def prepare(self, photo: bytes) -> PreparedPhoto:
+        """The CPU-bound part of ``check``, so that an image job never waits for an AI."""
         image = _decoded(photo, "photos.check.valid_image")
-        result = PhotoCheckResult.UNAVAILABLE
+        return PreparedPhoto(image, suggest_regions(image))
+
+    def check(self, actor: Actor, photo: bytes, prepared: PreparedPhoto) -> PhotoCheckResponse:
+        """``POST /photos/check``. ``prepared`` is ``prepare(photo)``."""
+        image = prepared.image
+        found: SensitiveCheckResult | None = None
+        try:
+            found = check_photo(self._ai, export_jpeg(image, AI_IMAGE_MAX_BYTES))
+            result = _verdict(found)
+            blocked = result is PhotoCheckResult.ID_OR_CARD
+            advice = ID_OR_CARD_ADVICE if blocked else found.advice
+        except AIUnavailableError:
+            result, advice = PhotoCheckResult.UNAVAILABLE, REVIEW_ADVICE
         return PhotoCheckResponse(
             result=result,
             check_token=issue_check_token(self._signer, actor.uid, photo, result),
             width=image.width,
             height=image.height,
-            advice=REVIEW_ADVICE,
-            suggested_regions=[Region(**box._asdict()) for box in suggest_regions(image)],
+            detected_items=list(found.detected_items) if found else [],
+            advice=advice,
+            suggested_regions=[Region(**box._asdict()) for box in prepared.regions],
+            source=found.source if found else None,
+            model=found.model if found else None,
+            latency_ms=found.latency_ms if found else None,
         )
+
+    def describe(self, actor: Actor, request: DescribePhotoRequest) -> DescribePhotoResponse:
+        """``POST /photos/describe``: only for the thumbnail this user had approved."""
+        try:
+            jpeg = verify_approval(
+                self._signer, request.approval_token, actor.uid, request.thumbnail_data_url
+            )
+        except InvalidPhotoTokenError:
+            raise _refused("photos.describe.approved", ErrorCode.THUMBNAIL_NOT_APPROVED) from None
+        try:
+            return describe_photo(self._ai, jpeg)
+        except AIUnavailableError:
+            raise _refused("photos.describe.ai", ErrorCode.TEMPORARILY_UNAVAILABLE) from None
 
     def redact(
         self, actor: Actor, photo: bytes, request: PhotoRedactRequest

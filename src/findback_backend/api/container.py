@@ -4,6 +4,9 @@ The Firestore client is created only when a request first needs a service, so an
 app can start (and refuse unauthenticated requests) without reaching Firestore.
 ``build_client`` keeps its safety checks: loopback emulator and ``demo-*`` project
 in dev/test, no emulator variable in prod.
+
+No AI provider is configured here, in any environment: real AI calls are not approved
+yet (Phase 8.6), so every AI task uses its fallback. Tests pass fake providers.
 """
 
 import threading
@@ -12,6 +15,8 @@ from typing import Protocol
 
 from google.cloud import firestore
 
+from findback_backend.ai.limits import AICallPool, DailyCap
+from findback_backend.ai.router import AIProviders, AIRouters
 from findback_backend.domain.clock import Clock, SystemClock
 from findback_backend.repositories.firestore_client import build_client
 from findback_backend.security.tokens import TokenSigner
@@ -19,8 +24,10 @@ from findback_backend.services.auth_tickets import AuthTicketService, TicketCons
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
 from findback_backend.services.items import ItemService
+from findback_backend.services.matches import MatchService
 from findback_backend.services.photos import PhotoService
 from findback_backend.services.reports import ReportService
+from findback_backend.services.safety import SafetyService
 from findback_backend.services.search import SearchService
 from findback_backend.settings import Settings
 
@@ -51,6 +58,10 @@ class Services(Protocol):
     @property
     def photos(self) -> PhotoService: ...
     @property
+    def matches(self) -> MatchService: ...
+    @property
+    def safety(self) -> SafetyService: ...
+    @property
     def auth_tickets(self) -> TicketConsumer: ...
 
     def ping(self) -> None:
@@ -58,13 +69,17 @@ class Services(Protocol):
 
 
 class _Built:
-    def __init__(self, client: firestore.Client, clock: Clock, signer: TokenSigner) -> None:
+    def __init__(
+        self, client: firestore.Client, clock: Clock, signer: TokenSigner, ai: AIRouters
+    ) -> None:
         self.client = client
         self.items = ItemService(client, clock, signer)
         self.claims = ClaimService(client, clock)
         self.chats = ChatService(client, clock)
         self.reports = ReportService(client, clock)
-        self.search = SearchService(client)
+        self.search = SearchService(client, ai)
+        self.matches = MatchService(client, ai)
+        self.safety = SafetyService(client, ai)
         self.auth_tickets = AuthTicketService(client, clock)
 
 
@@ -82,12 +97,19 @@ class ServiceContainer:
         client_factory: Callable[[Settings], firestore.Client] = build_client,
         clock: Clock | None = None,
         token_signer: TokenSigner | None = None,
+        ai_providers: AIProviders | None = None,
     ) -> None:
         self._settings = settings
         self._client_factory = client_factory
         self._clock: Clock = clock if clock is not None else SystemClock()
         self._signer = token_signer or token_signer_for(settings, self._clock)
-        self._photos = PhotoService(self._signer)
+        self._ai_calls = AICallPool()
+        self._ai = AIRouters(
+            ai_providers or AIProviders(),
+            self._ai_calls,
+            DailyCap(settings.gemini_daily_cap, self._clock),
+        )
+        self._photos = PhotoService(self._signer, self._ai)
         self._lock = threading.Lock()
         self._built: _Built | None = None
 
@@ -95,7 +117,7 @@ class ServiceContainer:
         with self._lock:
             if self._built is None:
                 self._built = _Built(
-                    self._client_factory(self._settings), self._clock, self._signer
+                    self._client_factory(self._settings), self._clock, self._signer, self._ai
                 )
             return self._built
 
@@ -125,6 +147,14 @@ class ServiceContainer:
         return self._photos
 
     @property
+    def matches(self) -> MatchService:
+        return self._get().matches
+
+    @property
+    def safety(self) -> SafetyService:
+        return self._get().safety
+
+    @property
     def auth_tickets(self) -> AuthTicketService:
         return self._get().auth_tickets
 
@@ -139,6 +169,8 @@ class ServiceContainer:
         list(query.stream(retry=None, timeout=READY_PROBE_TIMEOUT_SECONDS))
 
     def close(self) -> None:
+        """Close the client. AI calls are over for good: later ones use their fallback."""
+        self._ai_calls.close()
         with self._lock:
             if self._built is not None:
                 self._built.client.close()  # type: ignore[no-untyped-call]  # untyped SDK
