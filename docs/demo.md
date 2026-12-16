@@ -36,9 +36,12 @@ Stop with Ctrl+C in each window.
 |---|---|
 | Dashboard counts, recent items | Real API data (`GET /items`) from the emulator |
 | Browse, search, filters, item details | Real API (`GET /items`, `GET /items/{id}`) |
+| Smart search (Browse) | Real endpoint (`POST /search/intent`). With no AI provider the server's keyword parser reads the search, and the page says so. Arabic script needs the "Allow cloud AI help for this search" box (otherwise the server refuses it and the page explains why); with no cloud AI connected, a consented search is still read by the keyword parser. The box is unticked again after every search |
 | Sign-in | Development sign-in of the Auth emulator (any name, no password) |
 | Report lost/found item | Real API (`POST /items`), validated by the shared contracts and the backend |
 | Photo | Real privacy pipeline: `/photos/check`, user review, `/photos/redact`, signed thumbnail |
+| Own blur areas | The user adds areas by position and size, removes them again, and sees a live preview drawn by the browser (nothing stored). The server blurs them into the published thumbnail |
+| Suggest details from the photo | Real endpoint (`POST /photos/describe`, approved thumbnail only). With no AI provider it answers "unavailable" and the page asks the user to fill in the details; it would only ever fill empty fields |
 | Automatic sensitive-photo check | Answers "unavailable": no AI provider is connected |
 | Matching | Real endpoint; says "unavailable" because no AI provider is connected |
 | Demo items | Created by `scripts/seed_demo_data.py` through the API; badge "Demo data" |
@@ -49,18 +52,23 @@ Stop with Ctrl+C in each window.
 
 1. **Dashboard (30 s).** Live counts of open lost and found reports and returned items,
    from the API. Recent posts with "Demo data" badges.
-2. **Browse (40 s).** Search "earbuds": the lost and the found earbuds appear. Filter by
-   category "Keys". Set status to "Returned". Open an item's details: the public view
-   has no owner account ID and no private details.
+2. **Browse (40 s).** Search "earbuds": the lost and the found earbuds appear. Type
+   "red keys" and press "Smart search": the keyword parser on the server picks the
+   category and keywords and says it was not an AI. Filter by category "Keys". Set
+   status to "Returned". Open an item's details: the public view has no owner account
+   ID and no private details.
 3. **Matching (20 s).** On the item page, "Find possible matches": the app says plainly
    that matching needs an AI provider that is not connected. Nothing is invented.
 4. **Report (60 s).** "Sign in (local demo)", enter a name and any email, come back.
    Report a found item. Optional photo: "Check this photo" (automatic check unavailable,
-   so the user must review), tick the review box, "Approve photo": only the blurred,
-   server-signed thumbnail is published. Submit an empty form once to show validation.
-   Publish, then "View my report".
-5. **Privacy & AI (30 s).** What is protected, and that Gemini and Ollama are **not**
-   connected.
+   so the user must review). Add a blur area (for example left 0, top 0, width 100,
+   height 100) and watch the preview, then remove it or keep it. Tick the review box,
+   "Approve photo": only the blurred, server-signed thumbnail is published. "Suggest
+   details from the photo" explains that no AI provider is connected. Submit an empty
+   form once to show validation. Publish, then "View my report".
+5. **Privacy & AI (30 s).** What is protected, and that no AI provider is connected
+   unless Gemini is switched on by its key (it is not in this demo); Ollama is **not**
+   connected. Smart search reaches the cloud only with the consent box ticked.
 
 ## Troubleshooting
 

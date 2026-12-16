@@ -366,10 +366,43 @@ reads exactly one name, never both, because a cookie without the prefix could ha
 set by another host. With `FINDBACK_ENV=prod`, `FINDBACK_API_URL` must use `https`. The
 frontend and backend must therefore be started with the same `FINDBACK_ENV`.
 
-### The sidebar always shows the local sign-in button and the Diagnostics link
-The "Sign in (local demo)" button and the Diagnostics link appear in every environment.
-On a production backend the dev login route does not exist (404) and the Diagnostics
-page says that diagnostics are not available. Hiding both in production is open.
+### Development-only links are hidden in production (fixed in Phase 10 parity, R6)
+Until R6 the "Sign in (local demo)" button and the Diagnostics link appeared in every
+environment. With `FINDBACK_ENV=prod` the frontend now shows "Sign in with Google"
+(`/auth/google/start`, section 5.1) wherever it offered the local sign-in, and the
+Diagnostics page is not registered at all. This only tidies the interface: the backend
+still refuses both dev routes on its own (404 in prod). The production Google sign-in
+itself is still unverified (6B-2). The Privacy page's "Current limitations" note
+describes the local emulator demonstration only outside production.
+
+### Cloud consent for smart search covers one search (R3)
+"Allow cloud AI help for this search" is unticked again as soon as a smart search has
+been sent, whether it succeeded, was refused or failed, so a later search stays on the
+server unless the user ticks the box again. With no cloud AI configured, a consented
+search is still read by the keyword parser on the server.
+
+### `FINDBACK_API_URL` is not a backend setting
+The frontend reads `FINDBACK_API_URL` (default `http://localhost:8000`) from the process
+environment only. `.env.example` lists it as a comment: the backend refuses unknown
+`FINDBACK_` variables in `.env`, so an active line there would stop the backend starting
+(guarded by `tests/backend/unit/test_settings.py`).
+
+### Photo descriptions fill only empty fields, and never the category (R4)
+"Suggest details from the photo" sends only the approved, blurred thumbnail and its
+approval token to `/photos/describe`. The original replaced every field; FindBack-Python
+fills only the title, colour and description boxes that are still empty, and says which
+fields it kept. The category control always has a value, so a deliberate choice cannot
+be told from the default: the suggested category is shown, never applied. Without an AI
+provider the server answers 503 and the page asks the user to fill the fields in.
+
+### The blur-area preview is drawn by the browser (R5, decision D2)
+The user's own blur areas are entered as numbers (pixels of the resized photo whose size
+the check returns) and listed with a remove button each. The live preview is the photo
+with the areas blurred by CSS (`backdrop-filter`) in the browser: the frontend may not
+import Pillow (import-boundary test), and no preview image is ever made, kept in the
+session or saved. Only coordinates are kept in the session. A browser without
+`backdrop-filter` shows the areas shaded instead of blurred. The published thumbnail is
+always blurred by the server (`/photos/redact`), never by this preview.
 
 ### Diagnostics are labels only, and "available" is not a live test (D9, Phase 11)
 `GET /diagnostics` exists only in dev and test and needs sign-in. It reports Firestore

@@ -22,7 +22,7 @@ The approved design is in [docs/architecture.md](docs/architecture.md). Work pro
 | 8.7 | Local object detection with YOLOX-Tiny (amendment Y1, approved 2026-12-15; see architecture section 8.6) | In progress: V1 foundation only (no model, detection always unavailable) |
 | 8.8 | Final infrastructure check | Not started |
 | 9 | Notifications: in-app notices for claims, decisions, messages, blocked chats and returns; unread badge and notifications page | Done |
-| 10 (MVP) | Streamlit demo frontend: dashboard, browse, item details, report with photo, matches, privacy | Demo MVP, local emulators only |
+| 10 (MVP) | Streamlit demo frontend: dashboard, browse, item details, report with photo, matches, privacy | Demo MVP, local emulators only. Parity tasks R3 to R6 done and tested offline: smart search with per-search cloud consent, "Suggest details from the photo" (fills only empty fields), own blur areas with a live preview, development links hidden in production. Not started: the detection display (V4) |
 | 11 | Claims, chats, Diagnostics, full workflow | Done: claims and chats pages; dev-only Diagnostics page (sign-in required, status labels only, absent in production); the cross-layer end-to-end test (`tests/backend/integration/test_cross_layer_e2e.py`) passes on the emulators. Open: the manual browser check of the session cookie and sign-in link (U2/U4, see [docs/live_verification.md](docs/live_verification.md)) |
 | 12, 13 | Full matching, hardening | Not started |
 

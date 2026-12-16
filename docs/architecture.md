@@ -180,6 +180,7 @@ FindBack-Python/
 │   │   │       notifications.py idempotency.py auth_tickets.py
 │   │   ├── search/   basic_intent.py  filters.py
 │   │   ├── imaging/  decode.py  detectors.py  redact.py  export.py
+│   │   ├── vision/   base.py  null.py  factory.py  labels.py   # §8.6, V1 only (no model)
 │   │   ├── security/ tokens.py  hashing.py  # Origin/Referer check: api/middleware.py
 │   │   ├── ai/
 │   │   │   ├── modes.py  sensitivity.py  privacy_guard.py  router.py
@@ -191,17 +192,17 @@ FindBack-Python/
 │   │   │   ├── features.py  text_embed.py  image_embed.py  ranker.py  explain.py
 │   │   └── safety/   static_tips.py  scam_rules.py
 │   │
-│   └── findback_frontend/
-│       ├── streamlit_app.py                # st.navigation; reads session cookie
+│   └── findback_frontend/                  # as built (Phases 10 and 11, parity R3 to R6)
+│       ├── streamlit_app.py                # st.navigation, sidebar, account box
+│       ├── routes.py                       # pages per environment (no Diagnostics in prod)
+│       ├── config.py                       # FINDBACK_API_URL, FINDBACK_ENV, sign-in link
+│       ├── session.py                      # reads the session cookie (never authorization)
 │       ├── api_client.py                   # typed httpx client
-│       ├── ui_state.py                     # UI-only state (never authorization)
-│       ├── errors.py                       # error code → friendly message
-│       ├── pages/   home.py browse.py item_detail.py post_item.py my_posts.py
+│       ├── presentation.py                 # error code → friendly message, pure helpers
+│       ├── views/   dashboard.py browse.py item_detail.py report.py my_posts.py
 │       │            matches.py claims.py chats.py notifications.py privacy.py
 │       │            diagnostics.py
-│       └── components/  layout.py item_card.py inference_badge.py sign_in_gate.py
-│                        photo_redaction.py safe_text.py chat_feed.py
-│                        notification_badge.py
+│       └── ui/      components.py (cards, sign-in button)  icons.py  theme.py
 ├── scripts/   measure_python_share.py  seed_emulator.py  run_dev.py
 ├── docs/      architecture.md  api.md  security.md  privacy.md  known_issues.md
 │              live_verification.md
@@ -593,12 +594,12 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 
 M0–M4 and B1 above are unchanged by amendment Y1; M5 is added after them, not in their place.
 
-### 8.6 Local object detection (YOLOX-Tiny) [amendment Y1, approved 2026-12-15, planned, not implemented]
+### 8.6 Local object detection (YOLOX-Tiny) [amendment Y1, approved 2026-12-15, planned; V1 built]
 
-**Status:** planned work, started. **V1 is built** (contracts in `findback_contracts/detections.py`, settings, `ObjectDetector`, `NullDetector`, COCO mapping, factory, architecture tests); nothing uses it yet and every path ends in `NullDetector`. No model runtime (V2), model, weights or new dependency exists. The model download is deferred and needs its own approval at V0.
+**Status:** planned work, started. **V1 is built** (contracts in `findback_contracts/detections.py`, settings, `ObjectDetector`, `NullDetector`, COCO mapping, factory, architecture tests). Nothing detects anything yet: every path ends in `NullDetector`, and the only user is `services/diagnostics.py` (D9), which reads the detector's status and never runs it (enforced by `tests/architecture/test_vision_boundaries.py`). No model runtime (V2), model, weights or new dependency exists. The model download is deferred and needs its own approval at V0.
 
 **Architecture (planned):**
-- A backend package `findback_backend/vision/` (not created yet), separate from the AI providers of §8.1. It does not go through the AI router, but it obeys the same rule as LOCAL_ONLY: it never touches the network.
+- A backend package `findback_backend/vision/` (*as built, V1:* `base.py`, `null.py`, `factory.py`, `labels.py`; `OnnxYoloDetector` is V2 and does not exist yet), separate from the AI providers of §8.1. It does not go through the AI router, but it obeys the same rule as LOCAL_ONLY: it never touches the network.
 - `ObjectDetector` interface: `detect(image) -> DetectionResult`.
 - `OnnxYoloDetector`: YOLOX-Tiny in ONNX format, run by OpenCV DNN (`cv2.dnn`, already installed) on the local CPU: letterbox, inference, decoding, non-maximum suppression. It imports only OpenCV, NumPy and Pillow (enforced by an architecture test).
 - `NullDetector`: the default. Returns status `unavailable` and no objects; used whenever detection is disabled, the model is missing or it fails verification.
@@ -694,7 +695,7 @@ Every phase ends with: all tests passing, `ruff` and `mypy` clean, measured Pyth
 | 7 | Image privacy pipeline | `/photos/check`, `/photos/redact`, approval check in `POST /items` and `PUT /items/{id}`; EXIF, 640 px, 220 KB, blur and ID/card tests; token attack tests |
 | 8 | AI providers, routing, privacy guard | Six tasks + endpoints with parity behaviour; LOCAL_ONLY proven never to touch the cloud; PRIVATE parts refused; consent rule; `matching_unavailable`; Ollama loopback rule |
 | 9 | Notifications | Deterministic IDs; transactional uniqueness under parallel sends; tests proving no private fields |
-| 10 | Streamlit frontend + API client | Typed client; navigation and sign-in bootstrap; Home, Browse (smart search + consent), Item detail, My posts, Post wizard with the simplest working redaction editor (D2: regions suggested by OpenCV plus number inputs and a live preview; a third-party component only if this proves unusable), Privacy (new wording), notification badge; AppTest suites |
+| 10 | Streamlit frontend + API client | Typed client; navigation and sign-in bootstrap; Home, Browse (smart search + consent), Item detail, My posts, Post wizard with the simplest working redaction editor (D2: regions suggested by OpenCV plus number inputs and a live preview; a third-party component only if this proves unusable), Privacy (new wording), notification badge; AppTest suites. *As built (parity tasks R3 to R6):* Browse smart search with a per-search cloud-consent box and the `consent_required` explanation; "Suggest details from the photo" (`/photos/describe`) fills only empty fields; own blur areas by number inputs with add/remove and a browser-drawn live preview (no preview image kept); production shows "Sign in with Google" and no Diagnostics page. See `docs/known_issues.md` |
 | 11 | Claims, chats, full workflow | Claims page, chats (polling section, block, report, return, scam check), Diagnostics (dev only); **cross-layer e2e** post → claim → accept → chat → return → logout passing. *Result:* claims and chats pages done; Diagnostics page and `GET /diagnostics` done (dev/test only, sign-in, labels only); the cross-layer test (`tests/backend/integration/test_cross_layer_e2e.py`, in place of the planned `tests/e2e/`) drives the frontend client through the whole workflow against the real app on the emulators and renders all 11 pages as guest, finder and claimant. The production cookie-name mismatch found in the Phase 11 audit is fixed. Open: the manual browser check for U2/U4 has not been run yet |
 | 12 | Matching | **M0 parity** done and tested. M1–M4 and B1 only if each is approved later; never prerequisites. |
 | 13 | Hardening, docs, measurement | Security review checklist (OWASP-style); privacy wording audit (no "on your device" claims); `api.md`, `security.md`, `privacy.md`, `known_issues.md`, README; **final measured** Python share, both figures |
