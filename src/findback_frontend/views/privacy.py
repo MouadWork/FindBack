@@ -1,9 +1,15 @@
-"""Privacy and AI status, stated as they are on this server."""
+"""Privacy and AI status, stated as they are on this server.
+
+The page never claims an AI feature is live. This frontend cannot see the server's AI
+settings (diagnostics exist in development only), so the wording states the default
+(nothing connected) and what changes when an administrator switches Gemini on.
+"""
 
 from html import escape
 
 import streamlit as st
 
+from findback_frontend.session import config
 from findback_frontend.ui import icons
 from findback_frontend.ui.components import note, page_header, section, tile
 
@@ -27,6 +33,37 @@ PHOTO_FLOW = (
         "Signed thumbnail",
         "Only a small blurred thumbnail, signed by the server, is published.",
     ),
+)
+
+AI_STATUS = (
+    "No AI provider is connected unless the server administrator switches on Gemini "
+    "(cloud), which stays off until its key is set. Ollama (local) is **not** connected "
+    "in this version. Without a provider, no data is sent to any AI service."
+)
+AI_FEATURES = (
+    "- The automatic **sensitive-photo check** answers *unavailable* (it never uses the "
+    "cloud): your own review is the protection, and ID/card blocking applies when a "
+    "check runs.\n"
+    "- **Matching** needs an AI provider and says so instead of guessing.\n"
+    "- **Smart search** reads your search on the FindBack server with a keyword parser "
+    "(or a local AI, once one is connected). Your search text goes to the cloud AI "
+    "(Google Gemini) only if you tick \u201cAllow cloud AI help for this search\u201d, for "
+    "that one search, and only if Gemini is switched on; otherwise the keyword parser "
+    "answers. The box is unticked again after every search.\n"
+    "- **Suggest details from the photo** uses only the approved, blurred thumbnail, "
+    "never the original, and needs an AI provider; without one you fill in the details "
+    "yourself. It only fills empty fields.\n"
+    "- Private content (chat messages, original photos, private details, claim answers) "
+    "is never sent to a cloud AI."
+)
+DEMO_LIMITS = (
+    "This is a local demonstration: data lives in the Firebase emulator on this "
+    "computer and disappears when it stops. Sign-in uses the emulator's development "
+    "accounts. Real Google sign-in and AI providers need separate approval."
+)
+PRODUCTION_LIMITS = (
+    "AI providers are switched on only with separate approval. Until then, each "
+    "feature above works as described without them."
 )
 
 SAFEGUARDS = (
@@ -84,26 +121,11 @@ def render() -> None:
     section("AI status on this server")
     left, right = st.columns([1.3, 1], gap="large")
     with left, st.container(key="fbpanel-ai"):
-        st.warning(
-            "No AI provider is connected. Gemini (cloud) and Ollama (local) are **not** "
-            "connected, so no data is sent to any AI service.",
-            icon=":material/smart_toy:",
-        )
-        st.markdown(
-            "- The automatic **sensitive-photo check** answers *unavailable*: your own review "
-            "is the protection, and ID/card blocking applies when a check runs.\n"
-            "- **Matching** needs an AI provider and says so instead of guessing.\n"
-            "- **Search** uses a local keyword parser on the server.\n"
-            "- When AI is connected: private content (chat messages, original photos, "
-            "private details, claim answers) is never sent to a cloud AI."
-        )
+        st.warning(AI_STATUS, icon=":material/smart_toy:")
+        st.markdown(AI_FEATURES)
     with right, st.container(key="fbpanel-limits"):
         st.html(
             '<div class="fb-sub"><div class="num">i</div><div><h4>Current limitations</h4>'
             "</div></div>"
         )
-        note(
-            "This is a local demonstration: data lives in the Firebase emulator on this "
-            "computer and disappears when it stops. Sign-in uses the emulator's development "
-            "accounts. Real Google sign-in and AI providers need separate approval."
-        )
+        note(DEMO_LIMITS if config().dev_tools else PRODUCTION_LIMITS)

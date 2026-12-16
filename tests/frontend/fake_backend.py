@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from findback_backend.ai.tasks.search_intent import has_arabic_script
 from findback_contracts.items import ItemPublic
 from findback_frontend.api_client import FindBackApi
 from findback_frontend.config import FrontendConfig
@@ -130,6 +131,20 @@ class FakeBackend:
             "detection": "unavailable",
         }
     )
+    # ``POST /search/intent`` (public): what the server read from the query.
+    intent: dict[str, Any] = field(
+        default_factory=lambda: {"keywords": ["red"], "category": "keys"}
+    )
+    # ``POST /photos/describe``: the suggestion for an approved thumbnail.
+    described: dict[str, Any] = field(
+        default_factory=lambda: {
+            "title": "Blue water bottle",
+            "category": "accessories",
+            "color": "Blue",
+            "description": "A blue metal bottle with a dent.",
+            "source": "LOCAL_SERVER",
+        }
+    )
     requests: list[httpx.Request] = field(default_factory=list)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -148,6 +163,8 @@ class FakeBackend:
         if request.method == "GET" and path.startswith("/items/") and path.count("/") == 2:
             found = [entry for entry in self.items if entry["id"] == path.split("/")[2]]
             return httpx.Response(200, json=found[0]) if found else error(404, "not_found")
+        if key == "POST /search/intent":
+            return self._intent(request)
         if request.method == "POST" and path.endswith("/matches"):
             if isinstance(self.matches, httpx.Response):
                 return self.matches
@@ -208,9 +225,19 @@ class FakeBackend:
             return httpx.Response(200, json=self.diagnostics)
         if key == "POST /ai/ownership-questions":
             return httpx.Response(200, json=self.suggestions)
-        if key == "POST /search/intent":
-            return httpx.Response(200, json={"keywords": ["red"], "category": "keys"})
+        if key == "POST /photos/describe":
+            body = json.loads(request.content)
+            if (body["thumbnailDataUrl"], body["approvalToken"]) != (THUMB, "ok-1"):
+                return error(422, "thumbnail_not_approved")
+            return httpx.Response(200, json=self.described)
         return error(404, "not_found")
+
+    def _intent(self, request: httpx.Request) -> httpx.Response:
+        """The server's consent rule: Arabic script needs the user's cloud consent."""
+        body = json.loads(request.content)
+        if has_arabic_script(body["query"]) and not body["cloudConsent"]:
+            return error(409, "consent_required", "Consent is required.")
+        return httpx.Response(200, json=self.intent)
 
     def _notifications(self, request: httpx.Request, path: str) -> httpx.Response:
         unread = [n for n in self.notes if not n["read"]]

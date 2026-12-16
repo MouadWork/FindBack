@@ -25,9 +25,17 @@ from findback_frontend.presentation import (
     error_text,
     posted_on,
 )
-from findback_frontend.session import config, open_api
+from findback_frontend.session import open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import empty_state, note, page_header, section, sub_heading
+from findback_frontend.ui.components import (
+    empty_state,
+    note,
+    page_header,
+    section,
+    sign_in_button,
+    sign_in_note,
+    sub_heading,
+)
 
 CLAIM_KEYS = "claim-submit-keys"  # item id -> idempotency key, kept across reruns
 DECISION_KEYS = "claim-decision-keys"  # claim id -> idempotency key
@@ -52,14 +60,8 @@ def signed_in_user(api: FindBackApi, title: str, why: str) -> MeResponse | None:
                 return None
     with st.container(key="fbpanel-signin"):
         sub_heading("1", title, why)
-        note(
-            "This local demo uses the development sign-in of the Firebase emulator: "
-            "pick any name, no password.",
-            icons.LOCK,
-        )
-        st.link_button(
-            "Sign in (local demo)", config().dev_login_url, type="primary", icon=":material/login:"
-        )
+        note(sign_in_note(), icons.LOCK)
+        sign_in_button()
     return None
 
 
@@ -113,7 +115,7 @@ def claim_section(item: ItemPublic) -> None:
         if blocker is not None:
             note(blocker, icons.LOCK)
             if blocker.startswith("Sign in"):
-                st.link_button("Sign in (local demo)", config().dev_login_url, type="primary")
+                sign_in_button()
             return
         with st.form(f"claim-{item.id}", border=False):
             if item.questions:

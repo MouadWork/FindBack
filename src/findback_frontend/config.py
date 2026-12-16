@@ -24,6 +24,9 @@ PRODUCTION: Final = "prod"
 DEFAULT_API_URL: Final = "http://localhost:8000"
 API_PREFIX: Final = "/api/v1"
 DEV_LOGIN_PATH: Final = "/auth/dev/login"
+GOOGLE_START_PATH: Final = "/auth/google/start"
+DEV_SIGN_IN_LABEL: Final = "Sign in (local demo)"
+GOOGLE_SIGN_IN_LABEL: Final = "Sign in with Google"
 LOGOUT_COMPLETE_PATH: Final = "/auth/logout/complete"
 
 
@@ -44,6 +47,25 @@ class FrontendConfig:
     @property
     def dev_login_url(self) -> str:
         return f"{self.api_url}{API_PREFIX}{DEV_LOGIN_PATH}"
+
+    @property
+    def dev_tools(self) -> bool:
+        """Development-only links (local sign-in, Diagnostics) are shown outside production.
+
+        A production backend has neither route; hiding the links only tidies the
+        interface; the backend still refuses them on its own.
+        """
+        return not self.production
+
+    @property
+    def sign_in_url(self) -> str:
+        """Google sign-in in production (section 5.1); the emulator's dev login otherwise."""
+        path = DEV_LOGIN_PATH if self.dev_tools else GOOGLE_START_PATH
+        return f"{self.api_url}{API_PREFIX}{path}"
+
+    @property
+    def sign_in_label(self) -> str:
+        return DEV_SIGN_IN_LABEL if self.dev_tools else GOOGLE_SIGN_IN_LABEL
 
     def logout_complete_url(self, ticket: str) -> str:
         query = urlencode({"ticket": ticket})

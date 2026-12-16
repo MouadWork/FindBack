@@ -9,6 +9,15 @@ Ownership questions can be suggested by ``/ai/ownership-questions``. Only the pu
 title and description are sent, never the private details; the server keeps this task
 on its local AI and answers with static templates when none is available. Suggestions
 are added to an ordinary text box, so the user edits, keeps or deletes each one.
+
+While reviewing the photo, the user can add their own blur areas (decision D2: number
+inputs and a live preview) next to the server's suggestions, and remove them again. The
+preview is drawn by the browser on each run; no preview image is made or kept, and the
+server alone blurs the published thumbnail.
+
+Once a photo is approved, ``/photos/describe`` can suggest a title, colour and
+description from the blurred thumbnail (never the original). Suggestions only fill
+empty fields: nothing the user wrote is replaced, and the category is only suggested.
 """
 
 import datetime
@@ -25,6 +34,7 @@ from findback_contracts.limits import (
     COLOR_MAX,
     DESCRIPTION_MAX,
     PHOTO_MAX_BYTES,
+    PHOTO_REGIONS_MAX,
     QUESTION_MAX,
     QUESTION_MIN,
     QUESTIONS_MAX,
@@ -32,20 +42,31 @@ from findback_contracts.limits import (
     TITLE_MAX,
     TITLE_MIN,
 )
-from findback_contracts.photos import PhotoCheckResponse, PhotoRedactResponse
+from findback_contracts.photos import PhotoCheckResponse, PhotoRedactResponse, Region
 from findback_frontend import routes
 from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.presentation import (
     CATEGORY_LABELS,
     build_report,
+    described_caption,
     error_text,
+    fill_empty_fields,
     merge_questions,
+    preview_html,
     question_lines,
+    region_problem,
+    region_text,
     suggestion_caption,
 )
-from findback_frontend.session import config, open_api
+from findback_frontend.session import open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import note, page_header, sub_heading
+from findback_frontend.ui.components import (
+    note,
+    page_header,
+    sign_in_button,
+    sign_in_note,
+    sub_heading,
+)
 
 KEY_STATE = "report-idempotency-key"
 CHECK_STATE = "report-photo-check"
@@ -54,6 +75,25 @@ CREATED_STATE = "report-created"
 QUESTIONS_KEY = "report-questions"  # the questions text box
 SUGGESTED_STATE = "report-suggested"  # the last OwnershipQuestionsResponse
 PENDING_STATE = "report-questions-pending"  # merged questions, written before the box is drawn
+REGIONS_STATE = "report-photo-regions"  # the user's own blur areas (coordinates only)
+DESCRIBED_STATE = "report-described"  # the caption of the last photo description
+DETAILS_PENDING_STATE = "report-details-pending"  # described fields, written before the form
+TITLE_KEY = "report-title"
+COLOR_KEY = "report-color"
+DESCRIPTION_KEY = "report-description"
+FIELD_KEYS = {"title": TITLE_KEY, "color": COLOR_KEY, "description": DESCRIPTION_KEY}
+ADD_REGION = "Add blur area"
+REMOVE_REGION = "Remove"
+DESCRIBE = "Suggest details from the photo"
+DESCRIBE_UNAVAILABLE = (
+    "Describing a photo needs an AI provider, and none is available on this server. "
+    "Please fill in the details yourself."
+)
+TOO_MANY_REGIONS = f"At most {PHOTO_REGIONS_MAX} blur areas. Remove some first."
+PREVIEW_CAPTION = (
+    "Live preview, not stored: the shaded areas will be blurred by the server. "
+    "Only the blurred thumbnail is published."
+)
 PHOTO_TYPES = ["jpg", "jpeg", "png"]
 STEPS = (
     ("Sign in", "Your account"),
@@ -89,6 +129,14 @@ class ApprovedPhoto:
     result: PhotoRedactResponse
 
 
+@dataclass(frozen=True)
+class CustomRegions:
+    """The user's own blur areas for one photo. Coordinates only, never image data."""
+
+    digest: str
+    regions: tuple[Region, ...]
+
+
 def stepper(current: int, done: frozenset[int] = frozenset()) -> str:
     """The progress bar above the form: ``done`` steps are ticked, ``current`` is highlighted."""
     parts = []
@@ -113,18 +161,9 @@ def sign_in_gate(api: FindBackApi) -> str | None:
                 return None
     with st.container(key="fbpanel-signin"):
         sub_heading("1", "Sign in to report", "So that only you can manage your report.")
-        note(
-            "Reporting an item needs an account. This local demo uses the development "
-            "sign-in of the Firebase emulator: pick any name, no password.",
-            icons.LOCK,
-        )
+        note(f"Reporting an item needs an account. {sign_in_note()}", icons.LOCK)
         st.write("")
-        st.link_button(
-            "Sign in (local demo)",
-            config().dev_login_url,
-            type="primary",
-            icon=":material/login:",
-        )
+        sign_in_button()
     return None
 
 
@@ -137,6 +176,76 @@ def show_approved(result: PhotoRedactResponse) -> PhotoRedactResponse:
     return result
 
 
+def custom_regions(digest: str) -> list[Region]:
+    saved = st.session_state.get(REGIONS_STATE)
+    if isinstance(saved, CustomRegions) and saved.digest == digest:
+        return list(saved.regions)
+    return []
+
+
+def _save_regions(digest: str, regions: list[Region]) -> None:
+    st.session_state[REGIONS_STATE] = CustomRegions(digest, tuple(regions))
+
+
+def _add_region(digest: str, region: Region) -> None:
+    _save_regions(digest, [*custom_regions(digest), region])
+
+
+def _remove_region(digest: str, index: int) -> None:
+    regions = custom_regions(digest)
+    if 0 <= index < len(regions):
+        del regions[index]
+    _save_regions(digest, regions)
+
+
+def region_editor(digest: str, check: PhotoCheckResponse, suggested: int) -> list[Region]:
+    """Number inputs to add a blur area, and the list of added areas with remove buttons.
+
+    ``suggested``: how many of the server's areas are already chosen. Buttons use
+    callbacks, so the preview drawn after this already shows the change.
+    """
+    width, height = check.width, check.height
+    st.html(
+        '<div class="fb-fact" style="margin-top:.4rem">' + icons.EYE_OFF + "Your blur areas</div>"
+    )
+    st.caption(
+        f"Positions in pixels of a {width} by {height} copy of the photo, from its top-left "
+        "corner. Check the preview, then add the area."
+    )
+    tag = digest[:16]  # one set of inputs per photo, sized to that photo
+    left, top, wide, tall = st.columns(4)
+    x = left.number_input("Left", 0, max(width - 1, 0), 0, 10, key=f"report-x-{tag}")
+    y = top.number_input("Top", 0, max(height - 1, 0), 0, 10, key=f"report-y-{tag}")
+    w = wide.number_input(
+        "Width", 1, max(width, 1), min(100, max(width, 1)), 10, key=f"report-w-{tag}"
+    )
+    h = tall.number_input(
+        "Height", 1, max(height, 1), min(100, max(height, 1)), 10, key=f"report-h-{tag}"
+    )
+    candidate = Region(x=int(x), y=int(y), width=int(w), height=int(h))
+    added = custom_regions(digest)
+    problem = region_problem(candidate, width, height, suggested + len(added))
+    st.button(
+        ADD_REGION,
+        icon=":material/blur_on:",
+        disabled=problem is not None,
+        on_click=_add_region,
+        args=(digest, candidate),
+    )
+    if problem is not None:
+        st.caption(problem)
+    for index, region in enumerate(added):
+        label, action = st.columns([4, 1], vertical_alignment="center")
+        label.text(region_text(index + 1, region))
+        action.button(
+            REMOVE_REGION,
+            key=f"report-remove-{tag}-{index}",
+            on_click=_remove_region,
+            args=(digest, index),
+        )
+    return added
+
+
 def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
     """Upload, automatic check, user review, blur. Returns the approved thumbnail."""
     sub_heading(
@@ -146,8 +255,8 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
     )
     upload = st.file_uploader("Add a photo of the item", type=PHOTO_TYPES)
     if upload is None:
-        st.session_state.pop(CHECK_STATE, None)
-        st.session_state.pop(PHOTO_STATE, None)
+        for state in (CHECK_STATE, PHOTO_STATE, REGIONS_STATE, DESCRIBED_STATE):
+            st.session_state.pop(state, None)
         return None
     photo = upload.getvalue()
     if len(photo) > PHOTO_MAX_BYTES:
@@ -186,7 +295,6 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
     else:
         note("The server check found nothing private. Please still review it.", icons.CHECK)
     preview, review = st.columns([1, 1.6], gap="medium")
-    preview.image(photo, caption="Your photo (not stored)", width=240)
     with review:
         st.html(
             '<div class="fb-fact">' + icons.EYE_OFF + "Your review</div>"
@@ -201,15 +309,20 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
                 f"Blur the {len(regions)} area(s) the server marked as possibly private",
                 value=True,
             )
+        chosen = [*(regions if blur else []), *region_editor(digest, check, len(regions) * blur)]
         reviewed = st.checkbox("I reviewed this photo: it shows no face, document or card number.")
-        if not st.button(
+        approve = st.button(
             "Approve photo", disabled=not reviewed, type="primary", icon=":material/verified:"
-        ):
-            return None
-    try:
-        result = api.redact_photo(
-            photo, upload.name, content_type, check.check_token, regions if blur else []
         )
+    preview.html(preview_html(photo, content_type, check.width, check.height, chosen))
+    preview.caption(PREVIEW_CAPTION)
+    if not approve:
+        return None
+    if len(chosen) > PHOTO_REGIONS_MAX:
+        st.error(TOO_MANY_REGIONS)
+        return None
+    try:
+        result = api.redact_photo(photo, upload.name, content_type, check.check_token, chosen)
     except ApiError as error:
         st.error(error_text(error))
         return None
@@ -243,12 +356,48 @@ def show_suggestions() -> None:
         st.text(f"• {question}")  # plain text: a model's answer is never rendered as markup
 
 
-def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[str, object] | None:
-    sub_heading("3", "Describe the item", "Clear details help the right person recognise it.")
+def describe_details(api: FindBackApi, photo: PhotoRedactResponse, current: dict[str, str]) -> None:
+    """Ask for details of the approved thumbnail; fill only the fields still empty."""
+    try:
+        suggestion = api.describe_photo(photo.thumbnail_data_url, photo.approval_token)
+    except ApiError as error:
+        if error.code == "temporarily_unavailable":
+            st.info(DESCRIBE_UNAVAILABLE)
+        else:
+            st.error(error_text(error))
+        return
+    merged = fill_empty_fields(current, suggestion)
+    st.session_state[DESCRIBED_STATE] = described_caption(suggestion, merged)
+    st.session_state[DETAILS_PENDING_STATE] = merged.filled
+    st.rerun()
+
+
+def apply_pending() -> None:
+    """Write merged suggestions into their boxes before the boxes are drawn."""
     pending = st.session_state.pop(PENDING_STATE, None)
     if isinstance(pending, list):
         st.session_state[QUESTIONS_KEY] = "\n".join(pending)
+    details = st.session_state.pop(DETAILS_PENDING_STATE, None)
+    if isinstance(details, dict):
+        for name, value in details.items():
+            if name in FIELD_KEYS and isinstance(value, str):
+                st.session_state[FIELD_KEYS[name]] = value
+
+
+def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[str, object] | None:
+    sub_heading("3", "Describe the item", "Clear details help the right person recognise it.")
+    apply_pending()
     with st.form("report-form", border=False):
+        describe = False
+        if photo is not None:
+            described = st.session_state.get(DESCRIBED_STATE)
+            if isinstance(described, str):
+                st.caption(described)
+            describe = st.form_submit_button(
+                DESCRIBE,
+                icon=":material/image_search:",
+                help="Only empty fields are filled. Nothing you wrote is replaced.",
+            )
         kind = st.radio(
             "What happened?",
             [ItemType.LOST, ItemType.FOUND],
@@ -258,13 +407,15 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
             horizontal=True,
         )
         title = st.text_input(
-            "Title", max_chars=TITLE_MAX, placeholder="e.g. Black wireless earbuds"
+            "Title", max_chars=TITLE_MAX, placeholder="e.g. Black wireless earbuds", key=TITLE_KEY
         )
         left, right = st.columns(2)
         category = left.selectbox(
             "Category", list(ItemCategory), format_func=lambda value: CATEGORY_LABELS[value]
         )
-        color = right.text_input("Colour", max_chars=COLOR_MAX, placeholder="e.g. Black")
+        color = right.text_input(
+            "Colour", max_chars=COLOR_MAX, placeholder="e.g. Black", key=COLOR_KEY
+        )
         st.html(
             '<div class="fb-fact" style="margin-top:.4rem">' + icons.PIN + "Where and when</div>"
         )
@@ -274,7 +425,10 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
         )
         day = right.date_input("Date", value=datetime.date.today(), max_value=datetime.date.today())
         description = st.text_area(
-            "Description", max_chars=DESCRIPTION_MAX, placeholder="Brand, size, stickers, contents…"
+            "Description",
+            max_chars=DESCRIPTION_MAX,
+            placeholder="Brand, size, stickers, contents…",
+            key=DESCRIPTION_KEY,
         )
         st.html('<div class="fb-fact" style="margin-top:.4rem">' + icons.LOCK + "Private</div>")
         secret = st.text_area(
@@ -302,6 +456,9 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
         publish = st.form_submit_button(
             "Publish report", type="primary", icon=":material/send:", width="stretch"
         )
+    if describe and photo is not None:
+        describe_details(api, photo, {"title": title, "color": color, "description": description})
+        return None
     if suggest:
         add_suggestions(api, title, description, questions)
         return None
@@ -367,7 +524,15 @@ def render() -> None:
         except ApiError as error:
             st.error(error_text(error))
             return
-    for state in (KEY_STATE, CHECK_STATE, PHOTO_STATE, QUESTIONS_KEY, SUGGESTED_STATE):
+    for state in (
+        KEY_STATE,
+        CHECK_STATE,
+        PHOTO_STATE,
+        QUESTIONS_KEY,
+        SUGGESTED_STATE,
+        REGIONS_STATE,
+        DESCRIBED_STATE,
+    ):
         st.session_state.pop(state, None)
     st.session_state[CREATED_STATE] = item_id
     st.rerun()

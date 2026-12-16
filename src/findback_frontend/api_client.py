@@ -14,6 +14,8 @@ from urllib.parse import quote
 import httpx
 
 from findback_contracts.ai import (
+    DescribePhotoRequest,
+    DescribePhotoResponse,
     OwnershipQuestionsRequest,
     OwnershipQuestionsResponse,
     ScamCheckResponse,
@@ -176,9 +178,14 @@ class FindBackApi:
     def rank_matches(self, item_id: str) -> MatchResponse:
         return self._model(MatchResponse, "POST", f"/items/{quote(item_id, safe='')}/matches")
 
-    def search_intent(self, query: str) -> SearchIntentResponse:
-        """The local keyword parser. ``cloud_consent`` stays False: nothing leaves the server."""
-        body = SearchIntentRequest(query=query).model_dump(mode="json")
+    def search_intent(self, query: str, *, cloud_consent: bool = False) -> SearchIntentResponse:
+        """Filters read from a search text (smart search).
+
+        Without ``cloud_consent`` the text never leaves the FindBack server. Only an
+        explicit tick by the user sets it, for one search. Arabic script without it is
+        refused with ``consent_required``.
+        """
+        body = SearchIntentRequest(query=query, cloud_consent=cloud_consent).model_dump(mode="json")
         return self._model(SearchIntentResponse, "POST", "/search/intent", json=body)
 
     # --- signed in ----------------------------------------------------------------
@@ -238,6 +245,17 @@ class FindBackApi:
             data=fields,
             files={"photo": (filename, photo, content_type)},
         )
+
+    def describe_photo(self, thumbnail_data_url: str, approval_token: str) -> DescribePhotoResponse:
+        """Suggested details for a thumbnail approved by ``/photos/redact``.
+
+        Only that blurred thumbnail and its approval token are sent, never the original
+        photo. Without an AI provider the server answers ``temporarily_unavailable``.
+        """
+        body = DescribePhotoRequest(
+            thumbnail_data_url=thumbnail_data_url, approval_token=approval_token
+        ).model_dump(mode="json")
+        return self._model(DescribePhotoResponse, "POST", "/photos/describe", json=body)
 
     def update_item(self, item_id: str, request: ItemUpdateRequest) -> ItemPublic:
         """Full replace (``PUT``). Without a new thumbnail the stored one is kept."""

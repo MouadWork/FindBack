@@ -11,12 +11,14 @@ real dev login on the Auth emulator (``_sessions.dev_sign_in``). Tokens, tickets
 answers and private details are never printed: assertion messages show only codes.
 """
 
+import base64
 import importlib
 import uuid
 from collections.abc import Callable, Iterator
 
 import httpx
 import pytest
+import streamlit as st
 from fastapi.testclient import TestClient
 from google.cloud import firestore
 from streamlit.testing.v1 import AppTest
@@ -39,10 +41,21 @@ from findback_contracts.enums import (
     ReportTargetType,
 )
 from findback_contracts.items import ItemCreateRequest
+from findback_contracts.photos import Region
 from findback_contracts.search import ItemSearchFilters
 from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.config import FrontendConfig
-from findback_frontend.views.report import QUESTIONS_KEY
+from findback_frontend.presentation import CONSENT_REQUIRED_TEXT
+from findback_frontend.views.browse import CONSENT_KEY, CONSENT_LABEL, QUERY_KEY, SMART_LABEL
+from findback_frontend.views.report import (
+    ADD_REGION,
+    DESCRIBE,
+    DESCRIBE_UNAVAILABLE,
+    PHOTO_STATE,
+    QUESTIONS_KEY,
+    TITLE_KEY,
+    ApprovedPhoto,
+)
 from tests._factories import settings_for
 from tests.backend.integration._sessions import (
     FRONTEND,
@@ -52,7 +65,8 @@ from tests.backend.integration._sessions import (
     dev_sign_in,
     next_second,
 )
-from tests.fakes.images import encoded, photo
+from tests.fakes.images import encoded, noise, photo
+from tests.frontend.test_pages import Upload
 
 pytestmark = pytest.mark.integration
 __all__ = ["auth_emulator"]  # the fixture, imported for pytest
@@ -72,6 +86,8 @@ PAGES = (
     "privacy",
     "diagnostics",
 )
+ARABIC = "مفاتيح حمراء"  # "red keys"
+AREA = Region(x=20, y=10, width=80, height=60)
 QUESTION = "What is on the keychain?"
 ANSWER = "A red star"
 PRIVATE_DETAILS = "A red star keychain"
@@ -363,3 +379,155 @@ def press(at: AppTest, label: str) -> None:
     at.run()
     assert not at.exception, [str(e.value)[:200] for e in at.exception]
     assert not at.error, [str(e.value) for e in at.error]
+
+
+# --- Phase 10 parity (R3 to R5) against the real backend ------------------------------------
+
+
+def detailed_picture() -> bytes:
+    """Random detail, so a blurred area visibly changes the thumbnail."""
+    return encoded(noise(200, 150))
+
+
+def uploaded(monkeypatch: pytest.MonkeyPatch, picture: bytes) -> None:
+    """AppTest cannot drive a file uploader, so the report page gets this file."""
+    upload = Upload(picture, "bag.jpg", "image/jpeg")
+    monkeypatch.setattr(st, "file_uploader", lambda *_args, **_kwargs: upload)
+
+
+def approve_on_page(at: AppTest, *, area: Region | None) -> str:
+    """Check, optionally add one blur area, review and approve; the approved thumbnail."""
+    press(at, "Check this photo")
+    if area is not None:
+        values = {"Left": area.x, "Top": area.y, "Width": area.width, "Height": area.height}
+        for field in at.number_input:
+            field.set_value(values[field.label])
+        at.run()
+        press(at, ADD_REGION)
+    next(c for c in at.checkbox if c.label.startswith("I reviewed")).check()
+    at.run()
+    press(at, "Approve photo")
+    approved = at.session_state[PHOTO_STATE]
+    assert isinstance(approved, ApprovedPhoto)
+    return approved.result.thumbnail_data_url
+
+
+def test_smart_search_needs_consent_for_arabic_script(
+    connect: Callable[[str | None], FindBackApi],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R3: the real consent rule; with consent and no cloud AI the keyword parser answers."""
+    guest = connect(None)
+    assert refused(lambda: guest.search_intent(ARABIC)) == (409, "consent_required")
+    latin = guest.search_intent("red keys")
+    assert latin.source is None  # no AI is connected: the keyword parser read it
+    consented = guest.search_intent(ARABIC, cloud_consent=True)
+    assert consented.source is None  # no cloud AI configured: nothing left the server
+
+    at = render(monkeypatch, connect, None, "browse")
+    at.text_input(key=QUERY_KEY).input(ARABIC)
+    at.run()
+    next(b for b in at.button if b.label == SMART_LABEL).click()
+    at.run()
+    assert not at.exception
+    assert [w.value for w in at.warning] == [CONSENT_REQUIRED_TEXT]
+    next(c for c in at.checkbox if c.label == CONSENT_LABEL).check()
+    at.run()
+    press(at, SMART_LABEL)
+    assert not at.warning  # consented once: searched
+    assert at.session_state[CONSENT_KEY] is False  # and the consent is withdrawn again
+
+
+def test_custom_blur_areas_reach_the_real_redact_endpoint(
+    client: TestClient,
+    db: firestore.Client,
+    connect: Callable[[str | None], FindBackApi],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R5: an area added on the page is blurred by the server, and the original is not kept."""
+    token = dev_sign_in(client, "Amine", "amine@example.edu")
+    finder = connect(token)
+    picture = detailed_picture()
+
+    def redacted(regions: list[Region]) -> str:
+        check = finder.check_photo(picture, "bag.jpg", "image/jpeg")
+        return finder.redact_photo(
+            picture, "bag.jpg", "image/jpeg", check.check_token, regions
+        ).thumbnail_data_url
+
+    plain, blurred = redacted([]), redacted([AREA])
+    assert plain != blurred
+    # Section 8.4: an area partly outside is clamped; one entirely outside is refused.
+    check = finder.check_photo(picture, "bag.jpg", "image/jpeg")
+    partly = Region(x=check.width - 5, y=0, width=50, height=10)
+    finder.redact_photo(picture, "bag.jpg", "image/jpeg", check.check_token, [partly])
+    beyond = Region(x=check.width + 10, y=0, width=10, height=10)
+    assert refused(
+        lambda: finder.redact_photo(picture, "bag.jpg", "image/jpeg", check.check_token, [beyond])
+    ) == (422, "validation_failed")
+
+    uploaded(monkeypatch, picture)
+    at = render(monkeypatch, connect, token, "report")
+    from_page = approve_on_page(at, area=AREA)
+    assert from_page == blurred  # the page's area reached the real endpoint unchanged
+
+    labels = {"Title": "Noisy bag", "Colour": "Grey", "Campus area": "Library entrance"}
+    for field in at.text_input:
+        if field.label in labels:
+            field.set_value(labels[field.label])
+    at.text_area[0].set_value("A bag full of random pixels.")
+    at.text_area[1].set_value(PRIVATE_DETAILS)
+    press(at, "Publish report")
+    [item] = finder.my_items()
+    assert item.thumbnail_data_url == blurred
+
+    original = base64.b64encode(picture).decode("ascii")
+    stored = repr(db.collection("items").document(item.id).get().to_dict())
+    assert original not in stored
+    assert PRIVATE_DETAILS not in stored
+    assert PRIVATE_DETAILS not in connect(None).get_item(item.id).model_dump_json()
+    for kept in db.collection("itemSecrets").stream():
+        assert original not in repr(kept.to_dict())
+
+
+def test_describe_without_an_ai_provider_is_the_safe_fallback(
+    client: TestClient,
+    connect: Callable[[str | None], FindBackApi],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R4: no AI here, so the server answers 503 and the page leaves the fields to the user."""
+    token = dev_sign_in(client, "Amine", "amine@example.edu")
+    other = dev_sign_in(client, "Sara", "sara@example.edu")
+    finder = connect(token)
+    picture = detailed_picture()
+    check = finder.check_photo(picture, "bag.jpg", "image/jpeg")
+    approved = finder.redact_photo(picture, "bag.jpg", "image/jpeg", check.check_token, [AREA])
+    thumbnail, approval = approved.thumbnail_data_url, approved.approval_token
+
+    assert refused(lambda: finder.describe_photo(thumbnail, approval)) == (
+        503,
+        "temporarily_unavailable",
+    )
+    # Only the thumbnail its own user approved: never another user's, never a changed one.
+    assert refused(lambda: connect(other).describe_photo(thumbnail, approval)) == (
+        422,
+        "thumbnail_not_approved",
+    )
+    original = "data:image/jpeg;base64," + base64.b64encode(picture).decode("ascii")
+    assert refused(lambda: finder.describe_photo(original, approval)) == (
+        422,
+        "thumbnail_not_approved",
+    )
+    assert refused(lambda: connect(None).describe_photo(thumbnail, approval)) == (
+        401,
+        "unauthenticated",
+    )
+
+    uploaded(monkeypatch, picture)
+    at = render(monkeypatch, connect, token, "report")
+    approve_on_page(at, area=None)
+    at.text_input(key=TITLE_KEY).set_value("My own title")
+    press(at, DESCRIBE)
+    assert [i.value for i in at.info] == [DESCRIBE_UNAVAILABLE]
+    assert at.text_input(key=TITLE_KEY).value == "My own title"
+    assert not finder.my_items()  # describing never publishes

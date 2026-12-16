@@ -3,12 +3,17 @@
 Nothing here decides access or changes data: it only turns API results into text.
 """
 
+import base64
 import datetime
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
-from findback_contracts.ai import INFERENCE_BADGE_LABELS, OwnershipQuestionsResponse
+from findback_contracts.ai import (
+    INFERENCE_BADGE_LABELS,
+    DescribePhotoResponse,
+    OwnershipQuestionsResponse,
+)
 from findback_contracts.enums import (
     ClaimStatus,
     DetectorStatus,
@@ -28,6 +33,7 @@ from findback_contracts.limits import (
     DESCRIPTION_MAX,
     DESCRIPTION_MIN,
     ITEMS_LIST_MAX,
+    PHOTO_REGIONS_MAX,
     QUESTION_MAX,
     QUESTION_MIN,
     QUESTIONS_MAX,
@@ -37,6 +43,8 @@ from findback_contracts.limits import (
 )
 from findback_contracts.notifications import NotificationView
 from findback_contracts.ops import DiagnosticsResponse
+from findback_contracts.photos import Region
+from findback_contracts.search import SearchIntentResponse
 from findback_frontend.api_client import BAD_RESPONSE, UNREACHABLE, ApiError
 
 CATEGORY_LABELS: Final[Mapping[ItemCategory, str]] = {
@@ -81,7 +89,14 @@ FIELD_HINTS: Final[Mapping[str, str]] = {
     ),
 }
 
+CONSENT_REQUIRED_TEXT: Final = (
+    "This search is written in Arabic script. Tick “Allow cloud AI help for this search” "
+    "to let the cloud AI read it, or write it in Latin letters."
+)
+KEYWORD_PARSER_LABEL: Final = "Read on the FindBack server by the keyword parser (no AI)"
+
 ERROR_TEXT: Final[Mapping[str, str]] = {
+    "consent_required": CONSENT_REQUIRED_TEXT,
     UNREACHABLE: "The FindBack server cannot be reached. Start the backend and try again.",
     BAD_RESPONSE: "The server sent an answer this app does not understand.",
     "unauthenticated": "Please sign in to continue.",
@@ -248,6 +263,121 @@ def suggestion_caption(result: OwnershipQuestionsResponse) -> str:
     if result.source is None:
         return "Example questions (no AI answered). Adapt them to your item."
     return f"{INFERENCE_BADGE_LABELS[result.source]}. Check that each one fits your item."
+
+
+def smart_search_caption(intent: SearchIntentResponse) -> str:
+    """Who read the search (approved badge wording) and the keywords it found.
+
+    Plain text only: a model's keywords are never rendered as markup.
+    """
+    who = KEYWORD_PARSER_LABEL if intent.source is None else INFERENCE_BADGE_LABELS[intent.source]
+    if not intent.keywords:
+        return f"Smart search: {who}."
+    return f"Smart search: {who}. Matched keywords: {', '.join(intent.keywords)}"
+
+
+# --- describe approved photo (POST /photos/describe) --------------------------------------
+
+DESCRIBED_FIELDS: Final[Mapping[str, tuple[str, int]]] = {
+    "title": ("Title", TITLE_MAX),
+    "color": ("Colour", COLOR_MAX),
+    "description": ("Description", DESCRIPTION_MAX),
+}
+
+
+@dataclass(frozen=True)
+class DescribedFields:
+    """A photo description merged into the form without overwriting the user.
+
+    ``filled``: the empty fields that get the suggestion. ``kept``: labels of fields the
+    user had already written, left exactly as they were.
+    """
+
+    filled: dict[str, str]
+    kept: list[str]
+
+
+def fill_empty_fields(
+    current: Mapping[str, str], suggestion: DescribePhotoResponse
+) -> DescribedFields:
+    """Only empty fields are filled; anything the user typed is never replaced."""
+    filled: dict[str, str] = {}
+    kept: list[str] = []
+    for name, (label, limit) in DESCRIBED_FIELDS.items():
+        suggested = str(getattr(suggestion, name)).strip()[:limit]
+        if not suggested:
+            continue
+        if current.get(name, "").strip():
+            kept.append(label)
+        else:
+            filled[name] = suggested
+    return DescribedFields(filled=filled, kept=kept)
+
+
+def described_caption(suggestion: DescribePhotoResponse, result: DescribedFields) -> str:
+    """Fixed wording plus enum labels only: never the model's own text."""
+    who = INFERENCE_BADGE_LABELS[suggestion.source]
+    parts = [f"Suggested from the approved photo. {who}."]
+    if result.filled:
+        names = ", ".join(DESCRIBED_FIELDS[name][0] for name in result.filled)
+        parts.append(f"Filled in: {names}. Check them before publishing.")
+    else:
+        parts.append("No empty field to fill.")
+    if result.kept:
+        parts.append(f"Kept as you wrote them: {', '.join(result.kept)}.")
+    parts.append(f"Suggested category: {CATEGORY_LABELS[suggestion.category]}.")
+    return " ".join(parts)
+
+
+# --- user-defined redaction regions (decision D2) -----------------------------------------
+
+PREVIEW_TYPES: Final = frozenset({"image/jpeg", "image/png"})
+
+
+def region_problem(region: Region, width: int, height: int, count: int) -> str | None:
+    """Why this blur area cannot be added, or None. ``count``: areas already chosen."""
+    if count >= PHOTO_REGIONS_MAX:
+        return f"At most {PHOTO_REGIONS_MAX} blur areas."
+    if region.width < 1 or region.height < 1 or region.x < 0 or region.y < 0:
+        return "Width and height must be at least 1."
+    if region.x + region.width > width or region.y + region.height > height:
+        return f"This area goes outside the photo ({width} by {height})."
+    return None
+
+
+def region_text(number: int, region: Region) -> str:
+    return f"Area {number}: from ({region.x}, {region.y}), {region.width} by {region.height}"
+
+
+def _percent(part: int, whole: int) -> str:
+    return f"{100 * part / max(whole, 1):.3f}%"
+
+
+def preview_html(
+    photo: bytes, content_type: str, width: int, height: int, regions: Sequence[Region]
+) -> str:
+    """The photo with every chosen area blurred by the browser: a live preview.
+
+    Built for each run and drawn by the browser only. No preview image is ever made,
+    kept in the session or saved: the published thumbnail is still blurred by the server.
+    """
+    mime = content_type if content_type in PREVIEW_TYPES else "image/jpeg"
+    data = base64.b64encode(photo).decode("ascii")
+    boxes = "".join(
+        '<div class="fb-blur-area" style="position:absolute;'
+        f"left:{_percent(r.x, width)};top:{_percent(r.y, height)};"
+        f"width:{_percent(r.width, width)};height:{_percent(r.height, height)};"
+        "backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);"
+        'background:rgba(15,23,42,.35);outline:2px dashed #fff"></div>'
+        for r in regions
+    )
+    return (
+        '<div class="fb-preview" style="position:relative;display:inline-block;'
+        'max-width:100%;line-height:0">'
+        f'<img src="data:{mime};base64,{data}" alt="Live preview (not stored)" '
+        'style="display:block;max-width:100%;width:320px">'
+        f"{boxes}</div>"
+    )
 
 
 @dataclass(frozen=True)

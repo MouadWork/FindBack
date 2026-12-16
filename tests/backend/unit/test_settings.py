@@ -530,3 +530,30 @@ def test_emulator_values_from_env_file_alone_are_refused(
     )
     with pytest.raises(ValidationError, match="must be set in the process environment"):
         load_settings()
+
+
+# --- .env.example stays loadable (Phase 10 parity, audit follow-up) ---------------------------
+
+ENV_EXAMPLE = Path(__file__).resolve().parents[3] / ".env.example"
+PREFIX = "FINDBACK_"
+
+
+def example_lines() -> list[str]:
+    return ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
+
+
+def test_every_active_findback_variable_in_the_example_is_a_backend_setting() -> None:
+    """Settings refuse unknown FINDBACK_ variables in .env, so a copy must still load."""
+    active = [line.split("=", 1)[0] for line in example_lines() if line.startswith(PREFIX)]
+    assert active
+    unknown = [name for name in active if name[len(PREFIX) :].lower() not in Settings.model_fields]
+    assert unknown == []
+
+
+def test_the_frontend_address_is_documented_only_as_a_comment() -> None:
+    from findback_frontend.config import API_URL_VAR, DEFAULT_API_URL
+
+    lines = example_lines()
+    assert f"# {API_URL_VAR}={DEFAULT_API_URL}" in lines
+    assert not [line for line in lines if line.startswith(f"{API_URL_VAR}=")]
+    assert API_URL_VAR[len(PREFIX) :].lower() not in Settings.model_fields

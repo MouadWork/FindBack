@@ -11,7 +11,7 @@ import streamlit as st
 from findback_frontend import routes
 from findback_frontend.api_client import ApiError
 from findback_frontend.presentation import ERROR_TEXT, DiagnosticLine, diagnostic_lines
-from findback_frontend.session import open_api
+from findback_frontend.session import config, open_api
 from findback_frontend.ui import icons
 from findback_frontend.ui.components import note, page_header, status_card
 from findback_frontend.views.claims import signed_in_user
@@ -37,8 +37,16 @@ def show(line: DiagnosticLine) -> None:
     status_card(line.title, line.text, f"{mark} {line.status}", _ICONS.get(line.title, icons.CPU))
 
 
+def not_available() -> None:
+    st.info(NOT_AVAILABLE)
+    st.page_link(routes.pages()[routes.DASHBOARD], label="Back to the dashboard")
+
+
 def render() -> None:
     page_header("Diagnostics", "Development only: the state of this FindBack server.", icons.CPU)
+    if not config().dev_tools:  # not routed in production; never ask the server either
+        not_available()
+        return
     with open_api() as api:
         if (
             signed_in_user(
@@ -56,8 +64,7 @@ def render() -> None:
                 st.error(failure_text(error))
                 return
     if report is None:
-        st.info(NOT_AVAILABLE)
-        st.page_link(routes.pages()[routes.DASHBOARD], label="Back to the dashboard")
+        not_available()
         return
     lines = diagnostic_lines(report)
     if any(line.problem for line in lines):

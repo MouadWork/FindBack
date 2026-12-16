@@ -6,6 +6,7 @@ chosen here; neither ever carries user input.
 
 from collections.abc import Sequence
 from html import escape
+from typing import Literal
 
 import streamlit as st
 
@@ -19,8 +20,14 @@ from findback_frontend.presentation import (
     safe_thumbnail,
     short,
 )
+from findback_frontend.session import config
 from findback_frontend.ui import icons
 
+DEV_SIGN_IN_NOTE = (
+    "This local demo uses the development sign-in of the Firebase emulator: "
+    "pick any name, no password."
+)
+GOOGLE_SIGN_IN_NOTE = "Sign in with your Google account."
 DEMO_MARKER = "[Demo]"
 
 
@@ -74,6 +81,23 @@ def sub_heading(number: str, title: str, subtitle: str = "") -> None:
 
 def note(text: str, icon: str = icons.HELP) -> None:
     st.html(f'<div class="fb-note">{icon}<div>{escape(text)}</div></div>')
+
+
+def sign_in_note() -> str:
+    """How signing in works here: the dev login is mentioned only outside production."""
+    return DEV_SIGN_IN_NOTE if config().dev_tools else GOOGLE_SIGN_IN_NOTE
+
+
+def sign_in_button(width: Literal["content", "stretch"] = "content") -> None:
+    """The one sign-in link: Google in production, the local demo login otherwise."""
+    settings = config()
+    st.link_button(
+        settings.sign_in_label,
+        settings.sign_in_url,
+        type="primary",
+        icon=":material/login:",
+        width=width,
+    )
 
 
 def empty_state(title: str, text: str, icon: str = icons.BOX) -> None:

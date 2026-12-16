@@ -5,6 +5,7 @@ from typing import Final
 import streamlit as st
 from streamlit.navigation.page import StreamlitPage
 
+from findback_frontend.session import config
 from findback_frontend.views import (
     browse,
     chats,
@@ -34,7 +35,8 @@ ITEM_QUERY: Final = "id"
 
 
 def pages() -> dict[str, StreamlitPage]:
-    return {
+    """Every page of this environment: Diagnostics does not exist in production."""
+    every = {
         DASHBOARD: st.Page(
             dashboard.render,
             title="Dashboard",
@@ -80,6 +82,9 @@ def pages() -> dict[str, StreamlitPage]:
             item_detail.render, title="Item details", icon=":material/description:", url_path=ITEM
         ),
     }
+    if not config().dev_tools:
+        del every[DIAGNOSTICS]
+    return every
 
 
 def go(page: str, item_id: str | None = None) -> None:

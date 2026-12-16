@@ -9,6 +9,7 @@ from findback_frontend.api_client import ApiError
 from findback_frontend.presentation import error_text
 from findback_frontend.session import config, open_api
 from findback_frontend.ui import icons
+from findback_frontend.ui.components import sign_in_button
 from findback_frontend.ui.theme import apply_theme
 from findback_frontend.views.notifications import BADGE_SECONDS, sidebar_badge
 
@@ -45,25 +46,13 @@ def account_box() -> None:
             return
         if not api.signed_in:
             st.caption("Browsing as a guest")
-            st.link_button(
-                "Sign in (local demo)",
-                config().dev_login_url,
-                type="primary",
-                icon=":material/login:",
-                width="stretch",
-            )
+            sign_in_button(width="stretch")
             return
         try:
             me = api.me()
         except ApiError as error:
             st.caption(error_text(error))
-            st.link_button(
-                "Sign in (local demo)",
-                config().dev_login_url,
-                type="primary",
-                icon=":material/login:",
-                width="stretch",
-            )
+            sign_in_button(width="stretch")
             return
         initial = escape(me.display_name.strip()[:1].upper() or "?")
         avatar, who = st.columns([1, 4], vertical_alignment="center")
@@ -91,7 +80,8 @@ def main() -> None:
         st.html(BRAND)
         side_label("Menu")
         for name in SIDEBAR_PAGES:
-            st.page_link(pages[name])
+            if name in pages:  # Diagnostics is not a page in production
+                st.page_link(pages[name])
         account_box()
     if st.query_params.get("signin") == "failed":
         st.error("Sign-in failed. Please try again.")
