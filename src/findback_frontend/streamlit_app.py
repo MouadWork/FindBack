@@ -1,0 +1,103 @@
+"""FindBack's Streamlit entry point: ``streamlit run src/findback_frontend/streamlit_app.py``."""
+
+from html import escape
+
+import streamlit as st
+
+from findback_frontend import routes
+from findback_frontend.api_client import ApiError
+from findback_frontend.presentation import error_text
+from findback_frontend.session import config, open_api
+from findback_frontend.ui import icons
+from findback_frontend.ui.theme import apply_theme
+from findback_frontend.views.notifications import BADGE_SECONDS, sidebar_badge
+
+SIDEBAR_PAGES = (
+    routes.DASHBOARD,
+    routes.BROWSE,
+    routes.REPORT,
+    routes.MY_POSTS,
+    routes.CLAIMS,
+    routes.CHATS,
+    routes.MATCHES,
+    routes.PRIVACY,
+    routes.DIAGNOSTICS,
+)
+LOGOUT_TICKET_STATE = "logout-ticket"
+
+
+BRAND = (
+    f'<div class="fb-brand"><div class="fb-logo">{icons.SEARCH}</div><div>'
+    '<div class="name">FindBack</div><div class="tag">Campus lost &amp; found</div></div></div>'
+)
+
+
+def side_label(text: str) -> None:
+    st.html(f'<div class="fb-side-label">{escape(text)}</div>')
+
+
+def account_box() -> None:
+    st.html('<div class="fb-side-rule"></div>')
+    side_label("Account")
+    with open_api() as api:
+        if not api.healthy():
+            st.error("Backend offline")
+            return
+        if not api.signed_in:
+            st.caption("Browsing as a guest")
+            st.link_button(
+                "Sign in (local demo)",
+                config().dev_login_url,
+                type="primary",
+                icon=":material/login:",
+                width="stretch",
+            )
+            return
+        try:
+            me = api.me()
+        except ApiError as error:
+            st.caption(error_text(error))
+            st.link_button(
+                "Sign in (local demo)",
+                config().dev_login_url,
+                type="primary",
+                icon=":material/login:",
+                width="stretch",
+            )
+            return
+        initial = escape(me.display_name.strip()[:1].upper() or "?")
+        avatar, who = st.columns([1, 4], vertical_alignment="center")
+        avatar.html(f'<div class="fb-avatar">{initial}</div>')
+        with who:
+            st.caption("Signed in as")
+            st.text(me.display_name)
+        st.fragment(sidebar_badge, run_every=BADGE_SECONDS)()
+        if st.button("Sign out", icon=":material/logout:", width="stretch"):
+            try:
+                st.session_state[LOGOUT_TICKET_STATE] = api.logout()
+            except ApiError as error:
+                st.caption(error_text(error))
+    ticket = st.session_state.get(LOGOUT_TICKET_STATE)
+    if isinstance(ticket, str):
+        st.link_button("Finish signing out", config().logout_complete_url(ticket), width="stretch")
+
+
+def main() -> None:
+    st.set_page_config(page_title="FindBack", page_icon="🔎", layout="wide")
+    apply_theme()
+    pages = routes.pages()
+    navigation = st.navigation(list(pages.values()), position="hidden")
+    with st.sidebar:
+        st.html(BRAND)
+        side_label("Menu")
+        for name in SIDEBAR_PAGES:
+            st.page_link(pages[name])
+        account_box()
+    if st.query_params.get("signin") == "failed":
+        st.error("Sign-in failed. Please try again.")
+    if st.query_params.get("signout") == "failed":
+        st.error("Sign-out could not be completed. Please try again.")
+    navigation.run()
+
+
+main()

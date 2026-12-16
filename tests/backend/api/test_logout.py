@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from google.api_core.exceptions import ServiceUnavailable
-from httpx import Response
+from httpx2 import Response  # Starlette's TestClient uses httpx2
 
 from findback_backend.api.registry import ROUTER_SPECS, public_routes
 from findback_backend.auth.google_oauth import new_oauth_start, seal_oauth_start
@@ -21,8 +21,10 @@ from findback_backend.main import create_app
 from findback_backend.security.tokens import TokenPurpose, TokenSigner
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
+from findback_backend.services.diagnostics import DiagnosticsService
 from findback_backend.services.items import ItemService
 from findback_backend.services.matches import MatchService
+from findback_backend.services.notifications import NotificationService
 from findback_backend.services.photos import PhotoService
 from findback_backend.services.reports import ReportService
 from findback_backend.services.safety import SafetyService
@@ -82,6 +84,10 @@ class TicketServices:
         return self._unused()  # type: ignore[no-any-return]
 
     @property
+    def notifications(self) -> NotificationService:
+        return self._unused()  # type: ignore[no-any-return]
+
+    @property
     def reports(self) -> ReportService:
         return self._unused()  # type: ignore[no-any-return]
 
@@ -99,6 +105,10 @@ class TicketServices:
 
     @property
     def safety(self) -> SafetyService:
+        return self._unused()  # type: ignore[no-any-return]
+
+    @property
+    def diagnostics(self) -> DiagnosticsService:
         return self._unused()  # type: ignore[no-any-return]
 
     def ping(self) -> None:

@@ -33,28 +33,52 @@ def _users_of(prefix: str) -> set[str]:
     }
 
 
-def test_no_real_provider_is_connected_to_the_app() -> None:
-    """Real AI calls need their own approval. Connecting one must change this test."""
+def test_ollama_is_not_connected_to_the_app() -> None:
+    """Local AI calls need their own approval. Connecting Ollama must change this test."""
     assert (SRC / "ai" / "providers" / "ollama.py").is_file()
     assert _users_of("findback_backend.ai.providers.ollama") == set()
     built = {_name(path) for path in FILES if "OllamaProvider(" in path.read_text(encoding="utf-8")}
     assert built <= {"ai/providers/ollama.py"}
 
 
-def test_there_is_no_cloud_integration() -> None:
-    assert not (SRC / "ai" / "providers" / "gemini.py").exists()
-    for module in ("google.genai", "google.generativeai", "ollama"):
-        assert _users_of(module) == set()
+GEMINI = "ai/providers/gemini.py"
+
+
+def test_gemini_is_the_only_cloud_integration() -> None:
+    """Phase 8.6: Gemini is connected through the container only, and nothing else is."""
+    assert (SRC / GEMINI).is_file()
+    assert _users_of("findback_backend.ai.providers.gemini") == {"api/container.py"}
+    built = {_name(path) for path in FILES if "GeminiProvider(" in path.read_text(encoding="utf-8")}
+    assert built == {GEMINI}  # the container uses GeminiProvider.from_settings only
+    cloud_classes: set[tuple[str, str]] = set()
     for path in FILES:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ClassDef):
                 bases = {base.id for base in node.bases if isinstance(base, ast.Name)}
-                assert "CloudProvider" not in bases, _name(path)
+                if "CloudProvider" in bases:
+                    cloud_classes.add((_name(path), node.name))
+    assert cloud_classes == {(GEMINI, "GeminiProvider")}
+
+
+def test_the_gemini_sdk_is_loaded_only_by_the_gemini_provider() -> None:
+    """No module imports a cloud SDK; only the provider names it, to load it when built."""
+    for module in ("google.genai", "google.generativeai", "ollama"):
+        assert _users_of(module) == set()
+    naming = {
+        _name(path)
+        for path in FILES
+        if "google.genai" in path.read_text(encoding="utf-8")
+        or "generativeai" in path.read_text(encoding="utf-8")
+    }
+    assert naming == {GEMINI}
+    ai_files = {_name(path) for path in (SRC / "ai").rglob("*.py")}
+    assert _users_of("importlib") & ai_files == {GEMINI}
+    assert "httpx" not in _imports(SRC / GEMINI)  # only the Ollama provider may use httpx
 
 
 def test_only_the_router_and_the_container_handle_providers() -> None:
     base = "findback_backend.ai.providers.base"
-    assert _users_of(f"{base}.CloudProvider") == {"ai/router.py"}
+    assert _users_of(f"{base}.CloudProvider") == {"ai/router.py", GEMINI}
     assert _users_of("findback_backend.ai.router.AIProviders") == {"api/container.py"}
 
 

@@ -2,19 +2,23 @@
 
 import json
 import logging
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import replace
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response  # Starlette's TestClient uses httpx2
+from pydantic import SecretStr
 
+from findback_backend.ai.providers import gemini as gemini_module
 from findback_backend.ai.providers.base import CloudProvider, LocalProvider
 from findback_backend.ai.router import AIProviders
 from findback_backend.ai.sensitivity import AIRequest, ImagePart
+from findback_backend.ai.tasks import match_rank
 from findback_backend.api.container import ServiceContainer
 from findback_backend.api.rate_limit import USER_LIMIT
 from findback_backend.domain.actor import Actor
@@ -28,7 +32,7 @@ from findback_backend.safety.static_tips import (
     STATIC_QUESTION_TEMPLATES,
 )
 from findback_backend.security.photo_tokens import THUMBNAIL_PREFIX
-from findback_backend.settings import Environment
+from findback_backend.settings import GEMINI_MODEL_DEFAULT, Environment
 from findback_contracts.enums import ItemStatus, ItemType
 from tests._factories import settings_for
 from tests.backend.unit.policies._samples import (
@@ -42,6 +46,8 @@ from tests.backend.unit.policies._samples import (
 )
 from tests.fakes.actors import FakeVerifier, auth_headers
 from tests.fakes.ai import DOWN, FakeCloud, FakeLocal, Gate, text_of
+from tests.fakes.gemini import FAKE_KEY, FakeApiError, FakeGenaiClient, FakeModels
+from tests.fakes.gemini import answer as gemini_answer
 from tests.fakes.images import encoded, photo
 
 QUESTIONS = "/ai/ownership-questions"
@@ -510,3 +516,107 @@ def test_responses_are_plain_json_of_the_contract(store: Store) -> None:
     del store
     raw = Api(cloud=FakeCloud(RANKING)).post(MATCHES).text
     assert set(json.loads(raw)) == {"source", "model", "latencyMs", "matches"}
+
+
+# --- Gemini built by the app from its settings (Phase 8.6) ------------------------------------
+
+
+class GeminiApp:
+    """The real container builds GeminiProvider; ``google.genai`` is a fake module."""
+
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, *, key: str | None = FAKE_KEY, sdk: bool = True
+    ) -> None:
+        self.models = FakeModels()
+        self.clients: list[dict[str, Any]] = []
+
+        def client(**kwargs: Any) -> FakeGenaiClient:
+            self.clients.append(kwargs)
+            return FakeGenaiClient(self.models)
+
+        module = ModuleType(gemini_module.SDK_MODULE)
+        module.Client = client  # type: ignore[attr-defined]
+        module.DebugConfig = dict  # type: ignore[attr-defined]
+        # None makes the import fail, as when the SDK is not installed.
+        monkeypatch.setitem(sys.modules, gemini_module.SDK_MODULE, module if sdk else None)
+        settings = settings_for(Environment.PROD).model_copy(
+            update={"gemini_api_key": SecretStr(key) if key is not None else None}
+        )
+        no_client: Callable[[Any], Any] = lambda _settings: SimpleNamespace()  # noqa: E731
+        app = create_app(
+            settings,
+            verifier=FakeVerifier([FINDER, CLAIMANT, ATTACKER]),
+            services=ServiceContainer(settings, client_factory=no_client),
+        )
+        self.client = TestClient(app)
+
+    def post(self, path: str, actor: Actor | None = None) -> Response:
+        headers = auth_headers(actor) if actor else {}
+        response: Response = self.client.post("/api/v1" + path, headers=headers)
+        return response
+
+
+def test_m0_matching_uses_gemini_built_from_the_settings(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del store
+    app = GeminiApp(monkeypatch)
+    app.models.reply = gemini_answer(RANKING)
+    response = app.post(MATCHES)
+    body = response.json()
+    assert [m["itemId"] for m in body["matches"]] == ["lost1"]
+    assert (body["source"], body["model"]) == ("CLOUD_GEMINI", GEMINI_MODEL_DEFAULT)
+    [options] = app.clients
+    assert options.pop("debug_config") == {
+        "client_mode": None,
+        "replays_directory": None,
+        "replay_id": None,
+    }
+    assert options == gemini_module.client_options(FAKE_KEY, 25.0)
+    assert FAKE_KEY not in response.text
+    [call] = app.models.calls
+    assert call["config"]["system_instruction"] == match_rank.INSTRUCTIONS
+    sent = str(call["contents"])
+    for private in (*found_item().questions, FINDER.uid, CLAIMANT.uid, "Mouad", "Amine"):
+        assert private not in sent
+
+
+@pytest.mark.parametrize(
+    "reply", [FakeApiError(429), FakeApiError(503), gemini_answer("nonsense"), TimeoutError()]
+)
+def test_m0_matching_without_a_usable_gemini_reply_is_unavailable(
+    store: Store, monkeypatch: pytest.MonkeyPatch, reply: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    del store
+    app = GeminiApp(monkeypatch)
+    app.models.reply = reply
+    response = app.post(MATCHES)
+    assert code(response) == (503, "matching_unavailable")
+    assert FAKE_KEY not in response.text + caplog.text
+
+
+def test_no_key_means_no_gemini(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    del store
+    app = GeminiApp(monkeypatch, key=None)
+    assert code(app.post(MATCHES)) == (503, "matching_unavailable")
+    assert (app.clients, app.models.calls) == ([], [])
+
+
+def test_without_the_sdk_the_app_starts_with_cloud_ai_off(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del store
+    app = GeminiApp(monkeypatch, sdk=False)
+    assert code(app.post(MATCHES)) == (503, "matching_unavailable")
+    assert (app.clients, app.models.calls) == ([], [])
+
+
+def test_local_only_tasks_never_reach_a_configured_gemini(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del store
+    app = GeminiApp(monkeypatch)
+    app.models.reply = gemini_answer({"isSuspicious": True, "reasons": ["x"]})
+    body = app.post(SCAM, actor=FINDER).json()
+    assert (body["riskLevel"], body["source"]) == (None, None)  # static tips, no AI
+    assert app.models.calls == []

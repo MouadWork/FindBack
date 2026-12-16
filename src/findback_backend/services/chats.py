@@ -2,8 +2,8 @@
 
 Ports the original ``listMyChats``, the message subscription (now a page read),
 ``sendChatMessage``, ``blockChat`` and ``markItemReturnedAndCloseChat``. As in the
-original, sending a message does not change the chat document. Notifications are
-added in Phase 9.
+original, sending a message does not change the chat document. Each write also
+writes its notification in the same transaction (section 7.5).
 """
 
 from dataclasses import replace
@@ -40,6 +40,7 @@ from findback_backend.repositories.messages import (
 from findback_backend.services import idempotency
 from findback_backend.services.errors import ServiceError, check, deny
 from findback_backend.services.idempotency import IdempotencyService, Idempotent
+from findback_backend.services.notifications import NotificationWriter
 from findback_contracts.chats import (
     ChatListResponse,
     ChatView,
@@ -105,6 +106,7 @@ class ChatService:
         self._items = ItemRepository(client)
         self._messages = MessageRepository(client)
         self._idempotency = IdempotencyService(IdempotencyRepository(client))
+        self._notify = NotificationWriter(client)
 
     def list(self, actor: Actor | None) -> ChatListResponse:
         check(can_list_chats(actor))
@@ -191,11 +193,14 @@ class ChatService:
                 return started
             chat = self._chats.get(chat_id, tx)
             check(can_send_message(actor, chat, message))
+            assert chat is not None  # noqa: S101 (narrowed by the policy)
+            notice = self._notify.message_state(tx, chat, actor.uid)  # read before writes
             if self._monotonic.monotonic_ms() > deadline:
                 # Too late to commit with this createdAt: pollers may be past it.
                 # Nothing is written; the client retries with the same key.
                 raise TransactionContentionError("message send exceeded its commit window")
             self._messages.create(tx, chat_id, message)
+            self._notify.new_message(tx, chat, actor.uid, notice, now)
             result = Idempotent(message_view(message), status_code=201)
             return self._idempotency.finish(tx, started, now, result, message.id)
 
@@ -223,6 +228,7 @@ class ChatService:
             )
             check(can_update_chat(actor, current, proposed))
             self._chats.update_state(tx, proposed)
+            self._notify.chat_blocked(tx, proposed, actor.uid, now)
             result = Idempotent(chat_view(proposed), status_code=200)
             return self._idempotency.finish(tx, started, now, result, chat_id)
 
@@ -265,6 +271,7 @@ class ChatService:
             self._chats.update_state(tx, closed)
             if returned is not None:
                 self._items.set_status(tx, returned.id, returned.status, now)
+            self._notify.item_returned(tx, closed, now)
             result = Idempotent(chat_view(closed), status_code=200)
             return self._idempotency.finish(tx, started, now, result, chat_id)
 

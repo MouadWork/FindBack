@@ -19,9 +19,11 @@ from findback_backend.api.routers import (
     auth_dev,
     chats,
     claims,
+    diagnostics,
     items,
     matches,
     me,
+    notifications,
     ops,
     photos,
     reports,
@@ -65,6 +67,7 @@ ROUTER_SPECS: tuple[RouterSpec, ...] = (
     ),
     RouterSpec(name="claims", router=claims.router, environments=ALL_ENVIRONMENTS),
     RouterSpec(name="chats", router=chats.router, environments=ALL_ENVIRONMENTS),
+    RouterSpec(name="notifications", router=notifications.router, environments=ALL_ENVIRONMENTS),
     RouterSpec(name="photos", router=photos.router, environments=ALL_ENVIRONMENTS),
     # Public POST requests that change nothing (section 7.1, A2); both are rate limited.
     RouterSpec(
@@ -98,6 +101,8 @@ ROUTER_SPECS: tuple[RouterSpec, ...] = (
         ),
     ),
     # Fake sign-in (section 5.5): never mounted in prod, so the route does not exist there.
+    # Development diagnostics (D9): never mounted in prod; sign-in required.
+    RouterSpec(name="diagnostics", router=diagnostics.router, environments=EMULATOR_PROFILES),
     RouterSpec(
         name="auth_dev",
         router=auth_dev.router,

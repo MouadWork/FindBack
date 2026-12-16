@@ -7,8 +7,10 @@ fails validation, so the backend refuses to start.
 """
 
 import os
+import re
 import secrets
 from enum import StrEnum
+from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
 
@@ -23,6 +25,8 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from findback_backend.security.ollama_url import is_loopback_host, ollama_url_problem
+from findback_contracts.auth import PROD_SESSION_COOKIE, SESSION_COOKIE
+from findback_contracts.limits import DETECTIONS_MAX
 
 
 class Environment(StrEnum):
@@ -40,6 +44,13 @@ DEFAULT_DEV_BACKEND_URL = "http://localhost:8000"
 DEV_FIREBASE_WEB_API_KEY = "demo-api-key"
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 GEMINI_DAILY_CAP_DEFAULT = 200
+# The original's model (section 8.1); to be confirmed against Google's model list before use.
+GEMINI_MODEL_DEFAULT = "gemini-3.5-flash-lite"
+# A plain Gemini model name such as gemini-2.5-flash-lite: no path, query or spaces.
+GEMINI_MODEL_PATTERN = r"[a-z0-9][a-z0-9.\-]{0,63}"
+# Local object detection (architecture section 8.6, amendment Y1).
+DETECTOR_MIN_CONFIDENCE_DEFAULT = 0.35
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 # P6-4 / D7-1: the HMAC master key for signed tokens (OAuth state, logout tickets).
 TOKEN_SIGNING_KEY_MIN_BYTES = 32  # counted as UTF-8 bytes
 
@@ -120,12 +131,22 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     # Gemini calls per UTC day for all users together; 0 allows none. Counted in memory.
     gemini_daily_cap: int = Field(default=GEMINI_DAILY_CAP_DEFAULT, ge=0)
+    gemini_model: str = Field(default=GEMINI_MODEL_DEFAULT, pattern=f"^{GEMINI_MODEL_PATTERN}$")
     ai_providers_enabled: bool | None = None
     ollama_base_url: str = DEFAULT_OLLAMA_BASE_URL
     ollama_allow_private_network: bool = False
     # Which local models to use; none is chosen yet (that needs its own approval).
     ollama_text_model: str | None = None
     ollama_vision_model: str | None = None
+    # Local object detection (section 8.6). Off by default. The model is a local file whose
+    # SHA-256 must be pinned here; nothing is ever downloaded. No model is approved yet.
+    detector_enabled: bool = False
+    detector_model_path: Path | None = None
+    detector_model_sha256: str | None = None
+    detector_min_confidence: float = Field(
+        default=DETECTOR_MIN_CONFIDENCE_DEFAULT, gt=0.0, le=1.0, allow_inf_nan=False
+    )
+    detector_max_detections: int = Field(default=DETECTIONS_MAX, ge=1, le=DETECTIONS_MAX)
     # Dev/test only, when no key is configured: lives as long as this Settings object
     # (one per process), so tokens signed before a restart are refused afterwards.
     _process_signing_key: bytes = PrivateAttr(
@@ -147,6 +168,22 @@ class Settings(BaseSettings):
     def _check_origin(cls, value: str | None) -> str | None:
         return None if value is None else _validate_origin(value)
 
+    @field_validator("detector_model_path", "detector_model_sha256", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        # An empty line in .env (as in .env.example) means "not set", not the current folder.
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("detector_model_sha256")
+    @classmethod
+    def _check_sha256(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().lower()
+        if _SHA256_HEX.fullmatch(value) is None:
+            raise ValueError("detector model SHA-256 must be 64 hexadecimal digits")
+        return value
+
     @model_validator(mode="after")
     def _check_profile_consistency(self) -> Self:
         problems: list[str] = []
@@ -158,6 +195,7 @@ class Settings(BaseSettings):
             problems += self._test_profile_problems()
         problems += self._ollama_problems()
         problems += self._signing_key_problems()
+        problems += self._detector_problems()
         if problems:
             raise ValueError("unsafe configuration refused: " + "; ".join(problems))
         return self
@@ -233,6 +271,16 @@ class Settings(BaseSettings):
             ]
         return []
 
+    def _detector_problems(self) -> list[str]:
+        if self.detector_enabled and (
+            self.detector_model_path is None or self.detector_model_sha256 is None
+        ):
+            return [
+                "FINDBACK_DETECTOR_ENABLED requires FINDBACK_DETECTOR_MODEL_PATH and "
+                "FINDBACK_DETECTOR_MODEL_SHA256 (a model is never used unverified)"
+            ]
+        return []
+
     def _test_profile_problems(self) -> list[str]:
         problems: list[str] = []
         if self.gemini_api_key is not None:
@@ -259,7 +307,7 @@ class Settings(BaseSettings):
 
     @property
     def session_cookie_name(self) -> str:
-        return "__Host-findback_session" if self.env is Environment.PROD else "findback_session"
+        return PROD_SESSION_COOKIE if self.env is Environment.PROD else SESSION_COOKIE
 
     @property
     def dev_routes_enabled(self) -> bool:

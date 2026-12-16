@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
+import httpx2  # TestClient responses; httpx stays for the Auth emulator
 import pytest
 from fastapi.testclient import TestClient
 
@@ -90,25 +91,27 @@ def client(accounts: Accounts, google: FakeGoogleOAuth) -> Iterator[TestClient]:
 
 def sign_in(
     client: TestClient, google: FakeGoogleOAuth, subject: str = "g-1", name: str = "Amine"
-) -> httpx.Response:
-    started: httpx.Response = client.get(START)
+) -> httpx2.Response:
+    started: httpx2.Response = client.get(START)
     assert started.status_code == 303, started.text
     state, code = google.approve(
         started.headers["location"], subject=subject, email=f"{subject}@example.edu", name=name
     )
-    response: httpx.Response = client.get(f"{CALLBACK}?{urlencode({'state': state, 'code': code})}")
+    response: httpx2.Response = client.get(
+        f"{CALLBACK}?{urlencode({'state': state, 'code': code})}"
+    )
     return response
 
 
-def session_of(response: httpx.Response) -> str:
+def session_of(response: httpx2.Response) -> str:
     assert response.status_code == 303, response.text
     assert response.headers["location"] == f"{FRONTEND}/"
     cookie: str = response.cookies["findback_session"]
     return cookie
 
 
-def me(client: TestClient, cookie: str) -> httpx.Response:
-    response: httpx.Response = client.get(ME, headers={"Authorization": f"Bearer {cookie}"})
+def me(client: TestClient, cookie: str) -> httpx2.Response:
+    response: httpx2.Response = client.get(ME, headers={"Authorization": f"Bearer {cookie}"})
     return response
 
 

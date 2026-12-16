@@ -22,6 +22,7 @@ from findback_backend.domain.models import (
     Claim,
     Item,
     ItemSecret,
+    Notification,
     Report,
 )
 from findback_contracts.enums import (
@@ -30,6 +31,8 @@ from findback_contracts.enums import (
     ItemCategory,
     ItemStatus,
     ItemType,
+    NotificationRefType,
+    NotificationType,
     ReportTargetType,
 )
 
@@ -280,6 +283,44 @@ def report_from_doc(doc_id: str, data: Document | None) -> Report | None:
             target_id=_str(d, "targetId"),
             reason=_str(d, "reason"),
             created_at=_int(d, "createdAt"),
+        )
+
+    return _read(build, data)
+
+
+# Notifications (architecture section 7.5) ---------------------------------------
+
+
+def notification_to_doc(notification: Notification) -> dict[str, Any]:
+    """Exactly the section 7.5 fields: never answers, secrets, message text or names."""
+    return {
+        "recipientUid": notification.recipient_uid,
+        "type": notification.type.value,
+        "refType": notification.ref_type.value,
+        "refId": notification.ref_id,
+        "itemTitle": notification.item_title,
+        "createdAt": notification.created_at,
+        "updatedAt": notification.updated_at,
+        "read": notification.read,
+    }
+
+
+def notification_from_doc(doc_id: str, data: Document | None) -> Notification | None:
+    def build(d: Document) -> Notification:
+        read = d.get("read", False)
+        if not isinstance(read, bool):
+            raise _UnreadableError("read")
+        title = d.get("itemTitle", "")
+        return Notification(
+            id=doc_id,
+            recipient_uid=_str(d, "recipientUid"),
+            type=_enum(NotificationType, d, "type"),
+            ref_type=_enum(NotificationRefType, d, "refType"),
+            ref_id=_str(d, "refId"),
+            item_title=title if isinstance(title, str) else "",
+            created_at=_int(d, "createdAt"),
+            updated_at=_int(d, "updatedAt"),
+            read=read,
         )
 
     return _read(build, data)

@@ -1,0 +1,102 @@
+"""The session cookie's name per environment, the same on both sides (Phase 11 fix).
+
+The backend sets ``findback_session`` in dev and test and ``__Host-findback_session`` in
+production; the frontend must read exactly that one name and never the other.
+"""
+
+from types import SimpleNamespace
+
+import pytest
+
+import findback_frontend.session as session
+from findback_backend.settings import EMULATOR_PROFILES, Environment
+from findback_contracts.auth import PROD_SESSION_COOKIE, SESSION_COOKIE
+from findback_frontend.config import (
+    API_URL_VAR,
+    ENV_VAR,
+    ConfigError,
+    FrontendConfig,
+    load_config,
+)
+from tests._factories import settings_for
+
+PROD_API = "https://findback.example.edu"
+
+
+def test_development_is_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(ENV_VAR, raising=False)
+    config = load_config()
+    assert not config.production
+    assert config.session_cookie == SESSION_COOKIE == "findback_session"
+
+
+@pytest.mark.parametrize("env", ["dev", "test", " DEV "])
+def test_dev_and_test_read_the_plain_cookie(monkeypatch: pytest.MonkeyPatch, env: str) -> None:
+    monkeypatch.setenv(ENV_VAR, env)
+    assert load_config().session_cookie == "findback_session"
+
+
+def test_production_reads_the_host_prefixed_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_VAR, "prod")
+    monkeypatch.setenv(API_URL_VAR, PROD_API)
+    config = load_config()
+    assert config.production
+    assert config.session_cookie == PROD_SESSION_COOKIE == "__Host-findback_session"
+
+
+def test_production_refuses_a_plain_http_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Secure cookie is never sent over http, so this setup could never sign anyone in."""
+    monkeypatch.setenv(ENV_VAR, "prod")
+    monkeypatch.setenv(API_URL_VAR, "http://findback.example.edu")
+    with pytest.raises(ConfigError, match="https"):
+        load_config()
+
+
+@pytest.mark.parametrize("env", ["production", "staging", ""])
+def test_an_unknown_environment_is_refused(monkeypatch: pytest.MonkeyPatch, env: str) -> None:
+    monkeypatch.setenv(ENV_VAR, env)
+    with pytest.raises(ConfigError, match=ENV_VAR):
+        load_config()
+
+
+@pytest.mark.parametrize("env", list(Environment), ids=lambda env: env.value)
+def test_frontend_and_backend_agree(env: Environment, request: pytest.FixtureRequest) -> None:
+    if env in EMULATOR_PROFILES:
+        request.getfixturevalue("emulator_env")
+    backend = settings_for(env).session_cookie_name
+    frontend = FrontendConfig(PROD_API, production=env is Environment.PROD).session_cookie
+    assert frontend == backend
+
+
+def _browser_sends(monkeypatch: pytest.MonkeyPatch, cookies: dict[str, str]) -> None:
+    monkeypatch.setattr(session, "st", SimpleNamespace(context=SimpleNamespace(cookies=cookies)))
+
+
+BOTH = {SESSION_COOKIE: "plain-session", PROD_SESSION_COOKIE: "host-session"}
+
+
+def test_development_reads_only_the_plain_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(ENV_VAR, raising=False)
+    _browser_sends(monkeypatch, BOTH)
+    assert session.session_token() == "plain-session"
+
+
+def test_production_reads_only_the_host_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_VAR, "prod")
+    monkeypatch.setenv(API_URL_VAR, PROD_API)
+    _browser_sends(monkeypatch, BOTH)
+    assert session.session_token() == "host-session"
+
+
+def test_production_ignores_a_plain_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cookie without the prefix may come from another host: it is never a session."""
+    monkeypatch.setenv(ENV_VAR, "prod")
+    monkeypatch.setenv(API_URL_VAR, PROD_API)
+    _browser_sends(monkeypatch, {SESSION_COOKIE: "planted-session"})
+    assert session.session_token() is None
+
+
+def test_an_empty_cookie_is_no_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(ENV_VAR, raising=False)
+    _browser_sends(monkeypatch, {SESSION_COOKIE: ""})
+    assert session.session_token() is None

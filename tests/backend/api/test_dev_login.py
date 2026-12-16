@@ -93,6 +93,24 @@ def test_login_page_is_a_locked_down_form(client: TestClient) -> None:
     assert "<script" not in page
 
 
+def test_login_page_lets_the_browser_send_its_own_origin(client: TestClient) -> None:
+    """Under the global no-referrer policy a browser posts the form with ``Origin: null``.
+
+    The page alone opts into ``same-origin`` (a meta tag); the header stays ``no-referrer``.
+    """
+    response = client.get(LOGIN)
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.text.count('<meta name="referrer" content="same-origin">') == 1
+    assert "unsafe-url" not in response.text
+    assert "no-referrer-when-downgrade" not in response.text
+
+
+def test_only_the_login_page_relaxes_the_referrer_policy(client: TestClient) -> None:
+    for response in (client.get("/api/v1/health"), post(client, Origin=BACKEND)):
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert 'name="referrer"' not in response.text
+
+
 # --- signing in -----------------------------------------------------------------------
 
 
@@ -228,6 +246,34 @@ def test_form_posted_from_the_backend_or_frontend_origin_is_accepted(
 ) -> None:
     assert post(client, Origin=origin).status_code == 303
     assert post(client, Referer=f"{origin}{LOGIN}").status_code == 303
+
+
+def test_a_browser_post_from_the_login_page_signs_in(
+    client: TestClient, firebase: FakeFirebase
+) -> None:
+    """What a browser sends from the page under ``same-origin``: its origin and page URL."""
+    response = post(client, Origin=BACKEND, Referer=f"{BACKEND}{LOGIN}")
+    assert response.status_code == 303
+    assert response.headers["location"] == f"{FRONTEND}/"
+    assert response.headers["set-cookie"].startswith(f"findback_session={COOKIE};")
+    assert len(firebase.google_tokens) == 1
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": "null", "Referer": f"{BACKEND}{LOGIN}"},
+        {"Origin": BACKEND, "Referer": "https://evil.example/login"},
+        {"Origin": "https://evil.example", "Referer": f"{BACKEND}{LOGIN}"},
+    ],
+)
+def test_one_bad_origin_header_is_enough_to_refuse(
+    client: TestClient, firebase: FakeFirebase, headers: dict[str, str]
+) -> None:
+    response = post(client, **headers)
+    assert response.status_code == 403
+    assert response.json()["code"] == "origin_rejected"
+    assert firebase.google_tokens == []
 
 
 @pytest.mark.parametrize(

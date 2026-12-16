@@ -25,6 +25,11 @@ dependencies = [
     "opencv-python-headless==4.14.0.94",
     "numpy==2.5.5",
     "python-multipart==0.0.34",
+    # Streamlit frontend and the backend's server runner, approved 2026-12-15 (20 new packages).
+    "streamlit==1.68.0",
+    "uvicorn==0.56.0",
+    # Phase 8.6: Gemini cloud AI (official SDK), approved 2026-12-15 (7 new packages on Windows).
+    "google-genai==3.9.0",
 ]
 
 [dependency-groups]
@@ -42,6 +47,8 @@ dev = [
 package = false
 # Reproducible resolution: identical to the approved A4 resolution.
 exclude-newer = "2026-12-09T21:01:32Z"
+# Phase 8.6: google-genai 3.9.0 was published 2026-12-10T00:04:04Z; only it may be newer.
+exclude-newer-package = { google-genai = "2026-12-10T00:05:00Z" }
 # Never download Python builds (they come from GitHub); use the installed 3.13.2.
 python-downloads = "never"
 python-preference = "only-system"

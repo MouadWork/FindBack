@@ -16,6 +16,7 @@ from typing import Protocol
 from google.cloud import firestore
 
 from findback_backend.ai.limits import AICallPool, DailyCap
+from findback_backend.ai.providers.gemini import GeminiProvider
 from findback_backend.ai.router import AIProviders, AIRouters
 from findback_backend.domain.clock import Clock, SystemClock
 from findback_backend.repositories.firestore_client import build_client
@@ -23,8 +24,10 @@ from findback_backend.security.tokens import TokenSigner
 from findback_backend.services.auth_tickets import AuthTicketService, TicketConsumer
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
+from findback_backend.services.diagnostics import DiagnosticsService
 from findback_backend.services.items import ItemService
 from findback_backend.services.matches import MatchService
+from findback_backend.services.notifications import NotificationService
 from findback_backend.services.photos import PhotoService
 from findback_backend.services.reports import ReportService
 from findback_backend.services.safety import SafetyService
@@ -54,6 +57,8 @@ class Services(Protocol):
     @property
     def reports(self) -> ReportService: ...
     @property
+    def notifications(self) -> NotificationService: ...
+    @property
     def search(self) -> SearchService: ...
     @property
     def photos(self) -> PhotoService: ...
@@ -63,6 +68,8 @@ class Services(Protocol):
     def safety(self) -> SafetyService: ...
     @property
     def auth_tickets(self) -> TicketConsumer: ...
+    @property
+    def diagnostics(self) -> DiagnosticsService: ...
 
     def ping(self) -> None:
         """Raise if Firestore cannot be reached (used by ``GET /ready``)."""
@@ -77,6 +84,7 @@ class _Built:
         self.claims = ClaimService(client, clock)
         self.chats = ChatService(client, clock)
         self.reports = ReportService(client, clock)
+        self.notifications = NotificationService(client, clock)
         self.search = SearchService(client, ai)
         self.matches = MatchService(client, ai)
         self.safety = SafetyService(client, ai)
@@ -104,10 +112,16 @@ class ServiceContainer:
         self._clock: Clock = clock if clock is not None else SystemClock()
         self._signer = token_signer or token_signer_for(settings, self._clock)
         self._ai_calls = AICallPool()
+        providers = ai_providers or AIProviders(cloud=GeminiProvider.from_settings(settings))
         self._ai = AIRouters(
-            ai_providers or AIProviders(),
-            self._ai_calls,
-            DailyCap(settings.gemini_daily_cap, self._clock),
+            providers, self._ai_calls, DailyCap(settings.gemini_daily_cap, self._clock)
+        )
+        # Diagnostics (D9) learn only whether each provider exists, never the provider.
+        self._diagnostics = DiagnosticsService(
+            settings,
+            local_ai_built=providers.local is not None,
+            cloud_ai_built=providers.cloud is not None,
+            ping=self.ping,
         )
         self._photos = PhotoService(self._signer, self._ai)
         self._lock = threading.Lock()
@@ -138,6 +152,10 @@ class ServiceContainer:
         return self._get().reports
 
     @property
+    def notifications(self) -> NotificationService:
+        return self._get().notifications
+
+    @property
     def search(self) -> SearchService:
         return self._get().search
 
@@ -157,6 +175,11 @@ class ServiceContainer:
     @property
     def auth_tickets(self) -> AuthTicketService:
         return self._get().auth_tickets
+
+    @property
+    def diagnostics(self) -> DiagnosticsService:
+        """Builds the Firestore client only when a report is asked for."""
+        return self._diagnostics
 
     def ping(self) -> None:
         """One read of at most one document, tried once, with a 2 s deadline.

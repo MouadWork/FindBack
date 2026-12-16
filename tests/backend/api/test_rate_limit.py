@@ -5,7 +5,7 @@ import threading
 import pytest
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response  # Starlette's TestClient uses httpx2
 
 from findback_backend.api.actor import ApiRoute, CurrentActor
 from findback_backend.api.errors import install_error_handlers

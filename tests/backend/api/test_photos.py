@@ -17,7 +17,8 @@ from typing import Any
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from httpx import ASGITransport, AsyncClient, Response
+from httpx import ASGITransport, AsyncClient
+from httpx2 import Response  # Starlette's TestClient uses httpx2
 from PIL import Image
 
 from findback_backend.api.container import ServiceContainer
@@ -272,7 +273,7 @@ def test_a_field_sent_twice_is_refused(setup: Setup) -> None:
 @pytest.mark.parametrize("missing", ["photo", "regions"])
 def test_every_part_is_required(setup: Setup, missing: str) -> None:
     data = encoded(photo())
-    parts = {
+    parts: dict[str, tuple[str | None, bytes | str]] = {
         "photo": ("a.jpg", data),
         "checkToken": (None, setup.token(data)),
         "regions": (None, "[]"),

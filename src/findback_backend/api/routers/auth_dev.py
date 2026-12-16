@@ -10,6 +10,11 @@ the fixed frontend URL.
 * Origin: the form posts from the backend's own origin, which the Origin guard allows
   for this one path in dev/test only (P6-7). Any other ``Origin``/``Referer`` is
   refused with 403 before this code runs.
+* Referrer: every response carries ``Referrer-Policy: no-referrer``. Under that policy
+  browsers post this form with ``Origin: null``, which the guard rightly refuses. The
+  page therefore sets ``<meta name="referrer" content="same-origin">`` for itself only,
+  so the browser sends the backend's real origin. Cross-origin requests from the page
+  still carry no referrer, and the header and the guard are unchanged.
 * A refused sign-in redirects to ``<frontend>/?signin=failed`` (P6-8); an Auth outage
   is ``503 temporarily_unavailable`` (P6-9). No Firebase detail reaches the browser.
 * The form body is parsed by hand (``application/x-www-form-urlencoded``, exactly the
@@ -50,7 +55,8 @@ PAGE_CSP = (
 
 _PAGE = """<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>FindBack dev sign-in</title>
+<head><meta charset="utf-8"><meta name="referrer" content="same-origin">
+<title>FindBack dev sign-in</title>
 <style>body{{font-family:sans-serif;max-width:28rem;margin:3rem auto}}
 label{{display:block;margin-top:1rem}}input{{width:100%}}.error{{color:#b00020}}</style>
 </head>

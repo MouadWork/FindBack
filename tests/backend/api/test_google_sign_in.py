@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response  # Starlette's TestClient uses httpx2
 
 from findback_backend.api.registry import API_PREFIX, ROUTER_SPECS, public_routes
 from findback_backend.api.routers import auth as auth_router

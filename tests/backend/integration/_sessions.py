@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
+import httpx2  # TestClient responses; httpx stays for the Auth emulator
 import pytest
 from fastapi.testclient import TestClient
 
@@ -46,9 +47,9 @@ def auth_emulator(emulator_env: dict[str, str]) -> Iterator[None]:
         yield
 
 
-def dev_sign_in_response(client: TestClient, name: str, email: str) -> httpx.Response:
+def dev_sign_in_response(client: TestClient, name: str, email: str) -> httpx2.Response:
     body = urlencode({"display_name": name, "email": email})
-    response: httpx.Response = client.post(
+    response: httpx2.Response = client.post(
         DEV_LOGIN, content=body, headers={**FORM_TYPE, "Origin": FRONTEND}
     )
     return response
@@ -88,10 +89,10 @@ def send(
     *,
     json: Any = None,
     params: Any = None,
-) -> httpx.Response:
+) -> httpx2.Response:
     """One API call as the signed-in user; writes get a fresh idempotency key."""
     headers = bearer(cookie) if method == "GET" else write_headers(cookie)
-    response: httpx.Response = client.request(
+    response: httpx2.Response = client.request(
         method, API + path, json=json, params=params, headers=headers
     )
     return response
@@ -104,12 +105,12 @@ def log_out(client: TestClient, cookie: str) -> str:
     return ticket
 
 
-def complete_logout(client: TestClient, ticket: str) -> httpx.Response:
-    response: httpx.Response = client.get(f"{COMPLETE}?{urlencode({'ticket': ticket})}")
+def complete_logout(client: TestClient, ticket: str) -> httpx2.Response:
+    response: httpx2.Response = client.get(f"{COMPLETE}?{urlencode({'ticket': ticket})}")
     return response
 
 
-def clears_session_cookie(response: httpx.Response) -> bool:
+def clears_session_cookie(response: httpx2.Response) -> bool:
     """True if a ``Set-Cookie`` header deletes the session cookie (empty, Max-Age=0)."""
     for header in response.headers.get_list("set-cookie"):
         name, _, rest = header.partition("=")

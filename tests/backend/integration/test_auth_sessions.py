@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import httpx
+import httpx2  # TestClient responses; httpx stays for the Auth emulator
 import pytest
 from fastapi.testclient import TestClient
 
@@ -148,8 +149,8 @@ def client(emulator: AuthEmulator) -> Iterator[TestClient]:
         yield test_client
 
 
-def me(client: TestClient, token: str) -> httpx.Response:
-    response: httpx.Response = client.get(ME, headers={"Authorization": f"Bearer {token}"})
+def me(client: TestClient, token: str) -> httpx2.Response:
+    response: httpx2.Response = client.get(ME, headers={"Authorization": f"Bearer {token}"})
     return response
 
 

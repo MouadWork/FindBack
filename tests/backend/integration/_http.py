@@ -4,7 +4,7 @@ import uuid
 from typing import Any
 
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response  # Starlette's TestClient uses httpx2
 
 from findback_backend.api.registry import API_PREFIX
 from findback_backend.domain.actor import Actor

@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
+import httpx2  # TestClient responses; httpx stays for the Auth emulator
 import pytest
 from fastapi.testclient import TestClient
 from google.cloud import firestore
@@ -111,8 +112,8 @@ def log_out(client: TestClient, cookie: str) -> str:
     return ticket
 
 
-def complete(client: TestClient, ticket: str) -> httpx.Response:
-    response: httpx.Response = client.get(f"{COMPLETE}?{urlencode({'ticket': ticket})}")
+def complete(client: TestClient, ticket: str) -> httpx2.Response:
+    response: httpx2.Response = client.get(f"{COMPLETE}?{urlencode({'ticket': ticket})}")
     return response
 
 

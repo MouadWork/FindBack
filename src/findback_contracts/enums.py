@@ -85,6 +85,13 @@ class PhotoCheckResult(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+class DetectionStatus(StrEnum):
+    """Whether local object detection ran (architecture section 8.6)."""
+
+    OK = "ok"
+    UNAVAILABLE = "unavailable"
+
+
 class NotificationType(StrEnum):
     """In-app notification types (architecture section 7.5)."""
 
@@ -101,3 +108,29 @@ class NotificationRefType(StrEnum):
 
     CLAIM = "claim"
     CHAT = "chat"
+
+
+class FirestoreStatus(StrEnum):
+    """``GET /diagnostics``: whether one short Firestore read succeeded."""
+
+    REACHABLE = "reachable"
+    UNREACHABLE = "unreachable"
+
+
+class ProviderStatus(StrEnum):
+    """``GET /diagnostics``: an AI provider's state, read from configuration only.
+
+    ``off``: not configured. ``unavailable``: configured, but the app could not build it.
+    ``available``: built and ready to be called; it is never called to find out.
+    """
+
+    OFF = "off"
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
+
+
+class DetectorStatus(StrEnum):
+    """``GET /diagnostics``: whether a verified object-detection model can run."""
+
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"

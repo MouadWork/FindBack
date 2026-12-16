@@ -200,6 +200,39 @@ def test_dev_login_does_not_exist_in_production() -> None:
         assert client.post(f"{API_PREFIX}/auth/dev/login").status_code == 404
 
 
+DIAGNOSTICS = f"{API_PREFIX}/diagnostics"
+
+
+def test_diagnostics_do_not_exist_in_production() -> None:
+    """D9: the route is absent from the production app, not merely refused."""
+    prod_app = create_app(settings_for(Environment.PROD))
+    assert not any("diagnostics" in path for path in _api_routes(prod_app))
+    assert all(
+        "diagnostics" not in path for _, path in public_routes(ROUTER_SPECS, Environment.PROD)
+    )
+    with TestClient(prod_app) as client:
+        assert client.get(DIAGNOSTICS).status_code == 404
+        assert client.get(DIAGNOSTICS, headers={"Authorization": "Bearer x"}).status_code == 404
+
+
+def test_diagnostics_are_mounted_exactly_where_the_settings_enable_them() -> None:
+    """``Settings.diagnostics_enabled`` is ``env in EMULATOR_PROFILES`` (test_settings)."""
+    [spec] = [spec for spec in ROUTER_SPECS if spec.name == "diagnostics"]
+    assert spec.environments == EMULATOR_PROFILES
+    assert Environment.PROD not in spec.environments
+    assert spec.public_routes == frozenset()  # sign-in required
+
+
+def test_diagnostics_require_sign_in(app: FastAPI) -> None:
+    if _env(app) is Environment.PROD:
+        return  # not mounted at all (previous tests)
+    assert DIAGNOSTICS in _api_routes(app)
+    with TestClient(app) as client:
+        response = client.get(DIAGNOSTICS)
+    assert response.status_code == 401
+    assert response.json()["code"] == "unauthenticated"
+
+
 def test_health_is_public_and_reveals_nothing(app: FastAPI) -> None:
     with TestClient(app) as client:
         response = client.get(f"{API_PREFIX}/health")

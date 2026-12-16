@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
+import httpx2  # TestClient responses; httpx stays for the Auth emulator
 import pytest
 from fastapi.testclient import TestClient
 
@@ -82,23 +83,23 @@ def client(accounts: Accounts) -> Iterator[TestClient]:
         yield test_client
 
 
-def sign_in(client: TestClient, email: str, name: str) -> httpx.Response:
+def sign_in(client: TestClient, email: str, name: str) -> httpx2.Response:
     body = urlencode({"display_name": name, "email": email})
-    response: httpx.Response = client.post(
+    response: httpx2.Response = client.post(
         LOGIN, content=body, headers={**FORM_TYPE, "Origin": FRONTEND}
     )
     return response
 
 
-def session_of(response: httpx.Response) -> str:
+def session_of(response: httpx2.Response) -> str:
     assert response.status_code == 303, response.text
     assert response.headers["location"] == f"{FRONTEND}/"
     cookie: str = response.cookies["findback_session"]
     return cookie
 
 
-def me(client: TestClient, cookie: str) -> httpx.Response:
-    response: httpx.Response = client.get(ME, headers={"Authorization": f"Bearer {cookie}"})
+def me(client: TestClient, cookie: str) -> httpx2.Response:
+    response: httpx2.Response = client.get(ME, headers={"Authorization": f"Bearer {cookie}"})
     return response
 
 

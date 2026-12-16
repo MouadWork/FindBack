@@ -1,7 +1,7 @@
 """The provider interface and the errors every provider uses.
 
-There is no Gemini provider yet: ``CloudProvider`` is the base it will need, with the
-privacy guard already inside ``generate`` (architecture section 8.2).
+``CloudProvider`` is the base of ``GeminiProvider``, with the privacy guard inside
+``generate`` (architecture section 8.2).
 """
 
 from abc import ABC, abstractmethod

@@ -1,0 +1,84 @@
+"""One item, as anyone may see it (``GET /items/{id}``). Owner and secret never appear."""
+
+from html import escape
+
+import streamlit as st
+
+from findback_contracts.enums import ItemType
+from findback_frontend import routes
+from findback_frontend.api_client import ApiError
+from findback_frontend.presentation import CATEGORY_LABELS, error_text, nice_date, posted_on
+from findback_frontend.session import open_api
+from findback_frontend.ui import icons
+from findback_frontend.ui.components import badges, empty_state, fact, picture, sub_heading
+from findback_frontend.views.claims import claim_section
+from findback_frontend.views.matches import show_matches
+
+
+def facts(rows: list[tuple[str, str, str]]) -> None:
+    """Label and value pairs, two per row. Values are user text, so they stay ``st.text``."""
+    with st.container(key="fbfacts"):
+        for start in range(0, len(rows), 2):
+            columns = st.columns(2, gap="medium")
+            for column, (label, icon, value) in zip(columns, rows[start : start + 2], strict=False):
+                with column:
+                    fact(label, icon)
+                    st.text(value)
+
+
+def render() -> None:
+    item_id = st.query_params.get(routes.ITEM_QUERY, "")
+    if not item_id:
+        empty_state(
+            "No item selected",
+            "Pick an item on the Browse page to see its details.",
+            icons.SEARCH,
+        )
+        if st.button("Browse items", icon=":material/search:"):
+            routes.go(routes.BROWSE)
+        return
+    try:
+        with open_api() as api:
+            item = api.get_item(item_id)
+    except ApiError as error:
+        st.error(error_text(error))
+        return
+
+    if st.button("Back to browse", icon=":material/arrow_back:"):
+        routes.go(routes.BROWSE)
+    left, right = st.columns([1.1, 1.3], gap="large")
+    with left:
+        st.html(f'<div class="fb-photo">{picture(item)}</div>')
+    with right, st.container(key="fbpanel-summary"):
+        st.html(f"<div>{badges(item)}</div>")
+        st.html(f'<h2 class="fb-title">{escape(item.title)}</h2>')
+        if item.created_at:
+            st.caption(f"Posted on {posted_on(item.created_at)}")
+        rows = [
+            ("Category", icons.TAG, CATEGORY_LABELS[item.category]),
+            ("Colour", icons.PALETTE, item.color),
+            ("Campus area", icons.PIN, item.campus_area),
+            ("Date", icons.CALENDAR, nice_date(item.date)),
+        ]
+        if item.owner_name:
+            rows.append(("Posted by", icons.USER, item.owner_name))
+        facts(rows)
+
+    st.write("")
+    with st.container(key="fbpanel-description"):
+        sub_heading("✎", "Description")
+        st.text(item.description)
+        if item.questions:
+            st.write("")
+            sub_heading("?", "Ownership questions", "A claimant must answer these privately.")
+            for question in item.questions:
+                st.text(f"• {question}")
+
+    if item.type is ItemType.FOUND:
+        st.write("")
+        with st.container(key="fbpanel-claim"):
+            claim_section(item)
+
+    st.write("")
+    with st.container(key="fbpanel-matches"):
+        show_matches(item.id)

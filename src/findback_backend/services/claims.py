@@ -3,7 +3,7 @@
 Ports the original ``submitClaim``, ``listFinderClaims``, ``listClaimantClaims`` and
 ``decideClaim``. Submitting and deciding run in transactions that re-read the item,
 claim and chat and apply the Phase 3 policies. Accepting a claim opens its chat in
-the same transaction. Notifications are added in Phase 9.
+the same transaction, together with their notifications (section 7.5).
 """
 
 from dataclasses import replace
@@ -32,6 +32,7 @@ from findback_backend.repositories.secrets import SecretRepository
 from findback_backend.services import idempotency
 from findback_backend.services.errors import ServiceError, check
 from findback_backend.services.idempotency import IdempotencyService, Idempotent
+from findback_backend.services.notifications import NotificationWriter
 from findback_contracts.claims import (
     ClaimCreateRequest,
     ClaimDecisionRequest,
@@ -80,6 +81,7 @@ class ClaimService:
         self._claims = ClaimRepository(client)
         self._chats = ChatRepository(client)
         self._idempotency = IdempotencyService(IdempotencyRepository(client))
+        self._notify = NotificationWriter(client)
 
     def submit(
         self,
@@ -115,6 +117,7 @@ class ClaimService:
             )
             check(can_create_claim(actor, item, proposed, existing))
             self._claims.create(tx, proposed)
+            self._notify.claim_received(tx, proposed, now)
             result = Idempotent(CreatedResponse(id=claim_id), status_code=201)
             return self._idempotency.finish(tx, started, now, result, claim_id)
 
@@ -194,6 +197,7 @@ class ClaimService:
             self._claims.set_status(tx, decided.id, decided.status, now)
             if chat is not None:
                 self._chats.create(tx, chat)
+            self._notify.claim_decided(tx, decided, now)
             result = Idempotent(claim_view(decided), status_code=200)
             return self._idempotency.finish(tx, started, now, result, decided.id)
 

@@ -27,6 +27,18 @@ SENSITIVE_ENV_NAMES = frozenset(
         "GCLOUD_PROJECT",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
+        # SDK settings that steer google-genai (endpoint, client, replay, certificates).
+        "GOOGLE_GEMINI_BASE_URL",
+        "GOOGLE_VERTEX_BASE_URL",
+        "GOOGLE_GENAI_API_VERSION",
+        "GOOGLE_GENAI_HTTP_CLIENT",
+        "GOOGLE_GENAI_USE_VERTEXAI",
+        "GOOGLE_GENAI_USE_ENTERPRISE",
+        "GOOGLE_GENAI_CLIENT_MODE",
+        "GOOGLE_GENAI_REPLAYS_DIRECTORY",
+        "GOOGLE_GENAI_REPLAY_ID",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
         "OLLAMA_HOST",
     }
 )
