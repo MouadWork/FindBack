@@ -16,11 +16,19 @@ The approved design is in [docs/architecture.md](docs/architecture.md). Work pro
 | 6A | Google sign-in, sessions and logout, tested on the Firebase emulators | Done |
 | 6B-1 | Limited checks against real Google and a Firebase verification project | L1 to L8 passed live; L9 offline only |
 | 6B-2 | Real Google sign-in in a browser | Not started |
-| 7 to 13 | Photos, AI, notifications, frontend, matching, hardening | Not started |
+| 7 | Photo privacy pipeline | Done |
+| 8.1 to 8.5 | AI infrastructure (no AI provider connected) | Done |
+| 8.6 | Gemini provider | Done: `google-genai` 3.9.0 installed, tested against the real SDK offline; off until `FINDBACK_GEMINI_API_KEY` is set. Never called live |
+| 8.7 | Local object detection with YOLOX-Tiny (amendment Y1, approved 2026-12-15; see architecture section 8.6) | In progress: V1 foundation only (no model, detection always unavailable) |
+| 8.8 | Final infrastructure check | Not started |
+| 9 | Notifications: in-app notices for claims, decisions, messages, blocked chats and returns; unread badge and notifications page | Done |
+| 10 (MVP) | Streamlit demo frontend: dashboard, browse, item details, report with photo, matches, privacy | Demo MVP, local emulators only |
+| 11 | Claims, chats, Diagnostics, full workflow | Done: claims and chats pages; dev-only Diagnostics page (sign-in required, status labels only, absent in production); the cross-layer end-to-end test (`tests/backend/integration/test_cross_layer_e2e.py`) passes on the emulators. Open: the manual browser check of the session cookie and sign-in link (U2/U4, see [docs/live_verification.md](docs/live_verification.md)) |
+| 12, 13 | Full matching, hardening | Not started |
 
 **Production sign-in is not fully verified**: no real user has signed in through Google yet. See [docs/live_verification.md](docs/live_verification.md). Other limits are in [docs/known_issues.md](docs/known_issues.md).
 
-There is no user interface yet, and no server runner is installed, so the API currently runs only inside the tests.
+A local demonstration (Firebase emulators, FastAPI on uvicorn, Streamlit) is described in [docs/demo.md](docs/demo.md). No AI provider is connected.
 
 ## Layout
 
@@ -28,8 +36,9 @@ There is no user interface yet, and no server runner is installed, so the API cu
 |---|---|
 | `src/findback_contracts/` | Shared Pydantic request/response schemas (no logic) |
 | `src/findback_backend/` | FastAPI app: settings, sign-in, endpoints, services, policies, repositories |
-| `src/findback_frontend/` | Streamlit app (pages arrive in Phase 10) |
+| `src/findback_frontend/` | Streamlit app: typed API client, pages (`views/`), theme and components |
 | `scripts/measure_python_share.py` | Measures the Python share of authored source code |
+| `scripts/seed_demo_data.py`, `run_backend.ps1`, `run_frontend.ps1` | Local demo: labelled demo items, backend on the emulators, frontend |
 | `tests/` | pytest suites (architecture, backend, scripts); offline or on local emulators |
 | `tests_live/` | Opt-in checks against a real Firebase verification project; never part of a normal run |
 
@@ -65,3 +74,7 @@ firebase emulators:exec --only firestore,auth --project demo-findback-test "pyth
 ## Environment profiles
 
 `FINDBACK_ENV` selects `dev`, `test` or `prod`. The backend refuses to start with an unsafe or mixed configuration, for example emulator variables in production or a real Firebase project in development. See `.env.example` and section 4 of the architecture document.
+
+The Streamlit frontend reads the same `FINDBACK_ENV` (default `dev`) to pick the session cookie's name: `findback_session` in dev and test, `__Host-findback_session` in production, where `FINDBACK_API_URL` must also use `https`. Start both sides with the same value. In production the backend and Streamlit must be served from **one host name** behind one reverse proxy, or Streamlit never receives the `__Host-` cookie (see [docs/known_issues.md](docs/known_issues.md)).
+
+The dev-only **Diagnostics** page (sidebar) shows whether the backend and Firestore are reachable and whether AI providers and object detection are switched on. It needs sign-in, shows status labels only, and never calls an AI provider. A production backend has no diagnostics route.

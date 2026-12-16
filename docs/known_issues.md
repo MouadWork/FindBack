@@ -96,9 +96,10 @@ the API can stop answering until Firestore is back. `GET /ready` is the exceptio
 it tries once with a 2 s deadline and answers 503 at once. Shorter deadlines for
 service calls would change Phase 4 behaviour and are left for an approved change.
 
-### No AI provider is connected yet (Phase 8.1 to 8.5)
-The AI code is complete and tested with fakes, but the app makes no AI call: connecting
-Ollama or Gemini needs separate approval. Until then:
+### No AI provider is active yet (Phase 8.1 to 8.6)
+The AI code is complete and tested offline. Gemini is connected since Phase 8.6 (SDK
+`google-genai` 3.9.0 installed) but stays off while `FINDBACK_GEMINI_API_KEY` is empty.
+Ollama is not connected (that needs separate approval). Until one is active:
 - `POST /photos/check` always answers `unavailable`. IDs and bank cards are not blocked
   automatically: the user's own review is the only protection. The regions suggested by
   OpenCV are advice. They miss faces seen from the side, small or blurred codes and cards
@@ -109,6 +110,36 @@ Ollama or Gemini needs separate approval. Until then:
 - `POST /photos/describe` and `POST /items/{id}/matches` (with candidates) answer 503.
 
 No model was ever asked, so the quality of the prompts is unknown.
+
+When Gemini is active, it serves only the cloud-allowed tasks: matching, photo
+descriptions (of the approved, blurred thumbnail) and search with consent. The photo
+check, ownership questions, the scam check and search without consent stay local-only, so
+they keep the fallbacks above until Ollama is connected. The default model name
+(`gemini-3.5-flash-lite`, from the original) was not checked against Google's model list,
+because no network access was approved; set `FINDBACK_GEMINI_MODEL` if it differs. The
+request is tested against the real SDK over an in-memory transport, but Google's server
+has never answered one: whether the `v1` API accepts every keyword of the task schemas in
+`responseJsonSchema` is unverified until a first live call.
+
+Gemini stays off, with a warning, if the environment sets any SDK variable that could
+redirect it or change its trust (for example `SSL_CERT_FILE`, `GOOGLE_GEMINI_BASE_URL` or
+`GOOGLE_GENAI_HTTP_CLIENT`; the full list is in architecture section 8.1). It also ignores
+proxy variables (`HTTPS_PROXY`), so on a network that needs a proxy it cannot reach Google.
+
+Since `httpx2` is installed (a dependency of the SDK), Starlette's `TestClient` uses it
+instead of `httpx`; the backend tests type its responses as `httpx2.Response`. The app's
+own HTTP code (Ollama, Google sign-in, the Streamlit client) still uses `httpx` 0.28.1.
+
+### Object detection is not built yet (amendment Y1, Phase 8.7)
+Local object detection with YOLOX-Tiny was approved on 2026-12-15 as a planned feature
+(architecture section 8.6). Only the V1 foundation exists: detection is always
+`unavailable`, nothing uses it, and no model has been downloaded. When it is built, these
+limits will apply:
+- Its 80 COCO classes miss many belongings: keys, wallets, ID cards, earbuds, glasses,
+  chargers and jewellery, and every piece of clothing except ties.
+- It does not detect IDs or bank cards, so it does not remove the need for the user's review.
+- A detection never shows who owns an object, and it is not proof of a match.
+- Confidence scores are not calibrated probabilities.
 
 ### AI limits are simple, in-memory counts (Phase 8)
 - A restart resets the per-minute limits and the daily Gemini cap. Several workers would
@@ -306,10 +337,48 @@ process. A restart therefore breaks a sign-in in progress or an unused logout ti
 Its Content-Security-Policy allows `style-src 'unsafe-inline'` for its small built-in
 stylesheet. Scripts are not allowed at all. The page exists only in dev and test.
 
-### Streamlit questions U2 and U4 are open until Phase 10 (D9-3)
-Whether Streamlit can read the HttpOnly session cookie (U2) and whether its link
-button navigates correctly to the sign-in start URL (U4) need the frontend. The
-backend half is proven: the `Set-Cookie` value works as a bearer token.
+### Streamlit questions U2 and U4 still need a manual browser check (D9-3, Phase 11)
+Whether Streamlit can read the HttpOnly session cookie in a real browser (U2) and
+whether its link button navigates correctly to the sign-in URL (U4) are not covered by
+automated tests: every frontend test replaces `session.session_token`, and no browser
+automation is installed (decision, Phase 11: no Playwright, no new dependency). What
+is proven: the `Set-Cookie` value works as a bearer token (Phase 6), the frontend reads
+the right cookie name for each environment (`tests/frontend/test_session_cookie.py`),
+and the whole workflow passes through the frontend client and all pages against the
+real backend (`tests/backend/integration/test_cross_layer_e2e.py`). The manual check
+is described in `docs/live_verification.md`.
+
+### Production needs the backend and Streamlit on one host (Phase 11)
+The production session cookie is `__Host-findback_session`: the browser keeps it only
+if it is `Secure`, has `Path=/` and no `Domain`, and sends it back only to the exact
+host that set it. The backend sets it and Streamlit must read it, so in production both
+must be served from **one host name over HTTPS**, for example a reverse proxy that sends
+`/api/v1/...` to FastAPI and everything else to Streamlit. On two host names (such as
+`api.example.edu` and `app.example.edu`) Streamlit never sees the cookie and nobody stays
+signed in. Deployment itself is still deferred (D7). Locally the same rule is why the
+demo must be opened on `localhost` and not `127.0.0.1` (`docs/demo.md`).
+
+### The frontend's cookie name follows `FINDBACK_ENV` (fixed in Phase 11)
+Until Phase 11 the frontend always read `findback_session`, so a production frontend
+would never have found the `__Host-` cookie. Both sides now take the names from
+`findback_contracts.auth`, and the frontend reads `FINDBACK_ENV` (dev by default): it
+reads exactly one name, never both, because a cookie without the prefix could have been
+set by another host. With `FINDBACK_ENV=prod`, `FINDBACK_API_URL` must use `https`. The
+frontend and backend must therefore be started with the same `FINDBACK_ENV`.
+
+### The sidebar always shows the local sign-in button and the Diagnostics link
+The "Sign in (local demo)" button and the Diagnostics link appear in every environment.
+On a production backend the dev login route does not exist (404) and the Diagnostics
+page says that diagnostics are not available. Hiding both in production is open.
+
+### Diagnostics are labels only, and "available" is not a live test (D9, Phase 11)
+`GET /diagnostics` exists only in dev and test and needs sign-in. It reports Firestore
+reachable or unreachable (one short read, as `/ready`), each AI provider as off,
+available or unavailable, and object detection as available or unavailable. It never
+calls an AI provider or runs detection, so "available" means configured and built, not
+that the provider answered. It returns no key, project ID, host, model name, environment
+value or error message, and logs only an exception's type. Each call costs one Firestore
+read; it is not rate limited.
 
 ## Tooling
 

@@ -61,7 +61,21 @@ That shows the check itself is ready and safe to run. **It does not show that th
 - **The Google OAuth client secret.** In L7, Google may have rejected the made-up code before checking the secret.
 - **Real browser cookies over HTTPS,** including the `__Host-` session cookie.
 - **The whole app against real Firebase** (the live run of L9).
-- **Streamlit reading the session cookie, and its sign-in link** (U2 and U4, Phase 10).
+- **Streamlit reading the session cookie, and its sign-in link** (U2 and U4): no automated browser test exists (no Playwright, Phase 11 decision). Use the manual check below.
+- **The production cookie behind one host.** The frontend now reads `__Host-findback_session` when `FINDBACK_ENV=prod` (Phase 11), but no deployment exists yet to check it in a browser (D7).
+
+## Manual browser check for U2 and U4 (local emulators)
+
+Needs no Google account, no real Firebase and no new tool. Follow `docs/demo.md` to start the emulators, the backend and the frontend, then use one ordinary browser window:
+
+1. Open `http://localhost:8501` (not `127.0.0.1`). The sidebar says "Browsing as a guest".
+2. **U4:** select "Sign in (local demo)". The browser must leave Streamlit for `http://localhost:8000/api/v1/auth/dev/login` in the same tab, show the form, and after "Sign in" come back to `http://localhost:8501/`.
+3. **U2:** the sidebar must now say "Signed in as" with the chosen name. Open "Diagnostics": all statuses show and Firestore is "Reachable". This proves the Streamlit server received the HttpOnly cookie and sent it on as a bearer token.
+4. In the browser's developer tools, Application > Cookies > `http://localhost:8501`: `findback_session` is listed with HttpOnly and SameSite=Lax, and without Secure (local http only).
+5. Select "Sign out", then "Finish signing out". The sidebar returns to "Browsing as a guest", and the cookie is gone.
+6. Write down the date, browser and version, and the result of each step. Do not copy the cookie's value anywhere.
+
+A pass settles U2 and U4 for local development only. The production `__Host-` cookie over HTTPS behind one host stays unverified until a deployment exists.
 - **Heavy simultaneous use of real Firestore.** L8 was one run with five attempts.
 
 ## Known limit of cleanup

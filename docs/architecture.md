@@ -3,10 +3,11 @@
 | | |
 |---|---|
 | **Status** | **Approved** as the implementation architecture, 2026-12-09 |
+| **Amendments** | **Y1**, approved 2026-12-15: local object detection with YOLOX-Tiny becomes an official feature (§0, §8.6, §11). **Planned, not implemented.** |
 | **Scope** | Python rewrite of the original FindBack (TypeScript/React/Firebase) campus lost-and-found app |
 | **Original project (read-only)** | The original FindBack repository (TypeScript/React/Firebase). It is never modified by this project. |
 | **This project** | FindBack-Python (this repository) |
-| **Stack** | Streamlit (frontend) · FastAPI (backend) · httpx · shared Pydantic contracts · Firestore + Firebase Auth via Admin SDK · Pillow + OpenCV · Ollama (local AI) · Gemini via `google-genai` (cloud AI) · Sentence Transformers / OpenCLIP / XGBoost / SHAP (optional, progressive) · pytest |
+| **Stack** | Streamlit (frontend) · FastAPI (backend) · httpx · shared Pydantic contracts · Firestore + Firebase Auth via Admin SDK · Pillow + OpenCV · Ollama (local AI) · Gemini via `google-genai` (cloud AI) · Sentence Transformers / OpenCLIP / XGBoost / SHAP (optional, progressive) · YOLOX-Tiny on OpenCV DNN (planned, amendment Y1) · pytest |
 
 **Parity rule:** the first release reproduces the original FindBack's features and business rules. Anything that behaves differently from the original is marked **[CHANGE]** and justified. Anything that is not part of the parity release is marked **[FUTURE]** and needs separate approval before it is built.
 
@@ -33,13 +34,14 @@
 | D6 | Synthetic data may only test the ML pipeline. No training until meaningful labelled data exists. | Approved |
 | D7 | Deployment decisions deferred until local development is complete | Approved |
 | D8 | In-app notifications only, with uniqueness enforced inside transactions | Approved |
-| D9 | Diagnostics available in development mode only | Approved |
+| D9 | Diagnostics available in development mode only | Approved. *As built (Phase 11):* `GET /diagnostics` is mounted in dev and test only, needs sign-in, and returns status labels only (§7.1) |
 | A1 | Logout uses Firebase-native revocation, which signs the user out **on all devices** | Approved |
 | A2 | Matching stays **public** (as in the original), with rate limits | Approved |
 | A3 | Session revocation is checked **on every request** at first | Approved |
 | A4 | Installing dependencies and emulator tooling | **Not approved yet.** Ask separately, listing the exact packages and tools first. |
 | A5 | Real Firebase project and Google OAuth client (Phase 6B) | **Partly lifted.** 6B-1 (limited checks on a separate verification project) was approved and run early, step by step. 6B-2 (real Google sign-in in a browser) stays **deferred**; revisit after Phase 11. |
 | A6 | Save this document as `docs/architecture.md` | Approved (this file) |
+| Y1 | **Roadmap amendment, approved 2026-12-15** (added after the original approval above, which is unchanged). Local object detection becomes an official FindBack-Python feature: model family YOLOX, variant **YOLOX-Tiny**, preferred licence Apache-2.0 subject to verification at V0, runtime OpenCV DNN with ONNX if compatibility is confirmed, local CPU inference, **no new Python dependencies** for the first implementation. **Model download deferred:** no download is authorized yet. B1 is **not** part of Y1 and stays unapproved. Details: §8.6; phases: §11. | Approved as a plan. **Not implemented.** |
 
 **Working process:** work proceeds one phase at a time. After every phase: test results, a measured Python share, and any issues are reported, and work stops until the next phase is explicitly approved.
 
@@ -262,6 +264,7 @@ Startup checks in `settings.py` refuse any mixed configuration, for example emul
 **Failures (P6-8, P6-9; as built in Phase 6).** Every refusal in steps 3 to 5 (bad or missing state cookie, refused code, invalid Google token, Firebase refusal, stale `auth_time`) redirects (303) to the fixed `<frontend>/?signin=failed`, with no detail. An outage of Google or Firebase answers `503 temporarily_unavailable` with `Retry-After`, never a refusal. Without a configured Google client (dev), both routes answer `503 oauth_unavailable`. The state cookie is deleted on every outcome; together with Google's single-use code and PKCE this makes `state` single-use, with no server record (D7-5).
 6. `create_session_cookie(id_token, expires_in=SESSION_TTL)`. The default is **5 days**, inside Firebase's allowed 5 minutes to 14 days, and configurable.
 7. `Set-Cookie: <name>=<cookie>; HttpOnly; SameSite=Lax; Path=/; Max-Age=SESSION_TTL` (plus `Secure` in prod).
+   - *As built (Phase 11):* `<name>` is `findback_session` in dev and test and `__Host-findback_session` in prod, defined once in `findback_contracts.auth`. The frontend reads `FINDBACK_ENV` (dev by default) and reads exactly that one name; with `prod` it also requires an `https` backend URL. Because a `__Host-` cookie is sent back only to the host that set it, **in production the backend and Streamlit must be served from one host name** (one reverse proxy: `/api/v1/...` to FastAPI, the rest to Streamlit). Deployment stays deferred (D7).
 8. Redirect (303) to a **fixed, configured** Streamlit URL. There is no `next=` parameter, so the redirect can't be abused to send users elsewhere.
 
 ### 5.2 Each request
@@ -393,7 +396,7 @@ Access labels: **P** public · **S** signed in · **O** item owner · **F** find
 | Notifications | `GET /notifications`, `GET /notifications/unread-count` | S | – | |
 | | `POST /notifications/{id}/read`, `POST /notifications/read-all` | S | – | |
 | Ops | `GET /health`, `GET /ready` | P | – | |
-| | `GET /diagnostics` | dev only | – | D9 |
+| | `GET /diagnostics` | S, dev/test only | – | D9; *as built (Phase 11):* `backend` ok; `firestore` reachable/unreachable (one short read, as `/ready`); `localAi` and `cloudAi` off/available/unavailable from configuration only; `detection` available/unavailable. Never calls a provider or runs detection; no key, project ID, host, model name, environment value or error text. Absent (404) in prod |
 
 The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notification-read endpoints are naturally idempotent, so they don't need a key.
 
@@ -419,6 +422,7 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 | `idempotencyRecords/{hash}` | **new, server-only** | §7.4 |
 | `authTickets/{hash}` | **new, server-only** (Phase 6, P6-5) | create-only; `uid`, `expiresAt`, `consumedAt`; one per used logout ticket (§5.4); needs a TTL policy on `expiresAt` in deployment |
 
+- *Planned (amendment Y1, not implemented):* `items` gains an optional, server-written `detections` field (§8.6). Clients can never send it.
 - Field names (camelCase), document IDs, millisecond-integer timestamps and the 5 composite indexes are kept. Two indexes are added for `notifications`.
 - Read models are lenient (C10).
 - `mappers.py` converts between Firestore field names and Python attribute names.
@@ -484,7 +488,24 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 - **Timeouts:** 25 s per AI call (same as the original), running in a bounded thread pool.
 
 *As built (Phase 8.1 to 8.5):*
-- **No real provider is connected.** `OllamaProvider` exists and is tested with mocked HTTP only; `GeminiProvider` does not exist yet (8.6). The app is built without providers, so every task uses its fallback. An architecture test enforces this.
+- **Ollama is not connected.** `OllamaProvider` exists and is tested with mocked HTTP only; the app never builds it. An architecture test enforces this.
+
+*As built (Phase 8.6):*
+- `GeminiProvider` (`ai/providers/gemini.py`) is the only `CloudProvider`. The container builds it with `GeminiProvider.from_settings`, which returns `None` (cloud AI off) unless AI providers are active, `FINDBACK_GEMINI_API_KEY` is set, the environment does not steer the SDK (below) and the SDK can be loaded. It is never built in the test profile.
+- SDK: `google-genai==3.9.0`, approved and installed 2026-12-15, with 6 more packages on Windows (`httpx2`, `httpcore2`, `truststore`, `tenacity`, `distro`, `sniffio`). Only it may be newer than the lock's resolution date (`exclude-newer-package`). The SDK is loaded with `importlib` (`google.genai.client`) when the provider is built, not imported by any module, so the app still starts without it.
+- **Where requests go** (all passed explicitly to `Client`, so the SDK takes none of them from the environment):
+  - the key (`api_key`), sent by the SDK in the `x-goog-api-key` header, never in the URL;
+  - the Gemini Developer API, never Vertex AI (`vertexai=False`);
+  - the endpoint `https://generativelanguage.googleapis.com/` and the API version `v1`;
+  - the HTTP client follows no redirect and has `trust_env=False`, so proxy and `.netrc` settings of the environment are ignored;
+  - the record/replay test modes are switched off (`DebugConfig` with every field `None`);
+  - the SDK's HTTP timeout is the 25 s AI timeout, and it never retries (its default).
+- **Refused environment:** some SDK settings cannot be overridden by arguments. `GOOGLE_GENAI_HTTP_CLIENT` swaps the HTTP library, and `SSL_CERT_FILE`/`SSL_CERT_DIR` replace the trusted certificates, which would allow interception; without them the SDK uses `httpx2` with the operating system's certificate store. If any of `STEERING_ENV` is set to a non-empty value, Gemini is not built: cloud AI stays off and a warning names the variables (never their values). The list: `GOOGLE_GEMINI_BASE_URL`, `GOOGLE_VERTEX_BASE_URL`, `GOOGLE_GENAI_API_VERSION`, `GOOGLE_GENAI_HTTP_CLIENT`, `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_GENAI_USE_ENTERPRISE`, `GOOGLE_GENAI_CLIENT_MODE`, `GOOGLE_GENAI_REPLAYS_DIRECTORY`, `GOOGLE_GENAI_REPLAY_ID`, `SSL_CERT_FILE`, `SSL_CERT_DIR`. The base-URL, API-version, Vertex/Enterprise and record/replay variables are also beaten by the explicit arguments (tested for the base URL, the API version and both backend switches), so for them the refusal is a second layer; for `GOOGLE_GENAI_HTTP_CLIENT`, `SSL_CERT_FILE` and `SSL_CERT_DIR` it is the only one.
+- These rules are tested against the real SDK over an in-memory `httpx2.MockTransport`: the URL, the key header, the body, the client's options, no redirect, no retry and the error mapping. The provider's `repr` shows only the model.
+- Requests: instructions in `system_instruction`, user data in one user message (text parts, then JPEG images inline), `response_mime_type: application/json`, the task's schema as `response_json_schema`, temperature 0, one candidate, at most 4,096 output tokens.
+- Replies: text only from one candidate that finished with `STOP`; thought parts are skipped; a blocked prompt, a cut or blocked answer, an empty or over-256-KB text are `AIUnavailableError`. The tasks still check every field.
+- Errors: SDK and transport errors become fixed reasons (`rate_limited`, `unavailable`, `timeout`, `auth`, `no_model`, `bad_request`, `connection`, `error`); the SDK's message is never kept or logged.
+- `FINDBACK_GEMINI_MODEL` names the model (a plain name such as `gemini-2.5-flash-lite`); the default stays `gemini-3.5-flash-lite`, still to be confirmed against Google's model list.
 - `OllamaProvider` checks its address itself, replaces `localhost` by `127.0.0.1`, ignores proxy settings, follows no redirect, and refuses Ollama's `cloud` models, which a local Ollama forwards to a remote server. Private addresses mean 10/8, 172.16/12, 192.168/16 and fc00::/7 only (not link-local).
 - It is the only AI module that may use `httpx`.
 - At most **4 AI calls** run at once, and none waits for a place: the next one uses its task's fallback. A call that timed out keeps its place until it ends.
@@ -554,6 +575,8 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 - The signing keys are kept separate (check, approval, logout tickets), each with a key ID for rotation. *As built (D7-1, Phase 6):* one configured master key (`FINDBACK_TOKEN_SIGNING_KEY`, key ID `k1`); `TokenSigner` derives a separate HMAC-SHA256 key from it for each purpose, so a token made for one purpose never verifies for another. Rotation is possible through key IDs; no rotation setting exists yet.
 - The token format includes `v` so it can be versioned.
 
+*Planned (amendment Y1, not implemented):* local object detection joins steps 1 and 3 as described in §8.6. It changes none of the limits, tokens or results above, and it does not close the ID/card gap.
+
 **Privacy wording:** *"Your photo is uploaded to the FindBack server for checking and blurring. The original is held in memory only and never stored. Only the blurred, metadata-free version you approve is published."*
 
 ### 8.5 Matching
@@ -566,6 +589,54 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 | M3 [FUTURE, optional] | XGBoost ranker | **Trained only once meaningful labelled data exists** (D6). Synthetic data may only test that the pipeline runs and must not be used to claim quality. |
 | M4 [FUTURE, optional] | SHAP explanations for M3 | Depends on M3 |
 | B1 [FUTURE, separate feature] | Deterministic "simple attribute match", shown with its own label and never used silently as an AI fallback | Needs approval |
+| M5 [amendment Y1, planned] | Detection signal: labels detected on approved thumbnails (§8.6) added to the public fields given to AI ranking, plus an object-overlap score | **NOT STARTED.** Needs Phase 8.7 first. Never a silent fallback when no AI is available, and not a basis for B1 (which stays unapproved and outside Y1). |
+
+M0–M4 and B1 above are unchanged by amendment Y1; M5 is added after them, not in their place.
+
+### 8.6 Local object detection (YOLOX-Tiny) [amendment Y1, approved 2026-12-15, planned, not implemented]
+
+**Status:** planned work, started. **V1 is built** (contracts in `findback_contracts/detections.py`, settings, `ObjectDetector`, `NullDetector`, COCO mapping, factory, architecture tests); nothing uses it yet and every path ends in `NullDetector`. No model runtime (V2), model, weights or new dependency exists. The model download is deferred and needs its own approval at V0.
+
+**Architecture (planned):**
+- A backend package `findback_backend/vision/` (not created yet), separate from the AI providers of §8.1. It does not go through the AI router, but it obeys the same rule as LOCAL_ONLY: it never touches the network.
+- `ObjectDetector` interface: `detect(image) -> DetectionResult`.
+- `OnnxYoloDetector`: YOLOX-Tiny in ONNX format, run by OpenCV DNN (`cv2.dnn`, already installed) on the local CPU: letterbox, inference, decoding, non-maximum suppression. It imports only OpenCV, NumPy and Pillow (enforced by an architecture test).
+- `NullDetector`: the default. Returns status `unavailable` and no objects; used whenever detection is disabled, the model is missing or it fails verification.
+- **COCO label mapping:** a fixed table from the 80 COCO classes to FindBack item categories (electronics, keys, bags, clothing, books, accessories, sports, other). Unmapped classes give no category suggestion.
+- **`DetectionResult`** (structured): `status` (`ok` or `unavailable`), model name, short model checksum, latency, and up to N objects, each with `label`, `categoryHint`, `confidence` (2 decimals) and a box `{x, y, width, height}` normalized to 0–1; plus `suggestedCategory` or `null`.
+- **Local-only inference:** the model is a local file named in settings (planned `FINDBACK_DETECTOR_MODEL_PATH`). Nothing is downloaded at runtime.
+- **Model checksum verification:** the file must match a pinned SHA-256 (planned `FINDBACK_DETECTOR_MODEL_SHA256`); otherwise the detector refuses to load and `NullDetector` is used.
+- **Confidence threshold and maximum detections:** settings with defaults of 0.35 and 10 objects; detection is off unless enabled (planned `FINDBACK_DETECTOR_ENABLED`).
+
+**Privacy requirements:**
+- Originals are never stored; detection on an original happens in memory and its result is returned, not saved.
+- Person detections are never stored. On an original they may only become advisory blur suggestions.
+- Stored detections come only from the approved, blurred thumbnail, re-detected by the server.
+- Client-supplied detections are never trusted: requests carrying them are refused.
+- Detection must not silently replace AI matching or the AI photo check.
+
+**Limitations:**
+- COCO does not cover many belongings (keys, wallets, ID cards, earbuds, glasses, chargers, jewellery; among clothing only "tie").
+- Detection does not establish ownership or identity: it says "a backpack", never "this person's backpack".
+- Confidence scores are not calibrated probabilities.
+- YOLO is a detection aid, not proof of a match.
+- It does not detect IDs or bank cards, so it does not close the gap described in §8.4.
+
+**Integration points (planned):**
+| Phase | Integration |
+|---|---|
+| 7 (image privacy pipeline) | `/photos/check` may add transient detections and person-based blur suggestions; `POST /items` and `PUT /items/{id}` re-detect on the approved thumbnail and store the result. Tokens, limits and the 2-job concurrency stay as in §8.4. |
+| 8 (local detection subsystem) | Phase 8.7: the `vision/` package, settings, `NullDetector`, `OnnxYoloDetector`, label mapping and tests. Detected labels may be passed as public hints to the photo-description and matching tasks; they are not counted against AI limits. |
+| 10 (Streamlit detection interface) | Detected-object chips and boxes on the report step, a "use suggestion" control for the category, a "Detected in photo" section on item details. |
+| 12 (matching integration) | M5 (§8.5). |
+| 13 (licensing, security, model evaluation) | Licence audit of code and weights, model card, evaluation on labelled photos, security review of the model file handling. |
+
+**Licensing and technical risks:**
+- Licences of the YOLOX code **and** of the pretrained weights (and of any ONNX export) must be verified before V0 is passed; Apache-2.0 is preferred and assumed only until then. AGPL or GPL models (for example the Ultralytics family) are excluded.
+- OpenCV DNN may not run every operator of the exported model; compatibility must be confirmed. A different runtime would be a new dependency and needs separate approval.
+- CPU latency and memory, domain shift on campus photos, over-trust by users, and the absence of labelled data for evaluation (D6 applies).
+
+**Milestones:** V0 verification and approval gate (licences, variant, model download, checksum pin, OpenCV DNN compatibility) → V1 contracts, settings, interface, `NullDetector`, label mapping, architecture tests (nothing installed or downloaded) → V2 `OnnxYoloDetector` with synthetic-output tests and opt-in `ml/` tests → V3 Phase 7 integration → V4 Streamlit → V5 M5 → V6 evaluation and model card. Each needs approval.
 
 ---
 
@@ -624,9 +695,32 @@ Every phase ends with: all tests passing, `ruff` and `mypy` clean, measured Pyth
 | 8 | AI providers, routing, privacy guard | Six tasks + endpoints with parity behaviour; LOCAL_ONLY proven never to touch the cloud; PRIVATE parts refused; consent rule; `matching_unavailable`; Ollama loopback rule |
 | 9 | Notifications | Deterministic IDs; transactional uniqueness under parallel sends; tests proving no private fields |
 | 10 | Streamlit frontend + API client | Typed client; navigation and sign-in bootstrap; Home, Browse (smart search + consent), Item detail, My posts, Post wizard with the simplest working redaction editor (D2: regions suggested by OpenCV plus number inputs and a live preview; a third-party component only if this proves unusable), Privacy (new wording), notification badge; AppTest suites |
-| 11 | Claims, chats, full workflow | Claims page, chats (polling section, block, report, return, scam check), Diagnostics (dev only); **cross-layer e2e** post → claim → accept → chat → return → logout passing |
+| 11 | Claims, chats, full workflow | Claims page, chats (polling section, block, report, return, scam check), Diagnostics (dev only); **cross-layer e2e** post → claim → accept → chat → return → logout passing. *Result:* claims and chats pages done; Diagnostics page and `GET /diagnostics` done (dev/test only, sign-in, labels only); the cross-layer test (`tests/backend/integration/test_cross_layer_e2e.py`, in place of the planned `tests/e2e/`) drives the frontend client through the whole workflow against the real app on the emulators and renders all 11 pages as guest, finder and claimant. The production cookie-name mismatch found in the Phase 11 audit is fixed. Open: the manual browser check for U2/U4 has not been run yet |
 | 12 | Matching | **M0 parity** done and tested. M1–M4 and B1 only if each is approved later; never prerequisites. |
 | 13 | Hardening, docs, measurement | Security review checklist (OWASP-style); privacy wording audit (no "on your device" claims); `api.md`, `security.md`, `privacy.md`, `known_issues.md`, README; **final measured** Python share, both figures |
+
+The table above is the **original roadmap** and is unchanged. Amendment Y1 (§0, approved 2026-12-15) adds the following **planned** work; none of it is implemented, and no completed phase changes status.
+
+| # | Added by Y1 (planned) | Acceptance criteria |
+|---|---|---|
+| 7 | Detection in the image pipeline (V3) | Transient detections on `/photos/check`; re-detection on the approved thumbnail in `POST /items` and `PUT /items/{id}`; no person detection stored; client-supplied detections refused; all Phase 7 tests unchanged and passing. Phase 7 itself stays **done**. |
+| 8.7 | Local object detection (YOLOX-Tiny) | §8.6: `ObjectDetector`, `OnnxYoloDetector`, `NullDetector`, COCO mapping, `DetectionResult`, settings, checksum refusal, threshold and maximum, architecture test (no network, no extra imports); works with no model present |
+| 10 | Streamlit detection interface (V4) | Chips, boxes, "use suggestion" for the category, "Detected in photo" section; AppTest suites |
+| 12 | M5 detection signal (V5) | §8.5; never a silent fallback; B1 not involved |
+| 13 | Licensing, security and model evaluation (V6) | Licence audit of code and weights, model card, evaluation on labelled photos (D6) |
+
+**Phase 8 sub-phases** (from the approved Phase 8 plan, with the Y1 change):
+
+| Sub-phase | Contents | State |
+|---|---|---|
+| 8.1 | Privacy core | Done |
+| 8.2 | AI tasks | Done |
+| 8.3 | Limits | Done |
+| 8.4 | Endpoints | Done |
+| 8.5 | Ollama provider | Done |
+| 8.6 | Gemini provider | Done: `google-genai` 3.9.0 installed; off until a key is set. Never called live. |
+| 8.7 | Local object detection (YOLOX-Tiny), amendment Y1 | In progress: V1 (foundation, `NullDetector` only) built; V2 onwards not started |
+| 8.8 | Final infrastructure check | Not started. Was "8.7 Final check" in the Phase 8 plan; renumbered by Y1 because it had not started. |
 
 ---
 
@@ -637,4 +731,5 @@ Every phase ends with: all tests passing, `ruff` and `mypy` clean, measured Pyth
 | A4 | Installing Python packages (PyPI via `uv`), Java 21 and `firebase-tools` | Ask before Phase 1 and Phase 4, listing exact packages and tools |
 | A5 | Real Firebase project + Google OAuth client; Phase 6B | 6B-1: L1 to L8 passed live, the live run of L9 is open and needs its own approval. 6B-2 (browser sign-in): deferred; revisit after Phase 11 |
 | U1, U3 | Auth spike uncertainties (§1) | Settled in Phase 6A: the emulator supports session cookies and revocation checks (U1), and its `signInWithIdp` accepts a fake Google token and fills in `auth_time` (U3) |
-| U2, U4 | Streamlit reading the HttpOnly cookie; the link button's top-level navigation (§1) | Open; moved to Phase 10, the first phase with a frontend (D9-3) |
+| U2, U4 | Streamlit reading the HttpOnly cookie; the link button's top-level navigation (§1) | Open. No browser automation (Phase 11 decision: no Playwright, no new dependency); settled by the documented manual browser check (`docs/live_verification.md`). The frontend's cookie name per environment is tested (Phase 11) |
+| Y1-V0 | Object detection verification gate (§8.6): licences of the YOLOX code and pretrained weights, model download, pinned SHA-256, OpenCV DNN compatibility | Open. No model may be downloaded before this is approved. |
