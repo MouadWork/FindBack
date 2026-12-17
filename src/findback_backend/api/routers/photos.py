@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from findback_backend.api.actor import ApiRoute
 from findback_backend.api.deps import CurrentActor, ServicesDep
-from findback_backend.api.rate_limit import AiRateLimit
+from findback_backend.api.rate_limit import WRITE_LIMITED, AiRateLimit
 from findback_backend.api.uploads import parse_fields, read_photo_upload
 from findback_contracts.ai import DescribePhotoRequest, DescribePhotoResponse
 from findback_contracts.photos import (
@@ -62,7 +62,7 @@ def describe_photo(
     return services.photos.describe(actor, request)
 
 
-@router.post("/photos/redact", response_model=PhotoRedactResponse)
+@router.post("/photos/redact", response_model=PhotoRedactResponse, dependencies=WRITE_LIMITED)
 async def redact_photo(
     request: Request, actor: CurrentActor, services: ServicesDep, jobs: ImageJobs
 ) -> PhotoRedactResponse:

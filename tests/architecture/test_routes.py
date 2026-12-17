@@ -13,7 +13,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
-from findback_backend.api.rate_limit import limit_ai_requests
+from findback_backend.api.rate_limit import limit_ai_requests, limit_writes
 from findback_backend.api.registry import (
     API_PREFIX,
     ROUTER_SPECS,
@@ -189,6 +189,38 @@ def test_exactly_the_ai_routes_are_rate_limited() -> None:
         and any(sub.call is limit_ai_requests for sub in route.dependant.dependencies)
     }
     assert limited == AI_ROUTES
+
+
+# RL-5: every signed-in write outside the AI routes. Logout and marking notifications read
+# are left out on purpose: a limit must never stop someone signing out or clearing a badge.
+WRITE_ROUTES = frozenset(
+    {
+        ("POST", "/items"),
+        ("PUT", "/items/{item_id}"),
+        ("DELETE", "/items/{item_id}"),
+        ("PUT", "/items/{item_id}/secret"),
+        ("POST", "/items/{item_id}/claims"),
+        ("POST", "/claims/{claim_id}/decision"),
+        ("POST", "/chats/{chat_id}/messages"),
+        ("POST", "/chats/{chat_id}/block"),
+        ("POST", "/chats/{chat_id}/return"),
+        ("POST", "/reports"),
+        ("POST", "/photos/redact"),
+    }
+)
+
+
+def test_exactly_the_writes_have_the_write_limit() -> None:
+    limited = {
+        (method, route.path)
+        for spec in ROUTER_SPECS
+        for route in spec.router.routes
+        if isinstance(route, APIRoute)
+        and any(sub.call is limit_writes for sub in route.dependant.dependencies)
+        for method in route.methods or ()
+    }
+    assert limited == WRITE_ROUTES
+    assert not {path for _, path in WRITE_ROUTES} & AI_ROUTES  # never counted twice
 
 
 def test_dev_login_does_not_exist_in_production() -> None:

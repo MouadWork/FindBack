@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.telemetry import TelemetryConfig
 
+from findback_backend.api.access_log import install_access_log_filter
 from findback_backend.api.actor import ActorVerifier
 from findback_backend.api.container import ServiceContainer, Services, token_signer_for
 from findback_backend.api.errors import install_error_handlers
@@ -22,7 +23,7 @@ from findback_backend.api.middleware import (
     OriginGuardMiddleware,
     RequestContextMiddleware,
 )
-from findback_backend.api.rate_limit import AiRateLimits
+from findback_backend.api.rate_limit import WRITE_LIMIT, AiRateLimits, RateLimiter
 from findback_backend.api.registry import API_PREFIX, ROUTER_SPECS, mount_routers
 from findback_backend.api.routers.auth import LOGOUT_COMPLETE_PATH
 from findback_backend.api.routers.photos import MAX_IMAGE_JOBS
@@ -137,7 +138,9 @@ def create_app(
     app.state.services = container
     app.state.image_jobs = asyncio.Semaphore(MAX_IMAGE_JOBS)
     app.state.ai_rate_limits = AiRateLimits()
+    app.state.write_rate_limits = RateLimiter(WRITE_LIMIT)
     install_error_handlers(app)
+    install_access_log_filter()  # no query string (tickets, OAuth codes) in uvicorn's log
     # Added innermost first: RequestContextMiddleware ends up outermost.
     app.add_middleware(BodyLimitMiddleware, api_prefix=API_PREFIX)
     app.add_middleware(
@@ -147,6 +150,11 @@ def create_app(
         # D8-3: the logout-complete navigation is a GET, checked all the same.
         guarded_paths=(API_PREFIX + LOGOUT_COMPLETE_PATH,),
     )
-    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        RequestContextMiddleware,
+        hsts=resolved.effective_backend_public_url.startswith("https://"),
+        # The dev-only API docs page loads Swagger UI; every other response gets the CSP.
+        csp_exempt_paths=(DOCS_PATH,) if docs_enabled else (),
+    )
     mount_routers(app, ROUTER_SPECS, resolved.env)
     return app

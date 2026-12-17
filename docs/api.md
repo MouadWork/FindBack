@@ -6,7 +6,7 @@ endpoints are not listed.
 
 `tests/architecture/test_api_docs.py` checks the route inventory in section 2 against the app's
 registered routes in every environment. It checks the method, path, environments, sign-in,
-rate limit, `Idempotency-Key` and success status.
+rate limit, write limit, `Idempotency-Key` and success status.
 
 Sources:
 - the app: `src/findback_backend/main.py` (`create_app`)
@@ -76,7 +76,7 @@ Every error has the same body, with exactly three fields (`src/findback_contract
 | 422 | `validation_failed` | The body or the query does not match the contract |
 | 422 | `idempotency_key_reused` | The key was used before for a different request |
 | 422 | `invalid_image`, `photo_check_invalid`, `id_or_card_blocked`, `thumbnail_too_large`, `thumbnail_not_approved` | Photo pipeline refusals (section 3.7) |
-| 429 | `rate_limited` | Over an AI rate limit (section 1.4) |
+| 429 | `rate_limited` | Over an AI rate limit or the write limit (section 1.4) |
 | 500 | `internal_error` | An unexpected error |
 | 503 | `temporarily_unavailable` | Firestore or Firebase Auth cannot answer, or transaction contention. Comes with `Retry-After`. |
 | 503 | `oauth_unavailable` | Google sign-in is not configured (dev) |
@@ -104,6 +104,10 @@ Mappings: `src/findback_backend/api/errors.py` (`BY_REASON`, `BY_CODE`, `BY_STAT
   - A signed-out caller gets 5 a minute per network address. Forwarded headers are ignored.
   - Over the limit: `429 rate_limited` with `Retry-After`.
   - Counts live in one process.
+- **Write limit** (same module, `limit_writes`): the routes marked "yes" in the write-limit
+  column of section 2 share one limit of 60 requests a minute per signed-in user, counted
+  apart from the AI limit. Over it: `429 rate_limited` with `Retry-After`. Logout and marking
+  notifications read are never limited.
 - **Lists:** `GET /items` returns at most the 100 newest items. `GET /chats/{chat_id}/messages`
   pages with `after` and `limit` (at most 200). Other lists return all of the caller's own
   records.
@@ -126,52 +130,53 @@ Columns:
 - **Env:** `all`, or `dev, test` for routes absent in production.
 - **Access:** `public` (no sign-in needed) or `sign-in` (`401` without a valid bearer token).
 - **Rate limit:** whether the AI rate limit applies.
+- **Write limit:** whether the per-user write limit applies (section 1.4).
 - **Key:** whether the route takes `Idempotency-Key`.
 - **Success:** the status code of a successful answer.
 
 <!-- route-inventory:start -->
-| Method | Path | Env | Access | Rate limit | Key | Success |
-|---|---|---|---|---|---|---|
-| GET | `/api/v1/health` | all | public | no | no | 200 |
-| GET | `/api/v1/ready` | all | public | no | no | 200 |
-| GET | `/api/v1/me` | all | sign-in | no | no | 200 |
-| GET | `/api/v1/me/items` | all | sign-in | no | no | 200 |
-| GET | `/api/v1/items` | all | public | no | no | 200 |
-| POST | `/api/v1/items` | all | sign-in | no | yes | 201 |
-| GET | `/api/v1/items/{item_id}` | all | public | no | no | 200 |
-| PUT | `/api/v1/items/{item_id}` | all | sign-in | no | no | 200 |
-| DELETE | `/api/v1/items/{item_id}` | all | sign-in | no | no | 204 |
-| GET | `/api/v1/items/{item_id}/secret` | all | sign-in | no | no | 200 |
-| PUT | `/api/v1/items/{item_id}/secret` | all | sign-in | no | no | 200 |
-| POST | `/api/v1/items/{item_id}/claims` | all | sign-in | no | yes | 201 |
-| POST | `/api/v1/items/{item_id}/matches` | all | public | yes | no | 200 |
-| GET | `/api/v1/claims` | all | sign-in | no | no | 200 |
-| GET | `/api/v1/claims/{claim_id}` | all | sign-in | no | no | 200 |
-| POST | `/api/v1/claims/{claim_id}/decision` | all | sign-in | no | yes | 200 |
-| GET | `/api/v1/chats` | all | sign-in | no | no | 200 |
-| GET | `/api/v1/chats/{chat_id}` | all | sign-in | no | no | 200 |
-| GET | `/api/v1/chats/{chat_id}/messages` | all | sign-in | no | no | 200 |
-| POST | `/api/v1/chats/{chat_id}/messages` | all | sign-in | no | yes | 201 |
-| POST | `/api/v1/chats/{chat_id}/scam-check` | all | sign-in | yes | no | 200 |
-| POST | `/api/v1/chats/{chat_id}/block` | all | sign-in | no | yes | 200 |
-| POST | `/api/v1/chats/{chat_id}/return` | all | sign-in | no | yes | 200 |
-| GET | `/api/v1/notifications` | all | sign-in | no | no | 200 |
-| GET | `/api/v1/notifications/unread-count` | all | sign-in | no | no | 200 |
-| POST | `/api/v1/notifications/read-all` | all | sign-in | no | no | 200 |
-| POST | `/api/v1/notifications/{notification_id}/read` | all | sign-in | no | no | 200 |
-| POST | `/api/v1/photos/check` | all | sign-in | yes | no | 200 |
-| POST | `/api/v1/photos/redact` | all | sign-in | no | no | 200 |
-| POST | `/api/v1/photos/describe` | all | sign-in | yes | no | 200 |
-| POST | `/api/v1/search/intent` | all | public | yes | no | 200 |
-| POST | `/api/v1/ai/ownership-questions` | all | sign-in | yes | no | 200 |
-| POST | `/api/v1/reports` | all | sign-in | no | yes | 201 |
-| GET | `/api/v1/auth/google/start` | all | public | no | no | 303 |
-| GET | `/api/v1/auth/google/callback` | all | public | no | no | 303 |
-| POST | `/api/v1/auth/logout` | all | sign-in | no | no | 200 |
-| GET | `/api/v1/auth/logout/complete` | all | public | no | no | 303 |
-| GET | `/api/v1/auth/dev/login` | dev, test | public | no | no | 200 |
-| POST | `/api/v1/auth/dev/login` | dev, test | public | no | no | 303 |
-| GET | `/api/v1/diagnostics` | dev, test | sign-in | no | no | 200 |
+| Method | Path | Env | Access | Rate limit | Write limit | Key | Success |
+|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/health` | all | public | no | no | no | 200 |
+| GET | `/api/v1/ready` | all | public | no | no | no | 200 |
+| GET | `/api/v1/me` | all | sign-in | no | no | no | 200 |
+| GET | `/api/v1/me/items` | all | sign-in | no | no | no | 200 |
+| GET | `/api/v1/items` | all | public | no | no | no | 200 |
+| POST | `/api/v1/items` | all | sign-in | no | yes | yes | 201 |
+| GET | `/api/v1/items/{item_id}` | all | public | no | no | no | 200 |
+| PUT | `/api/v1/items/{item_id}` | all | sign-in | no | yes | no | 200 |
+| DELETE | `/api/v1/items/{item_id}` | all | sign-in | no | yes | no | 204 |
+| GET | `/api/v1/items/{item_id}/secret` | all | sign-in | no | no | no | 200 |
+| PUT | `/api/v1/items/{item_id}/secret` | all | sign-in | no | yes | no | 200 |
+| POST | `/api/v1/items/{item_id}/claims` | all | sign-in | no | yes | yes | 201 |
+| POST | `/api/v1/items/{item_id}/matches` | all | public | yes | no | no | 200 |
+| GET | `/api/v1/claims` | all | sign-in | no | no | no | 200 |
+| GET | `/api/v1/claims/{claim_id}` | all | sign-in | no | no | no | 200 |
+| POST | `/api/v1/claims/{claim_id}/decision` | all | sign-in | no | yes | yes | 200 |
+| GET | `/api/v1/chats` | all | sign-in | no | no | no | 200 |
+| GET | `/api/v1/chats/{chat_id}` | all | sign-in | no | no | no | 200 |
+| GET | `/api/v1/chats/{chat_id}/messages` | all | sign-in | no | no | no | 200 |
+| POST | `/api/v1/chats/{chat_id}/messages` | all | sign-in | no | yes | yes | 201 |
+| POST | `/api/v1/chats/{chat_id}/scam-check` | all | sign-in | yes | no | no | 200 |
+| POST | `/api/v1/chats/{chat_id}/block` | all | sign-in | no | yes | yes | 200 |
+| POST | `/api/v1/chats/{chat_id}/return` | all | sign-in | no | yes | yes | 200 |
+| GET | `/api/v1/notifications` | all | sign-in | no | no | no | 200 |
+| GET | `/api/v1/notifications/unread-count` | all | sign-in | no | no | no | 200 |
+| POST | `/api/v1/notifications/read-all` | all | sign-in | no | no | no | 200 |
+| POST | `/api/v1/notifications/{notification_id}/read` | all | sign-in | no | no | no | 200 |
+| POST | `/api/v1/photos/check` | all | sign-in | yes | no | no | 200 |
+| POST | `/api/v1/photos/redact` | all | sign-in | no | yes | no | 200 |
+| POST | `/api/v1/photos/describe` | all | sign-in | yes | no | no | 200 |
+| POST | `/api/v1/search/intent` | all | public | yes | no | no | 200 |
+| POST | `/api/v1/ai/ownership-questions` | all | sign-in | yes | no | no | 200 |
+| POST | `/api/v1/reports` | all | sign-in | no | yes | yes | 201 |
+| GET | `/api/v1/auth/google/start` | all | public | no | no | no | 303 |
+| GET | `/api/v1/auth/google/callback` | all | public | no | no | no | 303 |
+| POST | `/api/v1/auth/logout` | all | sign-in | no | no | no | 200 |
+| GET | `/api/v1/auth/logout/complete` | all | public | no | no | no | 303 |
+| GET | `/api/v1/auth/dev/login` | dev, test | public | no | no | no | 200 |
+| POST | `/api/v1/auth/dev/login` | dev, test | public | no | no | no | 303 |
+| GET | `/api/v1/diagnostics` | dev, test | sign-in | no | no | no | 200 |
 <!-- route-inventory:end -->
 
 That is 40 routes in `dev` and `test`, and 37 in `prod`.
@@ -211,8 +216,11 @@ apply everywhere:
 
 **`ItemPublic`** fields:
 - `id`, `ownerName`, `type`, `title`, `category`, `color`, `description`, `campusArea`, `date`,
-  `status`, `questions`, `thumbnailDataUrl`, `createdAt`, `updatedAt`.
+  `status`, `questions`, `thumbnailDataUrl`, `detection`, `createdAt`, `updatedAt`.
 - Never `ownerUid`, and never the private details.
+- `detection` (`DetectionResult` or `null`): objects the server detected on the approved
+  thumbnail (architecture section 8.6, V3). Set by the server only; `null` when there is no
+  thumbnail, no detector is enabled, or nothing could be detected. Never a person.
 - Categories: `electronics`, `keys`, `bags`, `clothing`, `books`, `accessories`, `sports`,
   `other`.
 
@@ -236,6 +244,8 @@ apply everywhere:
   instead of `type`.
 - Response: `ItemPublic`.
 - A body without a thumbnail keeps the stored one. A new thumbnail needs its approval token.
+- The stored `detection` follows the thumbnail: kept without a new thumbnail, detected again
+  with one. A request field called `detection` is refused like any unknown field.
 - Errors:
   - `404` if the item is missing
   - `403 forbidden` for anyone but the owner, or for a change to a field that cannot change
@@ -326,12 +336,21 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
 **`POST /photos/check`** (rate limited)
 - Multipart: one file, `photo` (JPEG, PNG or WebP, at most 10 MB and 50 million pixels).
 - Response: `{result, checkToken, width, height, suggestedRegions, detectedItems, advice,
-  source, model, latencyMs}`.
+  source, model, latencyMs, detection}`.
 - **In this version `result` is always `unavailable`, because no local AI is connected.** The
   user must review the photo. The token is valid for 15 minutes.
+- `detection` (`DetectionResult`): local object detection on this photo (architecture
+  section 8.6). Transient: never stored. `status` is `unavailable` unless a verified model is
+  configured, which no deployment has yet. It never changes `result`. People are never
+  listed; a person's area is added first to `suggestedRegions` as a blur suggestion.
+- **`DetectionResult`**: `{status, model, modelSha256, latencyMs, objects, suggestedCategory}`.
+  `status` is `ok` or `unavailable`; `modelSha256` is the first 12 hex digits of the model
+  file's SHA-256; each object is `{label, categoryHint, confidence, box}` with a COCO label,
+  a confidence rounded to 2 decimals (not a calibrated probability) and a box `{x, y, width,
+  height}` as fractions (0 to 1) of the image. At most 10 objects.
 - Errors: `422 invalid_image`.
 
-**`POST /photos/redact`** (not rate limited)
+**`POST /photos/redact`** (no AI rate limit; write limit)
 - Multipart: `photo` (the same original), plus the text fields `checkToken`, `regions` (a JSON
   array of `{x, y, width, height}`, at most 50) and `reviewed` (must be `true`).
 - Response: `{thumbnailDataUrl, approvalToken}`: a JPEG of at most 220 KB without metadata,
@@ -403,8 +422,8 @@ navigations, not JSON calls, except `POST /auth/logout`.
 - The `Origin` and `Referer` checks apply.
 - A valid, unused ticket clears the session cookie and redirects (`303`) to the frontend.
 - Any refused ticket redirects to `?signout=failed`.
-- uvicorn's default access log records the ticket (known issue "The server's access log shows
-  query strings").
+- The ticket never reaches uvicorn's access log: the app removes query strings from it
+  (known issue "The server's access log shows request paths").
 
 **`GET /auth/dev/login`** and **`POST /auth/dev/login`** (`dev` and `test` only)
 - GET returns a minimal HTML form. POST takes a form with `display_name` and `email`, signs in
@@ -427,6 +446,7 @@ without being implemented:
 - deleting claims, chats, messages, notifications, reports or the user's account
 - data export
 - reading reports
-- object detection results (YOLOX, architecture section 8.6, planned)
+- a separate object-detection route: detections appear only inside `POST /photos/check`
+  and `ItemPublic`, and no request may carry one (architecture section 8.6)
 - an admin or moderation API
 - WebSockets or push notifications (messages are polled)

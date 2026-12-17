@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from findback_backend.api.actor import ApiRoute
 from findback_backend.api.deps import CurrentActor, IdempotencyKey, ServicesDep
+from findback_backend.api.rate_limit import WRITE_LIMITED
 from findback_backend.api.responses import idempotent_response
 from findback_contracts.common import CreatedResponse
 from findback_contracts.items import (
@@ -35,7 +36,7 @@ def get_item(item_id: str, services: ServicesDep) -> ItemPublic:
     return services.items.get(None, item_id)
 
 
-@router.post("/items", status_code=201, response_model=CreatedResponse)
+@router.post("/items", status_code=201, response_model=CreatedResponse, dependencies=WRITE_LIMITED)
 def create_item(
     request: ItemCreateRequest,
     actor: CurrentActor,
@@ -45,14 +46,14 @@ def create_item(
     return idempotent_response(services.items.create(actor, request, idempotency_key))
 
 
-@router.put("/items/{item_id}", response_model=ItemPublic)
+@router.put("/items/{item_id}", response_model=ItemPublic, dependencies=WRITE_LIMITED)
 def replace_item(
     item_id: str, request: ItemUpdateRequest, actor: CurrentActor, services: ServicesDep
 ) -> ItemPublic:
     return services.items.replace(actor, item_id, request)
 
 
-@router.delete("/items/{item_id}", status_code=204)
+@router.delete("/items/{item_id}", status_code=204, dependencies=WRITE_LIMITED)
 def delete_item(item_id: str, actor: CurrentActor, services: ServicesDep) -> Response:
     services.items.delete(actor, item_id)
     return Response(status_code=204)
@@ -63,7 +64,7 @@ def get_secret(item_id: str, actor: CurrentActor, services: ServicesDep) -> Item
     return services.items.get_secret(actor, item_id)
 
 
-@router.put("/items/{item_id}/secret", response_model=ItemSecretView)
+@router.put("/items/{item_id}/secret", response_model=ItemSecretView, dependencies=WRITE_LIMITED)
 def put_secret(
     item_id: str, request: ItemSecretUpdateRequest, actor: CurrentActor, services: ServicesDep
 ) -> ItemSecretView:

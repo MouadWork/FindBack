@@ -1,10 +1,15 @@
-"""Rate limits for the AI endpoints (architecture section 7.3, decision A2).
+"""Rate limits for the AI endpoints (architecture section 7.3, decision A2) and for writes.
 
 A signed-in caller has ``USER_LIMIT`` AI requests per minute, all AI endpoints together.
 A signed-out caller has ``ADDRESS_LIMIT`` per network address. The address is the direct
 peer of the connection; ``X-Forwarded-For`` and similar headers are never read, because
 anyone can send them. Behind a proxy or the Streamlit server, signed-out users therefore
 share one limit. Counts live in this process only and are lost on restart.
+
+Writes (items, claims, messages, chat actions, reports and photo redaction) have their own
+limit of ``WRITE_LIMIT`` a minute per signed-in user (security checklist RL-5). It is a
+brake on scripted flooding, far above what a person can do by hand; retries of the same
+idempotent request count too.
 
 Uvicorn rewrites the peer address from those headers for local proxies by default: run it
 with ``--no-proxy-headers``.
@@ -17,13 +22,15 @@ from collections import deque
 from typing import Annotated, Final
 
 from fastapi import Depends, Request
+from fastapi.params import Depends as DependsParam
 
-from findback_backend.api.actor import optional_actor
+from findback_backend.api.actor import authenticate, optional_actor
 from findback_backend.api.errors import RATE_LIMITED, ApiError
 from findback_backend.domain.clock import MonotonicClock, SystemMonotonicClock
 
 USER_LIMIT: Final = 10
 ADDRESS_LIMIT: Final = 5
+WRITE_LIMIT: Final = 60
 WINDOW_MS: Final = 60_000
 MAX_KEYS: Final = 10_000
 _IPV6_NETWORK_BITS: Final = 64  # one customer can use a whole /64
@@ -104,3 +111,19 @@ async def limit_ai_requests(request: Request) -> None:
 
 
 AiRateLimit = Annotated[None, Depends(limit_ai_requests)]
+
+
+async def limit_writes(request: Request) -> None:
+    """Route dependency of every write: ``429 rate_limited`` over ``WRITE_LIMIT`` a minute.
+
+    Signed-in routes only; ``ApiRoute`` has already authenticated, so this reads the cached
+    caller and never trusts anything the client sends about who it is.
+    """
+    limits: RateLimiter = request.app.state.write_rate_limits
+    actor = await authenticate(request)
+    wait = limits.wait_ms(actor.uid)
+    if wait:
+        raise ApiError(RATE_LIMITED, {"Retry-After": str(math.ceil(wait / 1000))})
+
+
+WRITE_LIMITED: Final[list[DependsParam]] = [Depends(limit_writes)]

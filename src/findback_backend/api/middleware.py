@@ -5,7 +5,10 @@ and never depend on how a route reads its body. Order, outermost first:
 
 1. ``RequestContextMiddleware``: gives every request a server-made ID, adds the
    security headers (P5-8) to every response, and turns any unhandled exception
-   into ``500 internal_error`` (details are logged, never sent).
+   into ``500 internal_error`` (details are logged, never sent). Browser hardening:
+   ``X-Frame-Options: DENY`` always; a restrictive ``Content-Security-Policy`` unless
+   the route set its own (the dev login page) or the path is exempt (the dev API
+   docs page); ``Strict-Transport-Security`` only when the public URL is HTTPS.
 2. ``OriginGuardMiddleware``: architecture section 5.3 for state-changing methods.
 3. ``BodyLimitMiddleware``: request body size limits (P5-7).
 """
@@ -44,7 +47,12 @@ SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
     ("X-Content-Type-Options", "nosniff"),
     ("Cache-Control", "no-store"),
     ("Referrer-Policy", "no-referrer"),
+    ("X-Frame-Options", "DENY"),
 )
+# The API answers JSON and redirects: nothing it sends needs scripts, styles or frames.
+DEFAULT_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+HSTS_VALUE = "max-age=31536000"
+_CSP = b"content-security-policy"
 
 DEFAULT_BODY_LIMIT = 64 * 1024
 ITEM_BODY_LIMIT = 448 * 1024  # an item may carry a thumbnail of up to 350,000 characters
@@ -76,8 +84,12 @@ async def _send_error(
 
 
 class RequestContextMiddleware:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(
+        self, app: ASGIApp, *, hsts: bool = False, csp_exempt_paths: Iterable[str] = ()
+    ) -> None:
         self.app = app
+        self._hsts = hsts
+        self._csp_exempt = frozenset(csp_exempt_paths)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -86,6 +98,7 @@ class RequestContextMiddleware:
         request_id = uuid.uuid4().hex  # made here; a client-sent ID is never trusted
         _state(scope)[REQUEST_ID_STATE] = request_id
         started = False
+        csp = scope.get("path", "") not in self._csp_exempt
 
         async def send_with_headers(message: Message) -> None:
             nonlocal started
@@ -97,6 +110,10 @@ class RequestContextMiddleware:
                     if name.lower() not in _OVERRIDDEN
                 ]
                 headers.extend(_EXTRA_HEADERS)
+                if csp and not any(name.lower() == _CSP for name, _ in headers):
+                    headers.append((_CSP, DEFAULT_CSP.encode()))
+                if self._hsts:
+                    headers.append((b"strict-transport-security", HSTS_VALUE.encode()))
                 headers.append((REQUEST_ID_HEADER.lower().encode(), request_id.encode()))
                 message = {**message, "headers": headers}
             await send(message)
@@ -113,7 +130,10 @@ class RequestContextMiddleware:
 _EXTRA_HEADERS: list[tuple[bytes, bytes]] = [
     (name.lower().encode(), value.encode()) for name, value in SECURITY_HEADERS
 ]
-_OVERRIDDEN = frozenset(name for name, _ in _EXTRA_HEADERS) | {REQUEST_ID_HEADER.lower().encode()}
+_OVERRIDDEN = frozenset(name for name, _ in _EXTRA_HEADERS) | {
+    REQUEST_ID_HEADER.lower().encode(),
+    b"strict-transport-security",
+}
 
 
 def origin_of(value: str) -> str | None:

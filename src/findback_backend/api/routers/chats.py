@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 
 from findback_backend.api.actor import ApiRoute
 from findback_backend.api.deps import CurrentActor, IdempotencyKey, ServicesDep
-from findback_backend.api.rate_limit import AiRateLimit
+from findback_backend.api.rate_limit import WRITE_LIMITED, AiRateLimit
 from findback_backend.api.responses import idempotent_response
 from findback_contracts.ai import ScamCheckResponse
 from findback_contracts.chats import (
@@ -42,7 +42,12 @@ def list_messages(
     return services.chats.messages(actor, chat_id, after, limit)
 
 
-@router.post("/chats/{chat_id}/messages", status_code=201, response_model=MessageView)
+@router.post(
+    "/chats/{chat_id}/messages",
+    status_code=201,
+    response_model=MessageView,
+    dependencies=WRITE_LIMITED,
+)
 def send_message(
     chat_id: str,
     request: MessageCreateRequest,
@@ -61,7 +66,7 @@ def scam_check(
     return services.safety.scam_check(actor, chat_id)
 
 
-@router.post("/chats/{chat_id}/block", response_model=ChatView)
+@router.post("/chats/{chat_id}/block", response_model=ChatView, dependencies=WRITE_LIMITED)
 def block_chat(
     chat_id: str,
     actor: CurrentActor,
@@ -71,7 +76,7 @@ def block_chat(
     return idempotent_response(services.chats.block(actor, chat_id, idempotency_key))
 
 
-@router.post("/chats/{chat_id}/return", response_model=ChatView)
+@router.post("/chats/{chat_id}/return", response_model=ChatView, dependencies=WRITE_LIMITED)
 def mark_returned(
     chat_id: str,
     actor: CurrentActor,

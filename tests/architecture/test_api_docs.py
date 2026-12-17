@@ -3,7 +3,8 @@
 The route inventory in ``docs/api.md`` (between the ``route-inventory`` markers) is
 compared, in every environment, with the routes ``create_app`` registers: method and
 path, the environments a route exists in, whether it needs sign-in, whether the AI rate
-limit applies, whether it takes ``Idempotency-Key`` and its success status. A route
+limit or the write limit applies, whether it takes ``Idempotency-Key`` and its success
+status. A route
 added, removed or changed without updating the document fails here, and so does a
 documented route that does not exist. The error table must list exactly the error codes
 of the contracts; a code that is never sent is listed with "—" as its status.
@@ -21,7 +22,7 @@ from fastapi.routing import APIRoute, iter_route_contexts
 
 from findback_backend.api.actor import requires_actor
 from findback_backend.api.deps import IDEMPOTENCY_HEADER
-from findback_backend.api.rate_limit import limit_ai_requests
+from findback_backend.api.rate_limit import limit_ai_requests, limit_writes
 from findback_backend.api.registry import API_PREFIX, ROUTER_SPECS, public_routes
 from findback_backend.main import create_app
 from findback_backend.settings import EMULATOR_PROFILES, Environment
@@ -31,7 +32,7 @@ from tests._factories import settings_for
 API_DOC = Path(__file__).resolve().parents[2] / "docs" / "api.md"
 START = "<!-- route-inventory:start -->"
 END = "<!-- route-inventory:end -->"
-COLUMNS = ("Method", "Path", "Env", "Access", "Rate limit", "Key", "Success")
+COLUMNS = ("Method", "Path", "Env", "Access", "Rate limit", "Write limit", "Key", "Success")
 ENVIRONMENTS = {
     "all": frozenset(Environment),
     "dev, test": frozenset(EMULATOR_PROFILES),
@@ -44,6 +45,7 @@ ACCESS = {"public": False, "sign-in": True}
 class RouteFacts:
     signed_in: bool
     rate_limited: bool
+    write_limited: bool
     idempotency_key: bool
     success: int
 
@@ -66,7 +68,7 @@ def _documented(env: Environment) -> dict[tuple[str, str], RouteFacts]:
     routes: dict[tuple[str, str], RouteFacts] = {}
     for row in _documented_rows():
         assert len(row) == len(COLUMNS), row
-        method, path, envs, access, rate_limited, key, success = row
+        method, path, envs, access, rate_limited, write_limited, key, success = row
         assert re.fullmatch(r"`[^`]+`", path), f"path must be in backticks: {path}"
         assert envs in ENVIRONMENTS, envs
         if env not in ENVIRONMENTS[envs]:
@@ -76,6 +78,7 @@ def _documented(env: Environment) -> dict[tuple[str, str], RouteFacts]:
         routes[route] = RouteFacts(
             signed_in=ACCESS[access],
             rate_limited=YES_NO[rate_limited],
+            write_limited=YES_NO[write_limited],
             idempotency_key=YES_NO[key],
             success=int(success),
         )
@@ -98,6 +101,7 @@ def _facts(
     return RouteFacts(
         signed_in=signed_in,
         rate_limited=any(d.call is limit_ai_requests for d in dependants),
+        write_limited=any(d.call is limit_writes for d in dependants),
         idempotency_key=any(
             param.alias == IDEMPOTENCY_HEADER for d in dependants for param in d.header_params
         ),

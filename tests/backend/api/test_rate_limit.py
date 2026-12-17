@@ -13,6 +13,8 @@ from findback_backend.api.rate_limit import (
     ADDRESS_LIMIT,
     USER_LIMIT,
     WINDOW_MS,
+    WRITE_LIMIT,
+    WRITE_LIMITED,
     AiRateLimit,
     AiRateLimits,
     RateLimiter,
@@ -156,3 +158,72 @@ def test_parallel_requests_never_exceed_the_limit() -> None:
     for thread in threads:
         thread.join()
     assert waits.count(0) == 10
+
+
+# --- writes (RL-5) ---------------------------------------------------------------------
+
+
+def make_write_app(clock: Ticks) -> FastAPI:
+    app = FastAPI()
+    install_error_handlers(app)
+    app.state.verifier = FakeVerifier([AMINE, SARA])
+    app.state.write_rate_limits = RateLimiter(WRITE_LIMIT, clock)
+    router = APIRouter(route_class=ApiRoute)
+
+    @router.post("/write", dependencies=WRITE_LIMITED)
+    def write(_actor: CurrentActor) -> dict[str, str]:
+        return {}
+
+    @router.post("/other-write", dependencies=WRITE_LIMITED)
+    def other_write(_actor: CurrentActor) -> dict[str, str]:
+        return {}
+
+    app.include_router(router)
+    return app
+
+
+def test_the_write_limit() -> None:
+    assert WRITE_LIMIT == 60
+
+
+def test_a_user_has_sixty_writes_a_minute_over_all_write_endpoints() -> None:
+    clock = Ticks()
+    app = make_write_app(clock)
+    statuses = [post(app, path, AMINE).status_code for path in ("/write", "/other-write") * 30]
+    assert statuses == [200] * WRITE_LIMIT
+    clock.now += 15_000
+    refused = post(app, "/write", AMINE, ip="198.51.100.1")  # another address does not help
+    assert (refused.status_code, refused.json()["code"]) == (429, "rate_limited")
+    assert refused.headers["retry-after"] == "45"
+    assert post(app, "/write", SARA).status_code == 200  # each user has their own count
+    clock.now += 45_000
+    assert post(app, "/write", AMINE).status_code == 200
+
+
+def test_a_signed_out_write_is_refused_before_it_is_counted() -> None:
+    clock = Ticks()
+    app = make_write_app(clock)
+    assert post(app, "/write").status_code == 401
+    limiter: RateLimiter = app.state.write_rate_limits
+    assert [limiter.wait_ms(AMINE.uid) for _ in range(WRITE_LIMIT)] == [0] * WRITE_LIMIT
+    assert post(app, "/write", AMINE).status_code == 429
+
+
+def test_write_and_ai_limits_are_counted_apart() -> None:
+    clock = Ticks()
+    app = make_write_app(clock)
+    app.state.ai_rate_limits = AiRateLimits(clock)
+    ai_router = APIRouter(route_class=ApiRoute)
+
+    @ai_router.post("/ai")
+    def ai(_actor: CurrentActor, _limit: AiRateLimit) -> dict[str, str]:
+        return {}
+
+    app.include_router(ai_router)
+    assert [post(app, "/ai", AMINE).status_code for _ in range(USER_LIMIT + 1)][-1] == 429
+    assert post(app, "/write", AMINE).status_code == 200  # AI use leaves writes alone
+    for _ in range(WRITE_LIMIT - 1):
+        post(app, "/write", AMINE)
+    assert post(app, "/write", AMINE).status_code == 429
+    clock.now += WINDOW_MS
+    assert post(app, "/ai", AMINE).status_code == 200
