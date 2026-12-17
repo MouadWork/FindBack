@@ -35,12 +35,15 @@ from findback_frontend.ui.components import (
     sign_in_button,
     sign_in_note,
     sub_heading,
+    timeline,
 )
 
 CLAIM_KEYS = "claim-submit-keys"  # item id -> idempotency key, kept across reruns
 DECISION_KEYS = "claim-decision-keys"  # claim id -> idempotency key
 NOTICE = "claims-notice"
 SENT = "claim-sent"  # item id of a claim just sent
+DECLINING = "claim-declining"  # claim id waiting for the finder to confirm a decline
+CLAIM_STEPS = ("Claim sent", "Finder's decision", "Hand-over in chat")
 
 _TONES = {
     ClaimStatus.PENDING: "fb-open",
@@ -77,6 +80,15 @@ def _key(store: str, name: str) -> str:
 def _forget(store: str, name: str) -> None:
     keys: dict[str, str] = st.session_state.setdefault(store, {})
     keys.pop(name, None)
+
+
+def claim_timeline(status: ClaimStatus) -> str:
+    """Where a claim stands: waiting, declined (a dead end) or accepted (chat open)."""
+    if status is ClaimStatus.PENDING:
+        return timeline(CLAIM_STEPS, 1)
+    if status is ClaimStatus.REJECTED:
+        return timeline(CLAIM_STEPS, 1, stopped=True)
+    return timeline(CLAIM_STEPS, 2)
 
 
 def _numbered(answers: Sequence[str]) -> None:
@@ -163,6 +175,7 @@ def _decide(api: FindBackApi, claim: ClaimView, decision: ClaimDecision) -> None
         st.error(error_text(error))
         return
     _forget(DECISION_KEYS, claim.id)
+    st.session_state.pop(DECLINING, None)
     verb = "accepted" if decision is ClaimDecision.ACCEPTED else "declined"
     st.session_state[NOTICE] = f"You {verb} the claim from {claim.claimant_name or 'a user'}."
     st.rerun()
@@ -173,6 +186,7 @@ def received_card(api: FindBackApi, claim: FinderClaimView) -> None:
         st.html(f"<div>{status_badge(claim.status)}</div>")
         st.text(claim.item_title or "Untitled item")
         st.caption(f"Claimed by {claim.claimant_name or 'a user'} on {posted_on(claim.created_at)}")
+        st.html(claim_timeline(claim.status))
         answers, notes = st.columns(2, gap="medium")
         with answers:
             st.caption("Their answers")
@@ -190,7 +204,9 @@ def received_card(api: FindBackApi, claim: FinderClaimView) -> None:
             ):
                 _decide(api, claim, ClaimDecision.ACCEPTED)
             if decline.button("Decline", key=f"decline-{claim.id}", icon=":material/close:"):
-                _decide(api, claim, ClaimDecision.REJECTED)
+                st.session_state[DECLINING] = claim.id
+            if st.session_state.get(DECLINING) == claim.id:
+                _confirm_decline(api, claim)
         else:
             chat, _, view = st.columns(3)
             if claim.status is ClaimStatus.ACCEPTED and chat.button(
@@ -201,11 +217,25 @@ def received_card(api: FindBackApi, claim: FinderClaimView) -> None:
             routes.go(routes.ITEM, claim.item_id)
 
 
+def _confirm_decline(api: FindBackApi, claim: FinderClaimView) -> None:
+    st.warning(
+        f"Decline the claim from {claim.claimant_name or 'this user'}? They are told it was "
+        "not accepted, and this cannot be undone."
+    )
+    yes, no = st.columns(2)
+    if yes.button("Yes, decline", key=f"yes-decline-{claim.id}", type="primary"):
+        _decide(api, claim, ClaimDecision.REJECTED)
+    if no.button("Keep it pending", key=f"no-decline-{claim.id}"):
+        st.session_state.pop(DECLINING, None)
+        st.rerun()
+
+
 def my_claim_card(claim: ClaimView) -> None:
     with st.container(key=f"fbclaim-mine-{claim.id}"):
         st.html(f"<div>{status_badge(claim.status)}</div>")
         st.text(claim.item_title or "Untitled item")
         st.caption(f"Sent on {posted_on(claim.created_at)}")
+        st.html(claim_timeline(claim.status))
         if claim.status is ClaimStatus.ACCEPTED:
             note("The finder accepted your claim. Arrange the hand-over in the chat.", icons.CHECK)
             if st.button("Open chat", key=f"chat-mine-{claim.id}", type="primary"):
@@ -218,7 +248,12 @@ def my_claim_card(claim: ClaimView) -> None:
 
 
 def render() -> None:
-    page_header("Claims", "Follow your claims and answer claims on items you found.", icons.CHECK)
+    page_header(
+        "Claims",
+        "Follow your claims and answer claims on items you found.",
+        icons.CHECK,
+        ("My activity", "Claims"),
+    )
     with open_api() as api:
         if signed_in_user(api, "Sign in to see claims", "Claims belong to your account.") is None:
             return
@@ -233,24 +268,25 @@ def render() -> None:
                 st.error(error_text(error))
                 return
         waiting = sum(1 for claim in received if claim.status is ClaimStatus.PENDING)
-        section("Claims received", f"{waiting} waiting for your decision.")
-        if not received:
-            empty_state(
-                "No claims on your items",
-                "When someone claims an item you found, it appears here.",
-                icons.BOX,
-            )
-        for claim in _order(received):
-            received_card(api, claim)
-        st.write("")
-        section("My claims", "Items you said are yours.")
-        if not mine:
-            empty_state(
+        inbox, sent = st.tabs([f"Received · {waiting} waiting", f"Sent · {len(mine)}"])
+        with inbox:
+            section("Claims received", f"{waiting} waiting for your decision.")
+            if not received:
+                empty_state(
+                    "No claims on your items",
+                    "When someone claims an item you found, it appears here.",
+                    icons.BOX,
+                )
+            for claim in _order(received):
+                received_card(api, claim)
+        with sent:
+            section("My claims", "Items you said are yours.")
+            if not mine and empty_state(
                 "You have not claimed anything",
                 "Found your item on the Browse page? Open it and send a claim.",
                 icons.SEARCH,
-            )
-            if st.button("Browse items", icon=":material/search:"):
+                action="Browse items",
+            ):
                 routes.go(routes.BROWSE)
-        for own in _order(mine):
-            my_claim_card(own)
+            for own in _order(mine):
+                my_claim_card(own)

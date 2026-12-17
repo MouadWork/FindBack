@@ -30,7 +30,15 @@ from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.presentation import CLAIM_STATUS_LABELS, error_text, posted_on
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import empty_state, note, page_header, section
+from findback_frontend.ui.components import (
+    Tone,
+    empty_state,
+    note,
+    page_header,
+    pill,
+    section,
+    timeline,
+)
 from findback_frontend.views.claims import signed_in_user
 
 POLL_SECONDS: Final = 5
@@ -43,6 +51,12 @@ NOTICE = "chat-notice"
 CLEAR = "chat-clear-input"  # chat id whose message box is emptied on the next run
 SCAM = "chat-scam"  # chat id -> last scam check
 
+HANDOVER_STEPS: Final = ("Claim accepted", "Arrange the hand-over", "Item returned")
+_STATUS_TONE: Final[dict[ChatStatus, Tone]] = {
+    ChatStatus.OPEN: "good",
+    ChatStatus.BLOCKED: "bad",
+    ChatStatus.CLOSED: "info",
+}
 STATUS_TEXT: Final = {
     ChatStatus.OPEN: "Open",
     ChatStatus.BLOCKED: "Blocked",
@@ -261,6 +275,12 @@ def chat_panel(api: FindBackApi, chat: ChatView, people: People, claim: ClaimSta
         st.text(chat.item_title or "Untitled item")
         claim_text = CLAIM_STATUS_LABELS[claim] if claim is not None else "Accepted"
         st.caption(f"With {people.other} · Claim: {claim_text} · Chat: {STATUS_TEXT[chat.status]}")
+        tone = _STATUS_TONE[chat.status]
+        st.html(f"<div>{pill(STATUS_TEXT[chat.status], tone)}</div>")
+        closed = chat.status is ChatStatus.CLOSED
+        st.html(
+            timeline(HANDOVER_STEPS, 3 if closed else 1, stopped=chat.status is ChatStatus.BLOCKED)
+        )
         note(status_line(chat, people), icons.SHIELD)
         if st.button("View item", key=f"item-{chat.id}"):
             routes.go(routes.ITEM, chat.item_id)
@@ -317,7 +337,12 @@ def _claim_details(
 
 
 def render() -> None:
-    page_header("Chats", "Talk with the finder or the owner to arrange a hand-over.", icons.LINK)
+    page_header(
+        "Chats",
+        "Talk with the finder or the owner to arrange a hand-over.",
+        icons.CHAT,
+        ("My activity", "Chats"),
+    )
     with open_api() as api:
         me = signed_in_user(api, "Sign in to see your chats", "Chats belong to your account.")
         if me is None:
@@ -335,7 +360,7 @@ def render() -> None:
             empty_state(
                 "No chats yet",
                 "A chat opens when a finder accepts a claim. Follow claims on the Claims page.",
-                icons.LINK,
+                icons.CHAT,
             )
             if st.button("Go to claims", icon=":material/handshake:"):
                 routes.go(routes.CLAIMS)
@@ -347,7 +372,7 @@ def render() -> None:
             chat_list(chats, selected)
         with main:
             if not selected:
-                empty_state("Pick a conversation", "Choose a chat on the left.", icons.LINK)
+                empty_state("Pick a conversation", "Choose a chat on the left.", icons.CHAT)
                 return
             try:
                 chat = api.get_chat(selected)

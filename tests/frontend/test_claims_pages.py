@@ -300,6 +300,10 @@ def test_claims_page_lists_both_sides_without_html_injection(backend: FakeBacken
 def test_the_finder_decides(backend: FakeBackend, label: str, decision: str, verb: str) -> None:
     backend.received = [claim("c1", "b", claimantName="Omar")]
     at = ok(button(view("claims"), label).click().run())
+    if label == "Decline":  # irreversible: the finder confirms first
+        assert not [r for r in backend.requests if r.url.path.endswith("/decision")]
+        assert "cannot be undone" in words(at)
+        at = ok(button(at, "Yes, decline").click().run())
     sent = backend.last("POST", "/claims/c1/decision")
     assert sent.content == f'{{"decision":"{decision}"}}'.encode()
     assert f"You {verb} the claim from Omar." in words(at)

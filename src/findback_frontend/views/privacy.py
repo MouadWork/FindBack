@@ -30,8 +30,9 @@ PHOTO_FLOW = (
     (
         "Step 4",
         icons.SHIELD,
-        "Signed thumbnail",
-        "Only a small blurred thumbnail, signed by the server, is published.",
+        "Approved thumbnail",
+        "Only a small thumbnail without metadata, with the areas you chose blurred and "
+        "approved by the server, is published.",
     ),
 )
 
@@ -53,6 +54,12 @@ AI_FEATURES = (
     "- **Suggest details from the photo** uses only the approved, blurred thumbnail, "
     "never the original, and needs an AI provider; without one you fill in the details "
     "yourself. It only fills empty fields.\n"
+    "- When Gemini is switched on, matching sends public item details, and photo "
+    "suggestions send the published thumbnail, to Google Gemini.\n"
+    "- **Object detection** (\u201cDetected in this photo\u201d) runs on the FindBack "
+    "server only, never in the cloud, and only once the administrator installs a verified "
+    "model. Its results are hints: it never decides a category, a match or who owns an "
+    "item, and people are never listed.\n"
     "- Private content (chat messages, original photos, private details, claim answers) "
     "is never sent to a cloud AI."
 )
@@ -67,7 +74,12 @@ PRODUCTION_LIMITS = (
 )
 
 SAFEGUARDS = (
-    (icons.CARD, "IDs and cards blocked", "Photos of ID documents and bank cards are refused."),
+    (
+        icons.CARD,
+        "ID and card photos",
+        "Blocked when the automatic check runs. It is not connected yet, so please review "
+        "your photo.",
+    ),
     (
         icons.IMAGE,
         "Originals never stored",
@@ -107,7 +119,10 @@ def photo_flow() -> None:
 
 def render() -> None:
     page_header(
-        "Privacy & AI", "What FindBack protects, and what is switched on today.", icons.SHIELD
+        "Privacy & AI",
+        "What FindBack protects, and what is switched on today.",
+        icons.SHIELD,
+        ("Trust & safety", "Privacy & AI"),
     )
     section("How a photo is protected", "Every photo goes through the same four steps.")
     photo_flow()

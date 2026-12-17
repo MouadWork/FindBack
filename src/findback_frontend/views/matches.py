@@ -86,7 +86,8 @@ def render() -> None:
     page_header(
         "Matches",
         "Compare a lost report with found reports, or the other way round.",
-        icons.LINK,
+        icons.SPARK,
+        ("Discover", "Matches"),
     )
     status_card(
         "AI matching is not connected yet",

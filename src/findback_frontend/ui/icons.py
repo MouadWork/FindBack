@@ -88,6 +88,32 @@ LINK: Final = _svg(
     '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/>'
     '<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
 )
+BELL: Final = _svg(
+    "bell",
+    '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>'
+    '<path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+)
+CHAT: Final = _svg(
+    "chat", '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'
+)
+SPARK: Final = _svg(
+    "spark",
+    '<path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/>',
+)
+SCAN: Final = _svg(
+    "scan",
+    '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>'
+    '<path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>'
+    '<rect x="7" y="7" width="10" height="10" rx="1"/>',
+)
+ALERT: Final = _svg(
+    "alert",
+    '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>'
+    '<path d="M12 9v4"/><path d="M12 17h.01"/>',
+)
+CLOCK: Final = _svg("clock", '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>')
+HOME: Final = _svg("home", '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>')
+ARROW: Final = _svg("arrow", '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>')
 
 ICON_CSS: Final = "\n".join(
     f".fb-i-{name} {{ -webkit-mask-image: {_mask(paths)}; mask-image: {_mask(paths)}; }}"

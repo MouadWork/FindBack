@@ -43,7 +43,12 @@ def not_available() -> None:
 
 
 def render() -> None:
-    page_header("Diagnostics", "Development only: the state of this FindBack server.", icons.CPU)
+    page_header(
+        "Diagnostics",
+        "Development only: the state of this FindBack server.",
+        icons.CPU,
+        ("Trust & safety", "Diagnostics"),
+    )
     if not config().dev_tools:  # not routed in production; never ask the server either
         not_available()
         return

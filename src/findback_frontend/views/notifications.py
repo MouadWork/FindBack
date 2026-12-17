@@ -16,7 +16,7 @@ from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.presentation import error_text, notification_text, posted_on
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import empty_state, page_header, section
+from findback_frontend.ui.components import Tone, empty_state, page_header, pill, section
 from findback_frontend.views.claims import signed_in_user
 
 NOTICE = "notifications-notice"
@@ -24,6 +24,17 @@ BADGE_SECONDS: Final = 30  # architecture section 6: the badge refreshes every 3
 
 # Where each kind of notification leads. A chat's id is its claim's id.
 _TO_CLAIMS: Final = frozenset({NotificationType.CLAIM_RECEIVED, NotificationType.CLAIM_REJECTED})
+
+
+# How each kind looks: an icon and a status label with a tone.
+KIND: Final[dict[NotificationType, tuple[str, str, Tone]]] = {
+    NotificationType.CLAIM_RECEIVED: (icons.TAG, "New claim", "info"),
+    NotificationType.CLAIM_ACCEPTED: (icons.CHECK, "Claim accepted", "good"),
+    NotificationType.CLAIM_REJECTED: (icons.ALERT, "Claim declined", "bad"),
+    NotificationType.NEW_MESSAGE: (icons.CHAT, "Message", "info"),
+    NotificationType.CHAT_BLOCKED: (icons.LOCK, "Chat blocked", "bad"),
+    NotificationType.ITEM_RETURNED: (icons.RETURN, "Returned", "good"),
+}
 
 
 def destination(notification: NotificationView) -> tuple[str, str | None]:
@@ -71,10 +82,15 @@ def _mark(api: FindBackApi, notification: NotificationView) -> None:
 
 
 def card(api: FindBackApi, notification: NotificationView) -> None:
-    state = "fb-open" if not notification.read else "fb-returned"
+    icon, kind, tone = KIND[notification.type]
+    unread = "" if notification.read else " fb-unread"
     with st.container(key=f"fbnote-{notification.id}"):
-        label = "New" if not notification.read else "Read"
-        st.html(f'<div><span class="fb-badge {state}">{label}</span></div>')
+        st.html(
+            f'<div class="fb-note-head{unread}"><span class="fb-note-icon">{icon}</span>'
+            + pill(kind, tone)
+            + ('<span class="fb-dot" title="Unread"></span>' if not notification.read else "")
+            + "</div>"
+        )
         st.text(notification_text(notification))
         st.caption(posted_on(notification.updated_at))
         go, mark = st.columns(2)
@@ -85,7 +101,12 @@ def card(api: FindBackApi, notification: NotificationView) -> None:
 
 
 def render() -> None:
-    page_header("Notifications", "Claims, decisions and messages about your items.", icons.HELP)
+    page_header(
+        "Notifications",
+        "Claims, decisions and messages about your items.",
+        icons.BELL,
+        ("Account", "Notifications"),
+    )
     with open_api() as api:
         if signed_in_user(api, "Sign in to see notifications", "They are private to you.") is None:
             return
@@ -118,5 +139,13 @@ def render() -> None:
                 icons.CHECK,
             )
             return
-        for note in sorted(notes, key=lambda n: (n.read, -n.updated_at)):
+        ordered = sorted(notes, key=lambda n: (n.read, -n.updated_at))
+        earlier = False
+        if waiting:
+            st.html('<div class="fb-group">New</div>')
+        for note in ordered:
+            if note.read and not earlier:
+                earlier = True
+                if waiting:
+                    st.html('<div class="fb-group">Earlier</div>')
             card(api, note)

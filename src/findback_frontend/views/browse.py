@@ -52,6 +52,7 @@ QUERY_KEY = "browse-query"
 TYPE_KEY = "browse-type"
 CATEGORY_KEY = "browse-category"
 AREA_KEY = "browse-area"
+STATUS_KEY = "browse-status"
 CONSENT_KEY = "browse-cloud-consent"
 SMART_STATE = "browse-smart"  # the last SmartSearch, kept while its text is unchanged
 NOTICE_STATE = "browse-smart-notice"  # (kind, text) to show once after a smart search
@@ -114,6 +115,16 @@ def current_smart_search(query: str) -> SmartSearch | None:
     return None
 
 
+def clear_filters() -> None:
+    """Back to the default search: every open item, no text and no smart search."""
+    st.session_state[QUERY_KEY] = ""
+    st.session_state[TYPE_KEY] = "All"
+    st.session_state[CATEGORY_KEY] = next(iter(CATEGORY_CHOICES))
+    st.session_state[STATUS_KEY] = next(iter(STATUS_CHOICES))
+    st.session_state[AREA_KEY] = ""
+    st.session_state.pop(SMART_STATE, None)
+
+
 def filters_from_form() -> ItemSearchFilters | None:
     st.session_state.setdefault(TYPE_KEY, "All")
     with st.container(key="fb-search"):
@@ -144,7 +155,7 @@ def filters_from_form() -> ItemSearchFilters | None:
         first, second, third, fourth = st.columns([1.3, 1.2, 1, 1.2], gap="medium")
         kind = first.segmented_control("Type", list(TYPE_CHOICES), key=TYPE_KEY)
         category = second.selectbox("Category", list(CATEGORY_CHOICES), key=CATEGORY_KEY)
-        status = third.selectbox("Status", list(STATUS_CHOICES))
+        status = third.selectbox("Status", list(STATUS_CHOICES), key=STATUS_KEY)
         area = fourth.text_input(
             "Campus area", placeholder="e.g. Library", max_chars=100, key=AREA_KEY
         )
@@ -166,7 +177,12 @@ def filters_from_form() -> ItemSearchFilters | None:
 
 
 def render() -> None:
-    page_header("Browse items", "Search every lost and found report on campus.", icons.SEARCH)
+    page_header(
+        "Browse items",
+        "Search every lost and found report on campus.",
+        icons.SEARCH,
+        ("Discover", "Browse"),
+    )
     filters = filters_from_form()
     if filters is None:
         return
@@ -176,13 +192,25 @@ def render() -> None:
     except ApiError as error:
         st.error(error_text(error))
         return
-    st.caption(f"{len(items)} item(s) found")
+    count, reset = st.columns([4, 1], vertical_alignment="center")
+    count.caption(f"{len(items)} item(s) found")
+    reset.button(
+        "Clear filters",
+        icon=":material/filter_alt_off:",
+        type="tertiary",
+        on_click=clear_filters,
+        key="browse-clear",
+    )
     if not items:
-        empty_state(
+        if empty_state(
             "No matching items",
-            "Nothing matches these filters. Try fewer words or another category.",
+            "Nothing matches these filters. Try fewer words, another category, or report "
+            "what you lost so finders can reach you.",
             icons.SEARCH,
-        )
+            action="Report a lost or found item",
+            key="browse-report",
+        ):
+            routes.go(routes.REPORT)
         return
     chosen = item_grid(items, key="browse")
     if chosen is not None:

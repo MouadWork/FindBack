@@ -1,16 +1,72 @@
-"""Dashboard: real counts and the newest posts, straight from ``GET /items``."""
+"""Dashboard: real counts and the newest posts, straight from ``GET /items``.
+
+A signed-in user also sees their own activity: open posts, claims waiting for their
+decision, accepted claims and unread notifications. Every number comes from the API.
+"""
+
+from dataclasses import dataclass
 
 import streamlit as st
 
+from findback_contracts.enums import ClaimStatus, ItemStatus
 from findback_contracts.search import ItemSearchFilters
 from findback_frontend import routes
-from findback_frontend.api_client import ApiError
+from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.presentation import error_text, stats_of
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
 from findback_frontend.ui.components import empty_state, hero, item_grid, section, stat
 
 RECENT_COUNT = 6
+ACTIVITY_TITLE = "Your activity"
+
+
+@dataclass(frozen=True)
+class Activity:
+    open_posts: int
+    to_decide: int
+    accepted: int
+    unread: int
+
+
+def activity_of(api: FindBackApi) -> Activity | None:
+    """The signed-in user's own numbers, or None for a guest or when they cannot load."""
+    if not api.signed_in:
+        return None
+    try:
+        posts = api.my_items()
+        received = api.claims_received()
+        mine = api.my_claims()
+        unread = api.unread_count()
+    except ApiError:
+        return None
+    return Activity(
+        open_posts=sum(1 for item in posts if item.status is ItemStatus.ACTIVE),
+        to_decide=sum(1 for claim in received if claim.status is ClaimStatus.PENDING),
+        accepted=sum(1 for claim in mine if claim.status is ClaimStatus.ACCEPTED),
+        unread=unread,
+    )
+
+
+def activity_panel(activity: Activity) -> None:
+    section(ACTIVITY_TITLE, "Your own posts, claims and messages.")
+    columns = st.columns(4, gap="medium")
+    with columns[0]:
+        stat("My open posts", activity.open_posts, icons.TAG, "navy", "Still active")
+        if st.button("Manage posts", key="dash-posts", width="stretch"):
+            routes.go(routes.MY_POSTS)
+    with columns[1]:
+        stat("Claims to decide", activity.to_decide, icons.HELP, "amber", "On items you found")
+        if st.button("Review claims", key="dash-claims", width="stretch"):
+            routes.go(routes.CLAIMS)
+    with columns[2]:
+        stat("Accepted claims", activity.accepted, icons.CHECK, "green", "Arrange the hand-over")
+        if st.button("Open chats", key="dash-chats", width="stretch"):
+            routes.go(routes.CHATS)
+    with columns[3]:
+        stat("Unread notifications", activity.unread, icons.BELL, "blue", "Claims and messages")
+        if st.button("See notifications", key="dash-notes", width="stretch"):
+            routes.go(routes.NOTIFICATIONS)
 
 
 def quick_actions() -> None:
@@ -47,9 +103,12 @@ def render() -> None:
     try:
         with open_api() as api:
             items = api.list_items(ItemSearchFilters(status="all"))
+            activity = activity_of(api)
     except ApiError as error:
         st.error(error_text(error))
         return
+    if activity is not None:
+        activity_panel(activity)
 
     stats = stats_of(items)
     section("Campus at a glance", "Live counts from the FindBack API.")

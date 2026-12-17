@@ -7,6 +7,7 @@ import base64
 import datetime
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from html import escape
 from typing import Any, Final
 
 from findback_contracts.ai import (
@@ -14,8 +15,10 @@ from findback_contracts.ai import (
     DescribePhotoResponse,
     OwnershipQuestionsResponse,
 )
+from findback_contracts.detections import DetectionResult
 from findback_contracts.enums import (
     ClaimStatus,
+    DetectionStatus,
     DetectorStatus,
     FirestoreStatus,
     ItemCategory,
@@ -353,13 +356,55 @@ def _percent(part: int, whole: int) -> str:
     return f"{100 * part / max(whole, 1):.3f}%"
 
 
+DETECTION_CAPTION: Final = (
+    "Found by local object detection on the server. A hint only: it can be wrong, it "
+    "does not prove whose item this is, and nothing changes unless you choose to."
+)
+DETECTED_ITEM_CAPTION: Final = (
+    "Found by local object detection on the published, blurred photo. A hint only: it can "
+    "be wrong and is not proof of ownership."
+)
+
+
+def detection_lines(result: DetectionResult | None) -> list[str]:
+    """``backpack (81%)`` for each object of an ``ok`` result, most confident first.
+
+    Labels come from a fixed list the contract checks (lowercase words only); the
+    percentage is the detector's own score, not a calibrated probability.
+    """
+    if result is None or result.status is not DetectionStatus.OK:
+        return []
+    found = sorted(result.objects, key=lambda o: -o.confidence)
+    return [f"{o.label} ({round(o.confidence * 100)}%)" for o in found]
+
+
+def detection_outlines(result: DetectionResult | None) -> str:
+    """Detected objects as outlined, unblurred boxes for the live preview."""
+    if result is None or result.status is not DetectionStatus.OK:
+        return ""
+    return "".join(
+        '<div class="fb-detected" style="position:absolute;'
+        f"left:{100 * o.box.x:.3f}%;top:{100 * o.box.y:.3f}%;"
+        f"width:{100 * o.box.width:.3f}%;height:{100 * o.box.height:.3f}%;"
+        'outline:2px solid #2563eb;pointer-events:none" '
+        f'title="{escape(o.label)}"></div>'
+        for o in result.objects
+    )
+
+
 def preview_html(
-    photo: bytes, content_type: str, width: int, height: int, regions: Sequence[Region]
+    photo: bytes,
+    content_type: str,
+    width: int,
+    height: int,
+    regions: Sequence[Region],
+    detection: DetectionResult | None = None,
 ) -> str:
     """The photo with every chosen area blurred by the browser: a live preview.
 
     Built for each run and drawn by the browser only. No preview image is ever made,
     kept in the session or saved: the published thumbnail is still blurred by the server.
+    Detected objects, if any, are outlined (not blurred).
     """
     mime = content_type if content_type in PREVIEW_TYPES else "image/jpeg"
     data = base64.b64encode(photo).decode("ascii")
@@ -376,7 +421,7 @@ def preview_html(
         'max-width:100%;line-height:0">'
         f'<img src="data:{mime};base64,{data}" alt="Live preview (not stored)" '
         'style="display:block;max-width:100%;width:320px">'
-        f"{boxes}</div>"
+        f"{boxes}{detection_outlines(detection)}</div>"
     )
 
 

@@ -32,7 +32,14 @@ from findback_frontend.presentation import (
 )
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import badges, empty_state, note, page_header, picture
+from findback_frontend.ui.components import (
+    badges,
+    empty_state,
+    note,
+    page_header,
+    picture,
+    pill,
+)
 from findback_frontend.views.claims import signed_in_user
 
 NOTICE = "my-posts-notice"
@@ -188,7 +195,12 @@ def post_panel(api: FindBackApi, item: ItemPublic, waiting: int) -> None:
 
 
 def render() -> None:
-    page_header("My posts", "Edit, close or remove what you reported.", icons.BOX)
+    page_header(
+        "My posts",
+        "Edit, close or remove what you reported.",
+        icons.BOX,
+        ("My activity", "My posts"),
+    )
     with open_api() as api:
         if signed_in_user(api, "Sign in to see your posts", "Only you can manage them.") is None:
             return
@@ -203,15 +215,35 @@ def render() -> None:
                 st.error(error_text(error))
                 return
         if not items:
-            empty_state(
+            if empty_state(
                 "You have not posted anything yet",
                 "Report something you lost or found and it appears here.",
                 icons.TAG,
-            )
-            if st.button("Report a lost or found item", type="primary"):
+                action="Report a lost or found item",
+            ):
                 routes.go(routes.REPORT)
             return
         waiting = Counter(c.item_id for c in received if c.status is ClaimStatus.PENDING)
-        for item in items:
-            post_panel(api, item, waiting[item.id])
-            st.write("")
+        active = [item for item in items if item.status is ItemStatus.ACTIVE]
+        closed = [item for item in items if item.status is not ItemStatus.ACTIVE]
+        pending = sum(waiting[item.id] for item in items)
+        st.html(
+            '<div class="fb-chips">'
+            + pill(f"{len(active)} open", "info")
+            + pill(f"{len(closed)} returned", "good")
+            + pill(f"{pending} claim(s) waiting", "warn" if pending else "neutral")
+            + "</div>"
+        )
+        open_tab, closed_tab = st.tabs([f"Open · {len(active)}", f"Returned · {len(closed)}"])
+        with open_tab:
+            if not active:
+                st.caption("No open posts. Everything you reported has been returned.")
+            for item in active:
+                post_panel(api, item, waiting[item.id])
+                st.write("")
+        with closed_tab:
+            if not closed:
+                st.caption("Nothing returned yet. Mark a post returned once the hand-over is done.")
+            for item in closed:
+                post_panel(api, item, waiting[item.id])
+                st.write("")

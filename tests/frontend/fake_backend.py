@@ -98,6 +98,7 @@ class FakeBackend:
     matches: dict[str, Any] | httpx.Response | None = None
     photo_result: str = "unavailable"
     regions: list[dict[str, int]] = field(default_factory=list)
+    detection: dict[str, Any] | None = None  # ``/photos/check`` detection; None: left out
     fail: dict[str, httpx.Response] = field(default_factory=dict)  # "METHOD /path" -> reply
     down: bool = False
     mine: list[str] | None = None  # ids returned by /me/items; None = every item
@@ -191,7 +192,8 @@ class FakeBackend:
                     "width": 640,
                     "height": 480,
                     "suggestedRegions": self.regions,
-                },
+                }
+                | ({} if self.detection is None else {"detection": self.detection}),
             )
         if key == "POST /photos/redact":
             return httpx.Response(200, json={"thumbnailDataUrl": THUMB, "approvalToken": "ok-1"})

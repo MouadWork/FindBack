@@ -1,9 +1,10 @@
 """Report a lost or found item through ``POST /items``.
 
 The optional photo follows the backend's privacy pipeline (architecture section 8.4):
-``/photos/check`` first (ID or bank card photos are blocked), then the user reviews it
-and ``/photos/redact`` blurs the chosen regions and returns the only thumbnail the
-backend accepts, signed by an approval token. The original photo is never stored.
+``/photos/check`` first (ID or bank card photos are blocked when a check runs), then the
+user reviews it and ``/photos/redact`` blurs the chosen regions and returns the only
+thumbnail the backend accepts, signed by an approval token. The original photo is never
+stored.
 
 Ownership questions can be suggested by ``/ai/ownership-questions``. Only the public
 title and description are sent, never the private details; the server keeps this task
@@ -18,6 +19,11 @@ server alone blurs the published thumbnail.
 Once a photo is approved, ``/photos/describe`` can suggest a title, colour and
 description from the blurred thumbnail (never the original). Suggestions only fill
 empty fields: nothing the user wrote is replaced, and the category is only suggested.
+
+Local object detection (architecture section 8.6, V4): the check may list objects the
+server found, outlined in the preview. They are hints. The detected category is offered
+by a "use" button and never applied by itself; the server detects again on the approved
+thumbnail when the item is saved, and never takes a detection from this page.
 """
 
 import datetime
@@ -47,8 +53,10 @@ from findback_frontend import routes
 from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.presentation import (
     CATEGORY_LABELS,
+    DETECTION_CAPTION,
     build_report,
     described_caption,
+    detection_lines,
     error_text,
     fill_empty_fields,
     merge_questions,
@@ -78,6 +86,8 @@ PENDING_STATE = "report-questions-pending"  # merged questions, written before t
 REGIONS_STATE = "report-photo-regions"  # the user's own blur areas (coordinates only)
 DESCRIBED_STATE = "report-described"  # the caption of the last photo description
 DETAILS_PENDING_STATE = "report-details-pending"  # described fields, written before the form
+CATEGORY_KEY = "report-category"
+CATEGORY_PENDING_STATE = "report-category-pending"  # a detected category the user chose
 TITLE_KEY = "report-title"
 COLOR_KEY = "report-color"
 DESCRIPTION_KEY = "report-description"
@@ -310,11 +320,14 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
                 value=True,
             )
         chosen = [*(regions if blur else []), *region_editor(digest, check, len(regions) * blur)]
+        show_detections(check)
         reviewed = st.checkbox("I reviewed this photo: it shows no face, document or card number.")
         approve = st.button(
             "Approve photo", disabled=not reviewed, type="primary", icon=":material/verified:"
         )
-    preview.html(preview_html(photo, content_type, check.width, check.height, chosen))
+    preview.html(
+        preview_html(photo, content_type, check.width, check.height, chosen, check.detection)
+    )
     preview.caption(PREVIEW_CAPTION)
     if not approve:
         return None
@@ -328,6 +341,25 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
         return None
     st.session_state[PHOTO_STATE] = ApprovedPhoto(digest, result)
     return show_approved(result)
+
+
+def show_detections(check: PhotoCheckResponse) -> None:
+    """What local detection found, as plain text: hints, never decisions."""
+    lines = detection_lines(check.detection)
+    if not lines:
+        return
+    st.html('<div class="fb-fact">' + icons.SEARCH + "Detected in this photo</div>")
+    for line in lines:
+        st.text(f"• {line}")
+    st.caption(DETECTION_CAPTION)
+
+
+def detected_category() -> ItemCategory | None:
+    """The category suggested by detection on the photo being reported, if any."""
+    checked = st.session_state.get(CHECK_STATE)
+    if not isinstance(checked, CheckedPhoto):
+        return None
+    return checked.result.detection.suggested_category
 
 
 def add_suggestions(api: FindBackApi, title: str, description: str, current: str) -> None:
@@ -377,6 +409,9 @@ def apply_pending() -> None:
     pending = st.session_state.pop(PENDING_STATE, None)
     if isinstance(pending, list):
         st.session_state[QUESTIONS_KEY] = "\n".join(pending)
+    category = st.session_state.pop(CATEGORY_PENDING_STATE, None)
+    if isinstance(category, ItemCategory):
+        st.session_state[CATEGORY_KEY] = category
     details = st.session_state.pop(DETAILS_PENDING_STATE, None)
     if isinstance(details, dict):
         for name, value in details.items():
@@ -387,8 +422,10 @@ def apply_pending() -> None:
 def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[str, object] | None:
     sub_heading("3", "Describe the item", "Clear details help the right person recognise it.")
     apply_pending()
+    hinted = detected_category() if photo is not None else None
     with st.form("report-form", border=False):
         describe = False
+        use_hint = False
         if photo is not None:
             described = st.session_state.get(DESCRIBED_STATE)
             if isinstance(described, str):
@@ -411,8 +448,17 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
         )
         left, right = st.columns(2)
         category = left.selectbox(
-            "Category", list(ItemCategory), format_func=lambda value: CATEGORY_LABELS[value]
+            "Category",
+            list(ItemCategory),
+            format_func=lambda value: CATEGORY_LABELS[value],
+            key=CATEGORY_KEY,
         )
+        if hinted is not None and hinted is not category:
+            use_hint = left.form_submit_button(
+                f"Use detected category: {CATEGORY_LABELS[hinted]}",
+                icon=":material/auto_fix_high:",
+                help="Suggested by object detection on your photo. A hint, not a decision.",
+            )
         color = right.text_input(
             "Colour", max_chars=COLOR_MAX, placeholder="e.g. Black", key=COLOR_KEY
         )
@@ -456,6 +502,9 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
         publish = st.form_submit_button(
             "Publish report", type="primary", icon=":material/send:", width="stretch"
         )
+    if use_hint and hinted is not None:
+        st.session_state[CATEGORY_PENDING_STATE] = hinted
+        st.rerun()
     if describe and photo is not None:
         describe_details(api, photo, {"title": title, "color": color, "description": description})
         return None
@@ -486,6 +535,7 @@ def render() -> None:
         "Report an item",
         "Tell the campus what you lost or found. It takes about a minute.",
         icons.TAG,
+        ("My activity", "Report"),
     )
     progress = st.empty()
     created = st.session_state.get(CREATED_STATE)
@@ -532,6 +582,7 @@ def render() -> None:
         SUGGESTED_STATE,
         REGIONS_STATE,
         DESCRIBED_STATE,
+        CATEGORY_KEY,
     ):
         st.session_state.pop(state, None)
     st.session_state[CREATED_STATE] = item_id

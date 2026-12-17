@@ -9,21 +9,18 @@ from findback_frontend.api_client import ApiError
 from findback_frontend.presentation import error_text
 from findback_frontend.session import config, open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import sign_in_button
+from findback_frontend.ui.components import footer, sign_in_button
 from findback_frontend.ui.theme import apply_theme
 from findback_frontend.views.notifications import BADGE_SECONDS, sidebar_badge
 
-SIDEBAR_PAGES = (
-    routes.DASHBOARD,
-    routes.BROWSE,
-    routes.REPORT,
-    routes.MY_POSTS,
-    routes.CLAIMS,
-    routes.CHATS,
-    routes.MATCHES,
-    routes.PRIVACY,
-    routes.DIAGNOSTICS,
+# The sidebar's navigation groups, in order. Notifications sit with the account box,
+# where their unread count refreshes on its own.
+NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Discover", (routes.DASHBOARD, routes.BROWSE, routes.MATCHES)),
+    ("My activity", (routes.REPORT, routes.MY_POSTS, routes.CLAIMS, routes.CHATS)),
+    ("Trust & safety", (routes.PRIVACY, routes.DIAGNOSTICS)),
 )
+SIDEBAR_PAGES = tuple(name for _, names in NAV_GROUPS for name in names)
 LOGOUT_TICKET_STATE = "logout-ticket"
 
 
@@ -78,9 +75,11 @@ def main() -> None:
     navigation = st.navigation(list(pages.values()), position="hidden")
     with st.sidebar:
         st.html(BRAND)
-        side_label("Menu")
-        for name in SIDEBAR_PAGES:
-            if name in pages:  # Diagnostics is not a page in production
+        for group, names in NAV_GROUPS:
+            present = [name for name in names if name in pages]  # no Diagnostics in prod
+            if present:
+                side_label(group)
+            for name in present:
                 st.page_link(pages[name])
         account_box()
     if st.query_params.get("signin") == "failed":
@@ -88,6 +87,7 @@ def main() -> None:
     if st.query_params.get("signout") == "failed":
         st.error("Sign-out could not be completed. Please try again.")
     navigation.run()
+    footer()
 
 
 main()
