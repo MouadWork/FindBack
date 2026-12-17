@@ -254,6 +254,24 @@ def test_detect_is_the_inspection_result() -> None:
     assert found.detect(square()) == found.inspect(square()).result
 
 
+def test_large_offsets_below_the_threshold_are_ignored() -> None:
+    output = blank()
+    put(output, box=(100, 100, 200, 200), cls=BOOK)
+    output[0, 0, 0:2] = 150.0  # a background cell: its score is zero, so it is never read
+    assert len(detector(FakeNet(output)).detect(square()).objects) == 1
+
+
+@pytest.mark.parametrize("offset", [-0.5, 1.5, 8.0])
+def test_plausible_centre_offsets_are_decoded(offset: float) -> None:
+    output = blank()
+    put(output, box=(100, 100, 200, 200), cls=BOOK)
+    candidate = output[0, :, 4] > 0
+    output[0, candidate, 0] = offset
+    result = detector(FakeNet(output)).detect(square())
+    assert result.status is DetectionStatus.OK
+    assert len(result.objects) == 1
+
+
 def test_huge_raw_sizes_do_not_overflow() -> None:
     output = blank()
     put(output, box=(100, 100, 200, 200), cls=BOOK)
@@ -271,6 +289,15 @@ def _non_finite() -> FloatArray:
     return output
 
 
+def _already_decoded() -> FloatArray:
+    """Rows from an export that decodes boxes itself: centres in input pixels."""
+    output = blank()
+    put(output, box=(100, 100, 200, 200), cls=BOOK)
+    candidate = output[0, :, 4] > 0
+    output[0, candidate, 0:2] = 150.0
+    return output
+
+
 def _over_one() -> FloatArray:
     output = blank()
     put(output, box=(10, 10, 100, 100), cls=BOOK, obj=2.0, score=1.0)
@@ -285,10 +312,11 @@ def _over_one() -> FloatArray:
         FakeNet(np.zeros((1, ROWS - 1, FIELDS), dtype=np.float32)),
         FakeNet(_non_finite()),
         FakeNet(_over_one()),
+        FakeNet(_already_decoded()),
         FakeNet(error=cv2.error("layer not supported")),
         FakeNet(error=MemoryError()),
     ],
-    ids=["classes", "batch", "rows", "nan", "over-one", "opencv", "memory"],
+    ids=["classes", "batch", "rows", "nan", "over-one", "decoded", "opencv", "memory"],
 )
 def test_any_failure_is_unavailable_never_a_guess(
     net: FakeNet, caplog: pytest.LogCaptureFixture

@@ -18,7 +18,10 @@ Pipeline (the YOLOX reference pre- and post-processing):
    suppression. Person boxes are split off: they are never reported as objects.
 
 Any failure (unexpected output shape, non-finite numbers, OpenCV error) gives an
-``unavailable`` result, never an exception and never a partial guess.
+``unavailable`` result, never an exception and never a partial guess. So does a model
+whose box centres are not grid offsets: a candidate centre more than
+``_MAX_CENTRE_OFFSET`` cells from its own cell means the export already decoded the boxes
+(pixel coordinates), and decoding them again would place every box wrongly.
 """
 
 import logging
@@ -59,6 +62,8 @@ NMS_IOU: Final = 0.45
 # Raw size outputs are clipped before exp(): a broken model must not overflow.
 _MAX_LOG_SIZE: Final = 10.0
 _BOX_FIELDS: Final = 5  # cx, cy, w, h, objectness
+# Raw YOLOX centre offsets sit near [0, 1) cells; pixel coordinates are far larger.
+_MAX_CENTRE_OFFSET: Final = 8.0
 
 FloatArray = npt.NDArray[np.float32]
 
@@ -182,6 +187,8 @@ class OnnxYoloDetector(ObjectDetector):
         if not keep.any():
             return [], []
         rows, classes, scores = rows[keep], classes[keep], scores[keep]
+        if float(np.abs(rows[:, 0:2]).max()) > _MAX_CENTRE_OFFSET:
+            raise ValueError("box centres are not grid offsets")
         strides = self._strides[keep]
         centres = (rows[:, 0:2] + self._cells[keep]) * strides
         sizes = np.exp(np.clip(rows[:, 2:4], -_MAX_LOG_SIZE, _MAX_LOG_SIZE)) * strides
