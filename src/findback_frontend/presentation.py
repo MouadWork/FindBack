@@ -100,7 +100,7 @@ KEYWORD_PARSER_LABEL: Final = "Read on the FindBack server by the keyword parser
 
 ERROR_TEXT: Final[Mapping[str, str]] = {
     "consent_required": CONSENT_REQUIRED_TEXT,
-    UNREACHABLE: "The FindBack server cannot be reached. Start the backend and try again.",
+    UNREACHABLE: "The FindBack server cannot be reached right now. Please try again in a moment.",
     BAD_RESPONSE: "The server sent an answer this app does not understand.",
     "unauthenticated": "Please sign in to continue.",
     "forbidden": "You are not allowed to do this.",

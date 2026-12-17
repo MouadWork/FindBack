@@ -124,9 +124,11 @@ def test_an_offline_backend_is_shown_plainly(backend: FakeBackend) -> None:
     backend.down = True
     at = no_exceptions(app())
     assert {e.value for e in at.error} == {
-        "Backend offline",
-        "The FindBack server cannot be reached. Start the backend and try again.",
+        "Server unreachable",
+        "The FindBack server cannot be reached right now. Please try again in a moment.",
     }
+    for message in at.error:
+        assert "backend" not in message.value.lower()  # the same text is shown in production
 
 
 @pytest.mark.usefixtures("backend")

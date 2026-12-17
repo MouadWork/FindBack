@@ -74,7 +74,7 @@ Stop with Ctrl+C in each window.
 
 | Problem | Fix |
 |---|---|
-| "Backend offline" in the sidebar | Start `run_backend.ps1` and wait for "Uvicorn running". |
+| "Server unreachable" in the sidebar | Start `run_backend.ps1` and wait for "Uvicorn running". |
 | Port 8080, 9099, 8000 or 8501 in use | Stop the old window, or find it: `Get-NetTCPConnection -LocalPort 8000 -State Listen`. |
 | Signed in but the app still shows "guest" | Open the app at `http://localhost:8501`, not `127.0.0.1`. Then refresh. |
 | "Sign-in failed" | The sign-in took too long or the emulator restarted; sign in again. |

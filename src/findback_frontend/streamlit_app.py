@@ -22,6 +22,7 @@ NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 SIDEBAR_PAGES = tuple(name for _, names in NAV_GROUPS for name in names)
 LOGOUT_TICKET_STATE = "logout-ticket"
+SERVER_OFFLINE = "Server unreachable"  # users see this in production too: no developer jargon
 # Streamlit marks the current page link only with a generated class, so the theme finds it
 # through this container key instead.
 CURRENT_NAV_KEY = "fb-nav-current"
@@ -42,7 +43,7 @@ def account_box() -> None:
     side_label("Account")
     with open_api() as api:
         if not api.healthy():
-            st.error("Backend offline")
+            st.error(SERVER_OFFLINE)
             return
         if not api.signed_in:
             st.caption("Browsing as a guest")
