@@ -101,6 +101,7 @@ class FakeBackend:
     items: list[dict[str, Any]] = field(default_factory=list)
     user: str | None = "Prof Demo"  # display name for a valid session; None = refused
     matches: dict[str, Any] | httpx.Response | None = None
+    simple_matches: dict[str, Any] | httpx.Response | None = None
     photo_result: str = "unavailable"
     regions: list[dict[str, int]] = field(default_factory=list)
     detection: dict[str, Any] | None = None  # ``/photos/check`` detection; None: left out
@@ -171,6 +172,10 @@ class FakeBackend:
             return httpx.Response(200, json=found[0]) if found else error(404, "not_found")
         if key == "POST /search/intent":
             return self._intent(request)
+        if key.startswith("GET /items/") and path.endswith("/matches/simple"):
+            if isinstance(self.simple_matches, httpx.Response):
+                return self.simple_matches
+            return httpx.Response(200, json=self.simple_matches or {"matches": []})
         if request.method == "POST" and path.endswith("/matches"):
             if isinstance(self.matches, httpx.Response):
                 return self.matches

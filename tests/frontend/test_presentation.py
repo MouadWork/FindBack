@@ -4,6 +4,7 @@ import pytest
 
 from findback_contracts.enums import ItemType
 from findback_contracts.limits import ITEMS_LIST_MAX
+from findback_contracts.matches import SimpleMatch
 from findback_frontend.api_client import UNREACHABLE, ApiError
 from findback_frontend.config import API_URL_VAR, ConfigError, load_config, parse_api_url
 from findback_frontend.presentation import (
@@ -13,6 +14,7 @@ from findback_frontend.presentation import (
     posted_on,
     safe_thumbnail,
     short,
+    simple_match_lines,
     stats_of,
     validation_messages,
 )
@@ -139,3 +141,41 @@ def test_the_config_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) 
     assert config.logout_complete_url("a b&c") == (
         "http://127.0.0.1:9000/api/v1/auth/logout/complete?ticket=a+b%26c"
     )
+
+
+# --- simple attribute match ---------------------------------------------------------------
+
+
+def simple(**values: object) -> SimpleMatch:
+    return SimpleMatch.model_validate(
+        {"itemId": "b", "title": "t", "score": 4, "sameCategory": True} | values
+    )
+
+
+def test_details_that_could_not_be_compared_are_left_out() -> None:
+    assert simple_match_lines(simple()) == (["Same category"], [])
+
+
+@pytest.mark.parametrize(
+    ("days", "fits", "line", "agrees"),
+    [
+        (0, True, "Found on the day it was lost", True),
+        (1, True, "Found 1 day after it was lost", True),
+        (30, True, "Found 30 days after it was lost", True),
+        (45, False, "Found 45 days after it was lost", False),
+        (-1, False, "Dated 1 day before the loss", False),
+    ],
+)
+def test_the_date_follows_the_servers_verdict(
+    days: int, fits: bool, line: str, agrees: bool
+) -> None:
+    agreeing, differing = simple_match_lines(simple(daysAfterLoss=days, datesFit=fits))
+    assert (line in agreeing, line in differing) == (agrees, not agrees)
+
+
+def test_a_different_category_is_a_difference() -> None:
+    agreeing, differing = simple_match_lines(
+        simple(sameCategory=False, sharedWords=["key", "red"], sameCampusArea=True)
+    )
+    assert agreeing == ["Both mention: key, red", "Same campus area"]
+    assert differing == ["Different category"]

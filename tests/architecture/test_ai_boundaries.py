@@ -106,3 +106,14 @@ def test_ai_code_never_reaches_stored_documents(path: Path) -> None:
         if module.startswith("findback_backend.domain.models"):
             assert module in allowed_models, module
 
+
+def test_the_simple_match_needs_no_ai_and_no_io() -> None:
+    """Section 8.5, B1: deterministic, from public item fields only."""
+    files = sorted((SRC / "matching").rglob("*.py"))
+    assert [_name(path) for path in files] == ["matching/__init__.py", "matching/simple.py"]
+    allowed = {"findback_backend.domain.models", "findback_contracts.enums"}
+    allowed |= {"findback_contracts.matches", "collections.abc", "datetime", "re", "typing"}
+    for path in files:
+        modules = {m for m in _imports(path) if not any(m.startswith(a + ".") for a in allowed)}
+        assert modules <= allowed, (_name(path), modules - allowed)
+    assert _users_of("findback_backend.matching") == {"services/matches.py"}

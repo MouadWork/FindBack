@@ -45,7 +45,7 @@ from findback_contracts.items import (
     ItemPublic,
     ItemUpdateRequest,
 )
-from findback_contracts.matches import MatchResponse
+from findback_contracts.matches import MatchResponse, SimpleMatchResponse
 from findback_contracts.notifications import (
     NotificationListResponse,
     NotificationView,
@@ -177,6 +177,10 @@ class FindBackApi:
 
     def rank_matches(self, item_id: str) -> MatchResponse:
         return self._model(MatchResponse, "POST", f"/items/{quote(item_id, safe='')}/matches")
+
+    def simple_matches(self, item_id: str) -> SimpleMatchResponse:
+        path = f"/items/{quote(item_id, safe='')}/matches/simple"
+        return self._model(SimpleMatchResponse, "GET", path)
 
     def search_intent(self, query: str, *, cloud_consent: bool = False) -> SearchIntentResponse:
         """Filters read from a search text (smart search).

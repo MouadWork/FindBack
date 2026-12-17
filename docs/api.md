@@ -150,6 +150,7 @@ Columns:
 | PUT | `/api/v1/items/{item_id}/secret` | all | sign-in | no | yes | no | 200 |
 | POST | `/api/v1/items/{item_id}/claims` | all | sign-in | no | yes | yes | 201 |
 | POST | `/api/v1/items/{item_id}/matches` | all | public | yes | no | no | 200 |
+| GET | `/api/v1/items/{item_id}/matches/simple` | all | public | no | no | no | 200 |
 | GET | `/api/v1/claims` | all | sign-in | no | no | no | 200 |
 | GET | `/api/v1/claims/{claim_id}` | all | sign-in | no | no | no | 200 |
 | POST | `/api/v1/claims/{claim_id}/decision` | all | sign-in | no | yes | yes | 200 |
@@ -375,8 +376,8 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
 **`POST /search/intent`** (public, rate limited)
 - Body: `{query, cloudConsent?}`.
 - Response: `{keywords, type, category, color, campusArea, source, model, latencyMs}`.
-- Without `cloudConsent: true` the query never goes to the cloud. The keyword parser answers,
-  or a local AI once one is connected.
+- Without `cloudConsent: true` the query never goes to the cloud. A local AI (Ollama) answers
+  when one is configured and ready; otherwise the keyword parser does.
 - Errors: `409 consent_required` for Arabic script without consent.
 - POST keeps the query out of URLs and logs. Nothing is stored.
 
@@ -387,6 +388,12 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
   - `404` if the item is missing
   - `503 matching_unavailable` when no AI provider answers
 - With no candidate, the answer is an empty list and no AI is called.
+- Never replaced by the simple attribute match below: an unavailable AI is reported as such.
+
+**`GET /items/{item_id}/matches/simple`** (public)
+- Response: `{method: "simple_attribute_match", matches: [{itemId, title, score, sameCategory, sharedWords, sameColor, sameCampusArea, daysAfterLoss, datesFit, sharedObjects}]}`.
+- Architecture section 8.5, B1. Deterministic and without AI: compares the same candidates as the ranking (up to 20 open posts of the other type) on public fields only, and says exactly which details agree. `datesFit` is true when the found date is 0 to 30 days after the lost date. `null` means a detail could not be compared. At most 10 results, highest score first.
+- Errors: `404` if the item is missing.
 
 **`POST /ai/ownership-questions`** (sign-in, rate limited)
 - Body: `{title, description?}`. Response: `{questions, source, model, latencyMs}`.

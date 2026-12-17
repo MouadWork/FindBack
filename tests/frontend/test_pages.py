@@ -278,8 +278,11 @@ def test_matching_unavailable_is_said_plainly(backend: FakeBackend) -> None:
     at = view("item_detail", id="a")
     button(at, "Find possible matches").click().run()
     warnings = [w.value for w in no_exceptions(at).warning]
-    assert warnings
-    assert warnings[0].startswith("Matching is unavailable")
+    assert warnings == [
+        "AI ranking is unavailable on this server right now. No result is guessed or invented."
+    ]
+    assert "Compare details (no AI)" in html(at)
+    assert not asked(backend, "GET", "/items/a/matches/simple")  # never run in its place
 
 
 def test_other_matching_errors_are_shown(backend: FakeBackend) -> None:
@@ -317,6 +320,65 @@ def test_ranked_matches_show_only_what_the_backend_returned(backend: FakeBackend
     assert "**Weak match**" in labels
 
 
+def asked(backend: FakeBackend, method: str, path: str) -> bool:
+    return any(r.method == method and r.url.path.endswith(path) for r in backend.requests)
+
+
+def test_the_simple_match_says_what_agrees_and_what_differs(backend: FakeBackend) -> None:
+    backend.simple_matches = {
+        "method": "simple_attribute_match",
+        "matches": [
+            {
+                "itemId": "b",
+                "title": "<b>Earbuds</b> in a case",
+                "score": 9,
+                "sameCategory": True,
+                "sharedWords": ["earbud", "wireless"],
+                "sameColor": False,
+                "sameCampusArea": None,
+                "daysAfterLoss": -2,
+                "datesFit": False,
+                "sharedObjects": ["cell phone"],
+            }
+        ],
+    }
+    at = view("item_detail", id="a")
+    button(at, "Compare details (no AI)").click().run()
+    no_exceptions(at)
+    assert backend.last("GET", "/items/a/matches/simple")
+    assert not asked(backend, "POST", "/items/a/matches")  # the AI is never asked as well
+    assert "##### Simple attribute match (no AI)" in [m.value for m in at.markdown]
+    assert "**3 matching details**" in [m.value for m in at.markdown]
+    assert "&lt;b&gt;Earbuds&lt;/b&gt; in a case" in html(at)  # user text, escaped
+    assert "<b>Earbuds</b>" not in html(at)
+    assert set(texts(at)) >= {
+        "✓ Same category\n✓ Both mention: earbud, wireless\n✓ Both photos show: cell phone",
+        "✗ Different colour\n✗ Dated 2 days before the loss",
+    }
+    assert not [c.value for c in at.caption if c.value.startswith("Ranked by")]
+    button(at, "Open this item").click().run()
+    assert no_exceptions(at).query_params["id"] == "b"
+
+
+def test_no_simple_match_is_not_an_error(backend: FakeBackend) -> None:
+    at = view("item_detail", id="a")
+    button(at, "Compare details (no AI)").click().run()
+    assert "No open post of the opposite type shares enough details" in html(no_exceptions(at))
+    backend.simple_matches = error(404, "not_found")
+    button(at, "Compare details (no AI)").click().run()
+    assert at.error
+
+
+def test_an_ai_ranking_names_where_it_ran(backend: FakeBackend) -> None:
+    backend.matches = {"matches": [{"itemId": "b"}], "source": "LOCAL_SERVER", "model": "m"}
+    at = view("item_detail", id="a")
+    button(at, "Find possible matches").click().run()
+    captions = [c.value for c in no_exceptions(at).caption]
+    assert any(
+        c.endswith("AI suggestions can be wrong: check every detail yourself.") for c in captions
+    )
+
+
 def test_matches_page_lists_open_posts_lost_first(backend: FakeBackend) -> None:
     at = no_exceptions(view("matches"))
     assert "Pick a lost or found post" in at.caption[0].value
@@ -335,11 +397,15 @@ def test_matches_page_without_posts_or_backend(backend: FakeBackend) -> None:
 
 
 @pytest.mark.usefixtures("backend")
-def test_privacy_page_never_claims_a_connected_ai() -> None:
+def test_privacy_page_never_claims_an_ai_is_on_or_off() -> None:
+    """The frontend cannot see the server's AI settings, so it states only the rules."""
     at = no_exceptions(view("privacy"))
     warning = at.warning[0].value
-    assert "No AI provider is connected" in warning
-    assert "**not** connected" in warning
+    assert "**Local AI** (Ollama) runs on the FindBack server itself" in warning
+    assert "private content is never sent to it" in warning
+    page = html(at) + " ".join(m.value for m in at.markdown) + warning
+    for claim in ("is connected", "not connected", "is switched on.", "is live"):
+        assert claim not in page
 
 
 def test_navigation_buttons_on_pages(backend: FakeBackend) -> None:

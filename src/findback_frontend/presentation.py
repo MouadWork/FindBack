@@ -44,6 +44,7 @@ from findback_contracts.limits import (
     TITLE_MAX,
     TITLE_MIN,
 )
+from findback_contracts.matches import SimpleMatch
 from findback_contracts.notifications import NotificationView
 from findback_contracts.ops import DiagnosticsResponse
 from findback_contracts.photos import Region
@@ -107,7 +108,8 @@ ERROR_TEXT: Final[Mapping[str, str]] = {
     "not_found": "This item does not exist or was removed.",
     "validation_failed": "Some fields are not valid. Please check the form.",
     "matching_unavailable": (
-        "Matching needs an AI provider, and none is connected on this server yet."
+        "AI ranking is unavailable on this server right now. "
+        "\u201cCompare details (no AI)\u201d still works."
     ),
     "rate_limited": "Too many requests in a short time. Please wait a minute.",
     "id_or_card_blocked": "Photos of ID documents or bank cards cannot be published.",
@@ -449,8 +451,12 @@ class DiagnosticLine:
 
 _PROVIDER_TEXT: Final[Mapping[ProviderStatus, tuple[str, bool]]] = {
     ProviderStatus.OFF: ("Not configured on this server.", False),
-    ProviderStatus.AVAILABLE: ("Set up and ready. This check never calls it.", False),
-    ProviderStatus.UNAVAILABLE: ("Configured, but the server could not set it up.", True),
+    ProviderStatus.AVAILABLE: ("Set up and ready. This check never runs a model.", False),
+    ProviderStatus.UNAVAILABLE: (
+        "Configured, but not ready: the AI service is not running, does not have the "
+        "configured model, or could not be set up.",
+        True,
+    ),
 }
 
 
@@ -528,3 +534,44 @@ def notification_text(notification: NotificationView) -> str:
     """One plain sentence. The title is user text: show it with ``st.text``, never as HTML."""
     title = short(notification.item_title, 80) or "an item"
     return NOTIFICATION_TEXT[notification.type].format(title=title)
+
+
+# --- simple attribute match (GET /items/{id}/matches/simple) ------------------------------
+
+
+def _days(count: int) -> str:
+    return f"{count} day" if count == 1 else f"{count} days"
+
+
+def simple_match_lines(match: SimpleMatch) -> tuple[list[str], list[str]]:
+    """What agrees and what differs, in plain words, exactly as the server compared it.
+
+    A detail the server could not compare (``None``) is left out of both lists.
+    """
+    agrees: list[str] = []
+    differs: list[str] = []
+    (agrees if match.same_category else differs).append(
+        "Same category" if match.same_category else "Different category"
+    )
+    if match.shared_words:
+        agrees.append(f"Both mention: {', '.join(match.shared_words)}")
+    if match.same_color is not None:
+        (agrees if match.same_color else differs).append(
+            "Same colour" if match.same_color else "Different colour"
+        )
+    if match.same_campus_area is not None:
+        (agrees if match.same_campus_area else differs).append(
+            "Same campus area" if match.same_campus_area else "Different campus area"
+        )
+    days = match.days_after_loss
+    if days is not None:
+        if days == 0:
+            when = "Found on the day it was lost"
+        elif days > 0:
+            when = f"Found {_days(days)} after it was lost"
+        else:
+            when = f"Dated {_days(-days)} before the loss"
+        (agrees if match.dates_fit else differs).append(when)
+    if match.shared_objects:
+        agrees.append(f"Both photos show: {', '.join(match.shared_objects)}")
+    return agrees, differs

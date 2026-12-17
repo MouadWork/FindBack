@@ -107,3 +107,41 @@ def test_without_providers_the_endpoints_use_their_fallbacks(api: TestClient) ->
     assert code(unavailable) == (503, "matching_unavailable")
     unchecked = call(api, "POST", f"/chats/{chat_id}/scam-check", FINDER).json()
     assert unchecked["riskLevel"] is None
+
+
+def test_the_simple_match_works_without_any_ai(api: TestClient) -> None:
+    """Section 8.5, B1: its own endpoint and label; the AI ranking still says unavailable."""
+    found_id = post_item(api, FINDER, expectedDetails=SECRET)
+    lost_id = post_item(
+        api,
+        CLAIMANT,
+        type="lost",
+        title="Black wireless earbuds",
+        description="Lost them in their black case.",
+        campusArea="Library",
+        date="2026-11-27",
+        questions=[],
+        expectedDetails=SECRET,
+    )
+    post_item(api, CLAIMANT, type="lost", title="Blue water bottle", category="other",
+              color="blue", description="", campusArea="Gym", questions=[])  # fmt: skip
+    deleted = post_item(api, CLAIMANT, type="lost", questions=[])  # the same earbuds, gone
+    assert call(api, "DELETE", f"/items/{deleted}", CLAIMANT).status_code == 204
+
+    simple = call(api, "GET", f"/items/{found_id}/matches/simple")
+    assert simple.status_code == 200
+    body = simple.json()
+    assert body["method"] == "simple_attribute_match"
+    assert [match["itemId"] for match in body["matches"]] == [lost_id]
+    match = body["matches"][0]
+    assert match["title"] == "Black wireless earbuds"
+    assert match["sameCategory"] is True
+    assert match["sharedWords"] == ["black", "case", "earbud", "wireless"]
+    assert (match["sameColor"], match["sameCampusArea"], match["daysAfterLoss"]) == (True, True, 1)
+    assert match["datesFit"] is True
+    assert "source" not in body
+    assert "model" not in body
+    assert "marker" not in simple.text
+
+    assert code(call(api, "POST", f"/items/{found_id}/matches")) == (503, "matching_unavailable")
+    assert code(call(api, "GET", "/items/missing/matches/simple")) == (404, "not_found")

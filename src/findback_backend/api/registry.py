@@ -80,7 +80,9 @@ ROUTER_SPECS: tuple[RouterSpec, ...] = (
         name="matches",
         router=matches.router,
         environments=ALL_ENVIRONMENTS,
-        public_routes=frozenset({("POST", "/items/{item_id}/matches")}),
+        public_routes=frozenset(
+            {("POST", "/items/{item_id}/matches"), ("GET", "/items/{item_id}/matches/simple")}
+        ),
     ),
     RouterSpec(name="ai", router=ai.router, environments=ALL_ENVIRONMENTS),
     RouterSpec(name="reports", router=reports.router, environments=ALL_ENVIRONMENTS),

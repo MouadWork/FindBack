@@ -1,8 +1,8 @@
 """Privacy and AI status, stated as they are on this server.
 
-The page never claims an AI feature is live. This frontend cannot see the server's AI
-settings (diagnostics exist in development only), so the wording states the default
-(nothing connected) and what changes when an administrator switches Gemini on.
+The page never claims an AI feature is live or switched off. This frontend cannot see
+the server's AI settings (diagnostics exist in development only), so the wording states
+the rules that hold either way: where each kind of AI runs and what it may receive.
 """
 
 from html import escape
@@ -37,17 +37,21 @@ PHOTO_FLOW = (
 )
 
 AI_STATUS = (
-    "No AI provider is connected unless the server administrator switches on Gemini "
-    "(cloud), which stays off until its key is set. Ollama (local) is **not** connected "
-    "in this version. Without a provider, no data is sent to any AI service."
+    "AI on this server is optional and set up by its administrator. **Local AI** (Ollama) "
+    "runs on the FindBack server itself, so what it reads does not leave the server. "
+    "**Cloud AI** (Google Gemini) stays off until a key is set, and private content is "
+    "never sent to it. With no AI switched on, no data goes to any AI service and every "
+    "feature below still works."
 )
 AI_FEATURES = (
-    "- The automatic **sensitive-photo check** answers *unavailable* (it never uses the "
-    "cloud): your own review is the protection, and ID/card blocking applies when a "
-    "check runs.\n"
-    "- **Matching** needs an AI provider and says so instead of guessing.\n"
-    "- **Smart search** reads your search on the FindBack server with a keyword parser "
-    "(or a local AI, once one is connected). Your search text goes to the cloud AI "
+    "- The automatic **sensitive-photo check** needs a local AI that can read photos; "
+    "without one it answers *unavailable* (it never uses the cloud). Your own review is "
+    "the protection, and ID/card blocking applies when a check runs.\n"
+    "- **Matching**: \u201cCompare details (no AI)\u201d always works and lists exactly "
+    "which public details agree. The AI ranking runs only when an AI is switched on and "
+    "says so instead of guessing.\n"
+    "- **Smart search** reads your search on the FindBack server, with the local AI when "
+    "it is switched on, otherwise with a keyword parser. Your search text goes to the cloud AI "
     "(Google Gemini) only if you tick \u201cAllow cloud AI help for this search\u201d, for "
     "that one search, and only if Gemini is switched on; otherwise the keyword parser "
     "answers. The box is unticked again after every search.\n"
@@ -66,7 +70,8 @@ AI_FEATURES = (
 DEMO_LIMITS = (
     "This is a local demonstration: data lives in the Firebase emulator on this "
     "computer and disappears when it stops. Sign-in uses the emulator's development "
-    "accounts. Real Google sign-in and AI providers need separate approval."
+    "accounts. Real Google sign-in needs separate approval. Local AI and object "
+    "detection are on only if the person running the demo switched them on."
 )
 # A fact about the app, not a promise: no account deletion or data export exists yet
 # (owner decision Q2, docs/pending_decisions.md). Shown in every environment.
@@ -84,8 +89,8 @@ SAFEGUARDS = (
     (
         icons.CARD,
         "ID and card photos",
-        "Blocked when the automatic check runs. It is not connected yet, so please review "
-        "your photo.",
+        "Blocked when the automatic check runs. It needs a local AI that reads photos, so "
+        "please review your photo yourself.",
     ),
     (
         icons.IMAGE,

@@ -110,10 +110,11 @@ def test_an_unreachable_database_and_a_broken_provider_are_problems() -> None:
     assert problems == {"Firestore", "Cloud AI (Gemini)"}
 
 
-def test_available_providers_and_detection_say_they_are_not_called() -> None:
+def test_available_providers_and_detection_say_they_are_not_run() -> None:
+    """The local AI's server is asked which models it has; no model is ever run."""
     lines = diagnostic_lines(report(localAi="available", detection="available"))
     by_title = {line.title: line for line in lines}
-    assert "never calls" in by_title["Local AI"].text
+    assert by_title["Local AI"].text == "Set up and ready. This check never runs a model."
     assert "never runs" in by_title["Object detection"].text
     assert by_title["Local AI"].status == "Available"
 

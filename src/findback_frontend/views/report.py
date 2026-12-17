@@ -97,8 +97,8 @@ ADD_REGION = "Add blur area"
 REMOVE_REGION = "Remove"
 DESCRIBE = "Suggest details from the photo"
 DESCRIBE_UNAVAILABLE = (
-    "Describing a photo needs an AI provider, and none is available on this server. "
-    "Please fill in the details yourself."
+    "Describing a photo needs an AI that reads photos, and none is available on this "
+    "server right now. Please fill in the details yourself."
 )
 TOO_MANY_REGIONS = f"At most {PHOTO_REGIONS_MAX} blur areas. Remove some first."
 PREVIEW_CAPTION = (
@@ -300,8 +300,8 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
         return None
     if check.result is PhotoCheckResult.UNAVAILABLE:
         st.warning(
-            "The automatic privacy check is unavailable (no AI provider is connected). "
-            "Please review the photo yourself before approving it."
+            "The automatic privacy check is unavailable right now (it needs a local AI that "
+            "reads photos). Please review the photo yourself before approving it."
         )
     elif check.result is PhotoCheckResult.SENSITIVE:
         st.warning(check.advice or "This photo may show something private. Blur it first.")

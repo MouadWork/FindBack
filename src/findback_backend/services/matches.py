@@ -1,7 +1,11 @@
-"""Match service: basic AI ranking only (architecture section 8.5, stage M0).
+"""Match service (architecture section 8.5).
 
-There is no ranking without an AI: if none answers, the caller gets
-``503 matching_unavailable``, as in the original.
+* ``rank``: AI ranking (M0). There is no AI ranking without an AI: if none answers,
+  the caller gets ``503 matching_unavailable``, as in the original.
+* ``simple``: the simple attribute match (B1). Deterministic, no AI, its own endpoint
+  and label; it is never returned in place of an AI ranking.
+
+Both use the same candidates: the newest open posts of the opposite type.
 """
 
 from google.cloud import firestore
@@ -10,6 +14,8 @@ from findback_backend.ai.providers.base import AIUnavailableError
 from findback_backend.ai.router import AIRouters
 from findback_backend.ai.tasks.match_rank import rank_matches
 from findback_backend.domain.actor import Actor
+from findback_backend.domain.models import Item
+from findback_backend.matching.simple import simple_matches
 from findback_backend.policies.decision import DenyReason
 from findback_backend.policies.matches import can_request_matches, is_match_candidate
 from findback_backend.repositories.items import ItemRepository
@@ -17,7 +23,7 @@ from findback_backend.services.errors import ServiceError, check
 from findback_contracts.enums import ItemType
 from findback_contracts.errors import ErrorCode
 from findback_contracts.limits import MATCH_CANDIDATES_MAX
-from findback_contracts.matches import MatchResponse
+from findback_contracts.matches import MatchResponse, SimpleMatchResponse
 
 
 class MatchService:
@@ -25,14 +31,22 @@ class MatchService:
         self._ai = ai
         self._items = ItemRepository(client)
 
-    def rank(self, actor: Actor | None, item_id: str) -> MatchResponse:
-        """``POST /items/{id}/matches``. Public (A2); no AI call without a candidate."""
+    def _source_and_candidates(self, actor: Actor | None, item_id: str) -> tuple[Item, list[Item]]:
         source = self._items.get(item_id)
         check(can_request_matches(actor, source))
         assert source is not None  # noqa: S101 (narrowed by the policy)
         opposite = ItemType.FOUND if source.type is ItemType.LOST else ItemType.LOST
         newest = self._items.newest_active(opposite, MATCH_CANDIDATES_MAX)
-        candidates = [item for item in newest if is_match_candidate(source, item)]
+        return source, [item for item in newest if is_match_candidate(source, item)]
+
+    def simple(self, actor: Actor | None, item_id: str) -> SimpleMatchResponse:
+        """``GET /items/{id}/matches/simple``. Public like ``rank``; never calls an AI."""
+        source, candidates = self._source_and_candidates(actor, item_id)
+        return SimpleMatchResponse(matches=simple_matches(source, candidates))
+
+    def rank(self, actor: Actor | None, item_id: str) -> MatchResponse:
+        """``POST /items/{id}/matches``. Public (A2); no AI call without a candidate."""
+        source, candidates = self._source_and_candidates(actor, item_id)
         if not candidates:
             return MatchResponse()
         try:
