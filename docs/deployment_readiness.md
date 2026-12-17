@@ -1,0 +1,85 @@
+# Deployment readiness and production sign-in audit
+
+**Status (2026-12-17): no deployment exists.** Hosting is decision D7 and blocker B5. This document says what the code already enforces for production, what a deployment must provide, and which checks remain after deploying.
+
+Nothing here has been run against a real host.
+
+## 1. What the code already enforces
+
+`FINDBACK_ENV=prod` makes the backend refuse to start unless every point below holds (`src/findback_backend/settings.py`, `_production_problems` and `_signing_key_problems`):
+
+**Firebase and emulators**
+- The Firebase project ID is real, not `demo-*`.
+- No emulator setting is present, neither in `.env` nor in the environment.
+
+**Public addresses**
+- `FINDBACK_FRONTEND_ORIGIN` and `FINDBACK_BACKEND_PUBLIC_URL` are set.
+- Both use **https**, and neither is a loopback address.
+
+**Credentials**
+- The Google OAuth client ID and secret are set, together with `FINDBACK_FIREBASE_WEB_API_KEY`.
+- `FINDBACK_TOKEN_SIGNING_KEY` is at least 32 bytes.
+
+**Object detection**
+- If it is enabled, a model path and a pinned SHA-256 are required.
+
+**Behaviour in production**
+- The dev login router and the Diagnostics route are not mounted. Tests: `tests/architecture/test_routes.py::test_dev_login_does_not_exist_in_production` and `::test_diagnostics_do_not_exist_in_production`.
+- The session cookie is `__Host-findback_session`, which is Secure, HttpOnly, `Path=/` and has no domain.
+- The frontend refuses a non-https `FINDBACK_API_URL` (`src/findback_frontend/config.py`) and reads only the `__Host-` cookie.
+- API responses carry a CSP and `X-Frame-Options`, plus HSTS when the public URL is https (`src/findback_backend/api/middleware.py`).
+- Firestore rules deny every client request (`firestore.rules`). Only the backend's Admin SDK reads and writes.
+
+## 2. What a deployment must provide
+
+| # | Requirement | Why | Source |
+|---|---|---|---|
+| D-1 | **One host** for Streamlit and the backend, behind one HTTPS reverse proxy. `/api/` goes to uvicorn and everything else to Streamlit. | The `__Host-` cookie set by the backend must reach the Streamlit server, so both need the same origin. | Known issue "Production needs the backend and Streamlit on one host" |
+| D-2 | uvicorn with `--no-proxy-headers` and **one worker** | Rate limits and the Gemini daily cap are counted per process. Forwarded headers are never trusted (RL-2). | architecture §7.3; `scripts/run_backend.ps1` |
+| D-3 | Security headers on the **Streamlit** responses, added by the proxy: HSTS, `X-Frame-Options: DENY` or `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` | The project controls the API headers, not Streamlit's (IV-6). | `docs/security.md` IV-6 |
+| D-4 | Streamlit `server.address` and port bound to the proxy only. Keep `enableXsrfProtection = true` and `maxUploadSize = 10`. | Streamlit must never be reached directly. | `.streamlit/config.toml` |
+| D-5 | Google OAuth client: the authorised redirect URI is exactly `<FINDBACK_BACKEND_PUBLIC_URL>/api/v1/auth/google/callback`, and the JavaScript origin is the public origin. | The OAuth callback route | `src/findback_backend/api/routers/auth.py` |
+| D-6 | Secrets come from the host's secret store or environment, never from a committed file. | `.env.example` holds names only | `docs/security.md` section 12 |
+| D-7 | Deploy `firestore.rules` and `firestore.indexes.json` to the real project with `firebase deploy --only firestore`. | Deny-all rules and the query indexes | `firebase.json` |
+| D-8 | **Retention:** Firestore TTL policies, once the owner decides the periods (B6, privacy Q1). | No period may be invented. | `docs/privacy.md` Q1 |
+| D-9 | A shared rate limiter, before running more than one worker. | RL-4 | `docs/security.md` RL-4 |
+| D-10 | Log handling: the access log keeps paths and client addresses (LG-4). Decide where logs go and how long they are kept. | Privacy | `docs/privacy.md` section 7 |
+
+## 3. Production sign-in audit (code review, 2026-12-17)
+
+Reviewed from the code and the existing tests. **Not** verified with a real Google account. That is 6B-2 (B4).
+
+**OAuth start and callback**
+- **Start:** `state`, `nonce` and a PKCE verifier are created and sealed in a short-lived cookie.
+- **Callback:**
+  - `state` is compared in constant time.
+  - The state cookie is deleted on every answer, so it is single use.
+  - A repeated callback parameter is refused.
+  - Any refusal redirects with `303` to `?signin=failed` and creates no session.
+- **ID token:** verified with `check_revoked=True`. `auth_time` must be at most 5 minutes old (architecture §5, D7-3).
+
+**Logout**
+- Sessions are revoked first.
+- A single-use, HMAC-signed logout ticket completes it. The ticket's hash is stored create-only (`authTickets`).
+- Query strings, and so the ticket, are cut from the access log.
+
+**Evidence**
+- 6A scenarios on the Auth emulator.
+- L1 to L8 live (`docs/live_verification.md`).
+- The test suites listed in `docs/security.md` sections 1 and 2.
+
+**Gaps that only a deployment can close**
+- A real consent screen and token exchange.
+- A real client secret.
+- The `__Host-` cookie in a browser over HTTPS.
+- L9 against real Firebase.
+
+See `docs/live_verification.md`, "Still unverified".
+
+## 4. After deploying (manual)
+
+1. Run the live checks L1 to L9 against the deployed project, with approval (`docs/live_verification.md`).
+2. Carry out 6B-2: a real person signs in, signs out and signs in again.
+3. Check every response header in the browser developer tools, for both the API and Streamlit.
+4. Carry out the browser test plan (`docs/browser_test_plan.md`) on the deployed URL.
+5. Record the results in `docs/live_verification.md`.

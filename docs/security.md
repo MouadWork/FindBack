@@ -47,8 +47,8 @@ the uncommitted A2 and A3 documentation changes.
 | 12. Secrets and configuration | 6 | 0 | 0 | 1 |
 | 13. Logging and telemetry | 3 | 0 | 1 | 0 |
 | 14. AI prompt injection and AI privacy | 7 | 1 | 0 | 0 |
-| 15. Dependency security | 3 | 1 | 2 | 0 |
-| **Total** | **72** | **11** | **5** | **2** |
+| 15. Dependency security | 3 | 2 | 1 | 0 |
+| **Total** | **72** | **12** | **4** | **2** |
 
 ## 1. Authentication
 
@@ -252,7 +252,7 @@ OWASP A06 (Vulnerable and Outdated Components) and A08 (Software and Data Integr
 | DS-1 | Dependencies are pinned in `uv.lock`, which holds a SHA-256 hash for each package. Tests check that the lock matches `pyproject.toml`. | Implemented | `uv.lock`; `tests/architecture/test_locked_dependencies.py`; `uv lock --check --offline` (resolved 91 packages, lock unchanged, Phase 8.8 criterion I1) |
 | DS-2 | The test run cannot reach the network except loopback (`--allow-hosts`). Live suites need an explicit opt-in. | Implemented | `pyproject.toml`; `tests/test_network_guard.py`; `tests/architecture/test_infrastructure.py::test_the_test_run_keeps_its_guards`; `tests/architecture/test_live_suite.py` |
 | DS-3 | Optional SDKs (Gemini) are loaded only by their provider, and the app starts with cloud AI off without them. | Implemented | `tests/architecture/test_ai_boundaries.py::test_the_gemini_sdk_is_loaded_only_by_the_gemini_provider`; `tests/backend/api/test_ai_endpoints.py::test_without_the_sdk_the_app_starts_with_cloud_ai_off` |
-| DS-4 | A known-vulnerability scan (for example `pip-audit`). | Open: no scanner is installed, and adding one is a dependency change that needs approval | n/a |
+| DS-4 | A known-vulnerability scan (for example `pip-audit`). | Partial (2026-12-17): `uv audit --frozen` (built into uv 0.13, no new dependency; experimental) checked `uv.lock` against OSV: "no known vulnerabilities … in 90 packages". It was run once by hand; running it regularly is part of the CI decision (DS-5, `docs/pending_decisions.md`) | `docs/pending_decisions.md` section B7 |
 | DS-5 | Continuous integration that runs these checks on every push. | Open: no CI exists; every check is run locally | n/a |
 | DS-6 | Integrity of downloaded model weights (YOLOX). | Partial: built and tested (V2), never exercised with real weights. The model file is read once (at most 256 MB), its SHA-256 is compared in constant time with the pinned `FINDBACK_DETECTOR_MODEL_SHA256`, and only those same bytes are loaded; a missing, oversized, mismatching or unloadable file gives no detector. No weights have been downloaded: that needs licence verification and explicit approval (B1) | `src/findback_backend/vision/factory.py`; `tests/backend/unit/vision/test_onnx_yolox.py::test_a_verified_model_is_loaded_from_the_hashed_bytes`, `::test_an_oversized_model_is_never_hashed_or_loaded`; `tests/backend/unit/vision/test_null_detector.py::test_a_model_whose_checksum_does_not_match_is_never_loaded` |
 
@@ -267,8 +267,8 @@ OWASP A06 (Vulnerable and Outdated Components) and A08 (Software and Data Integr
 3. **Browser hardening headers only on the API (IV-6).** The API sends CSP, `X-Frame-Options`
    and, over HTTPS, HSTS (2026-12-17). Streamlit's own headers are not controlled by this
    project, and no deployment has shown the headers to a real browser.
-4. **No vulnerability scanning and no CI (DS-4, DS-5).** Both need approval: a new tool, and a
-   GitHub change.
+4. **No regular vulnerability scanning and no CI (DS-4, DS-5).** `uv audit` found nothing on
+   2026-12-17 but runs only by hand; CI is a GitHub change that needs approval.
 5. **No audit trail or alerting (LG-4).** uvicorn's access log no longer prints query strings
    (LG-2, 2026-12-17), but it still shows paths and client addresses.
 6. **Documented design limits:**

@@ -2,7 +2,7 @@
 
 Architecture §8.6 (amendment Y1), milestone V6.
 
-**Status: no model is installed and nothing has been measured.** The weights have not been downloaded, because download approval and licence confirmation are still open (blocker B1 in `docs/implementation_progress.md`). Every result field below says **Not measured**. Fill it in only from a report written by `findback_backend.tools.evaluate_detector` (see `docs/detector_evaluation.md`), and keep that report with the card.
+**Status: no model is installed and nothing has been measured.** The weights have not been downloaded. The licence review is done (`docs/yolox_licence_review.md`), but the download decision is still open (blocker B1 in `docs/implementation_progress.md`). Every result field below says **Not measured**. Fill it in only from a report written by `findback_backend.tools.evaluate_detector` (see `docs/detector_evaluation.md`), and keep that report with the card.
 
 ## 1. Model details
 
@@ -14,10 +14,10 @@ Architecture §8.6 (amendment Y1), milestone V6.
 | Output used | Raw grid output over strides 8, 16 and 32. Score = objectness × class score. Class-aware NMS at IoU 0.45. |
 | Runtime | OpenCV DNN (`cv2.dnn.readNetFromONNX`), local CPU. No new dependency. |
 | File format | ONNX. The path comes from `FINDBACK_DETECTOR_MODEL_PATH`. The SHA-256 is pinned in `FINDBACK_DETECTOR_MODEL_SHA256` and checked before loading. |
-| Version and checksum | **Not chosen.** It will be the SHA-256 of the one approved file. |
-| Code licence | **Unverified.** The YOLOX code is believed to be Apache-2.0. This must be read at the source (B1). |
-| Weights licence | **Unverified.** The released YOLOX-Tiny weights and any ONNX export must be checked separately from the code (B1). |
-| Training data | COCO (as released by the YOLOX authors). **Terms unverified** (B1). FindBack did no training or fine-tuning. |
+| Version and checksum | Candidate: `yolox_tiny.onnx` from release `0.1.1rc0` (20,219,662 bytes). The authors publish no checksum, so the SHA-256 is computed and pinned after the one approved download (`docs/yolox_licence_review.md`). |
+| Code licence | Apache-2.0, verified at the source on 2026-12-17 ("Copyright (c) 2021-2022 Megvii Inc."). |
+| Weights licence | **No explicit statement by the authors.** The weights are assets of the Apache-2.0 repository's release. Treating them as Apache-2.0 is an interpretation that awaits the owner's decision (B1). |
+| Training data | COCO, as used by the YOLOX authors. The annotations are CC BY 4.0 (attribute COCO); the images fall under Flickr's terms. FindBack did no training or fine-tuning. |
 | Excluded alternatives | AGPL or GPL models, for example the Ultralytics family (§8.6). |
 
 ## 2. Intended use

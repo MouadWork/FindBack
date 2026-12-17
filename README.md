@@ -31,6 +31,12 @@ The approved design is in [docs/architecture.md](docs/architecture.md). Work pro
 
 A local demonstration (Firebase emulators, FastAPI on uvicorn, Streamlit) is described in [docs/demo.md](docs/demo.md). No AI provider is connected.
 
+Before a release:
+- [docs/deployment_readiness.md](docs/deployment_readiness.md): what production enforces and what a deployment must add.
+- [docs/browser_test_plan.md](docs/browser_test_plan.md): the manual browser checks.
+- [docs/pending_decisions.md](docs/pending_decisions.md): the decisions only the owner can make.
+- [docs/yolox_licence_review.md](docs/yolox_licence_review.md): the YOLOX licence findings (V0).
+
 ## Measurements (2026-12-17, after the completion directive)
 
 These figures were re-measured on branch `phase-11` (base commit `203f593`) with all the

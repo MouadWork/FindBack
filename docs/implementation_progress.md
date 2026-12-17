@@ -6,8 +6,9 @@ nothing is called done, tested or verified without a run that shows it.
 
 - **Last updated:** 2026-12-17
 - **Branch:** `phase-11` (PR #1 stays open and unmerged). Base commit `203f593`.
-- **State of this work:** committed locally on `phase-11` as the seven commits of section 7
-  (approved by the owner), **not pushed**. Pushing and merging need separate approval.
+- **State of this work:** the seven commits of section 7 were pushed to `origin/phase-11` on
+  2026-12-17 with approval (PR #1 stays unmerged). The documents of section 3a are in one
+  further local documentation commit, approved and not pushed.
 
 ## 1. Batches
 
@@ -171,12 +172,12 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 **Requires the owner's approval**
 | ID | Blocker | Effect |
 |---|---|---|
-| B1 | **YOLOX licences and weight download (V0).** The YOLOX code licence (believed Apache-2.0), the licence of the released YOLOX-Tiny weights and of any ONNX export, and the COCO terms must be read at the source (Megvii-BaseDetection/YOLOX, cocodataset.org). Then one download must be approved, its SHA-256 pinned in `FINDBACK_DETECTOR_MODEL_SHA256`, and OpenCV DNN compatibility checked. No network access was used. | Detection is `unavailable` everywhere; no model-card result can be measured; the opt-in `ml/` tests need a model. |
+| B1 | **YOLOX weight download (V0).** *Licence review done on 2026-12-17* (`docs/yolox_licence_review.md`). The code is Apache-2.0. The weights have no explicit licence of their own: they are release assets of the Apache-2.0 repository, published without a checksum. COCO annotations are CC BY 4.0 and the images fall under Flickr's terms. The owner must accept that interpretation and approve one download, of `yolox_tiny.onnx`, 0.1.1rc0, 20,219,662 bytes. Then the SHA-256 is pinned and OpenCV DNN compatibility is checked. No weights were downloaded. | Detection is `unavailable` everywhere; no model-card result can be measured; the opt-in `ml/` tests need a model. |
 | B3 | **Live AI.** Gemini or Ollama may be called only with approval (plus credentials, see below). | Photo check, describe, matching and scam check have never run against a real model. |
-| B7 | **Vulnerability scanner and CI (DS-4, DS-5).** A new tool and a GitHub change. | No dependency scan; checks run only locally. |
+| B7 | **Regular scanning and CI (DS-4, DS-5).** `uv audit` (built in, no new dependency) found no known vulnerabilities on 2026-12-17. Running it regularly, and a CI workflow, is a GitHub change: see the draft in `docs/pending_decisions.md`. | Checks run only locally. |
 | Q2 | **Account deletion and export (privacy Q2).** A product decision. | No such feature exists. |
 | Q7 | **AI consent for matching and "Suggest details" when Gemini is on (privacy Q7).** A design decision. | The approved design sends public data to the cloud without a per-use consent. |
-| — | **Push and merge.** | The seven commits of section 7 are local only; PR #1 and `main` are unchanged. |
+| — | **Push and merge.** | PR #1 stays unmerged; `main` is unchanged. The section 3a documentation commit is local only. |
 
 **Requires the owner's manual browser verification**
 | ID | Blocker | Effect |
@@ -197,6 +198,15 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 |---|---|---|
 | B2 | A consented, labelled set of campus photos (decision D6), labelled as in `docs/detector_evaluation.md`. | No accuracy, precision, recall or latency may be claimed. |
 
+## 3a. Work after the push (2026-12-17)
+
+- **Push:** `phase-11` was pushed to `origin`, fast-forward `203f593..4481669`, without force. `main` is unchanged, and PR #1 was not merged.
+- **V0 licence review:** `docs/yolox_licence_review.md`, read from the primary sources (the YOLOX LICENSE, README and ONNX demo; the GitHub release API; the COCO terms source). `docs/model_card.md` was updated with what was verified.
+- **Deployment readiness and production sign-in audit:** `docs/deployment_readiness.md`. It covers the production settings the code enforces, ten deployment requirements, a code review of the OAuth and logout path, and the post-deployment checks.
+- **Browser test preparation:** `docs/browser_test_plan.md` covers navigation, every page, layout widths, the keyboard, reduced motion and the post-deployment repeat.
+- **Privacy and other decisions:** `docs/pending_decisions.md` (B1, Q1/B6, Q2, Q7, B3, B7), with options and recommendations. Nothing there is decided.
+- **Dependency scan:** `uv audit --frozen`, no findings in 90 packages; `uv.lock` unchanged. `docs/security.md` DS-4 is now Partial (totals 72 / 12 / 4 / 2).
+
 ## 4. Remaining work (not blocked)
 
 None that can be done without one of the items in section 3. Minor known gaps are listed in
@@ -204,8 +214,7 @@ None that can be done without one of the items in section 3. Minor known gaps ar
 
 ## 5. Exact next task
 
-The owner decides whether to push the seven local commits to `origin/phase-11` (PR #1).
-Then the owner decides B1, so V0 and the V6 measurements can run.
+The owner decides B1 (`docs/yolox_licence_review.md`, section 5), so V0 and the V6 measurements can run. The other owner decisions are in `docs/pending_decisions.md`. The manual browser checks are in `docs/browser_test_plan.md`.
 
 ## 6. Finalization audit (2026-12-17)
 
@@ -247,7 +256,7 @@ Then the owner decides B1, so V0 and the V6 measurements can run.
   - Person boxes are never stored.
   - Clients cannot send detections (architecture test).
 
-## 7. Commits (made locally 2026-12-17, not pushed)
+## 7. Commits (made 2026-12-17, pushed to `origin/phase-11` with approval)
 
 In this order, each leaving the suite green on its own as far as the files allow.
 
