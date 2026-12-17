@@ -6,9 +6,9 @@ nothing is called done, tested or verified without a run that shows it.
 
 - **Last updated:** 2026-12-17
 - **Branch:** `phase-11` (PR #1 stays open and unmerged). Base commit `203f593`.
-- **State of this work:** the seven commits of section 7 and the documentation commit of
-  section 3a (`bbf2b83`) were pushed to `origin/phase-11` on 2026-12-17 with approval. PR #1
-  stays unmerged. The work of section 3b is committed locally and not pushed.
+- **State of this work:** everything up to `a620c1f` (sections 3a to 3c) is pushed to
+  `origin/phase-11`. The release-readiness pass (section 3d) is committed locally and not
+  pushed, because the directive says not to push without approval. PR #1 stays unmerged.
 
 ## 1. Batches
 
@@ -19,7 +19,7 @@ nothing is called done, tested or verified without a run that shows it.
 | 3 | Detection pipeline and backend integration (V3) | Done |
 | 4 | Detection review interface (V4) | Done |
 | 5 | Matching and AI integration (V5/M5) | M5 done. M1 to M4 and B1 stay unapproved; live Gemini and Ollama are blocked (B3) |
-| 6 | Professional Streamlit redesign | Done (AppTest-verified; no browser check, B5) |
+| 6 | Professional Streamlit redesign | Done. AppTest plus one automated headless-Chrome run (section 3c). Other browsers and real devices are unchecked |
 | 7 | Claims, chat, notifications, authentication | Audited, with fixes (section 2). Google sign-in over HTTPS is blocked (B4); account deletion and export need a decision (privacy Q2) |
 | 8 | Security, privacy, production infrastructure | Done where no approval is needed: headers, access log, privacy wording, write rate limit (RL-5), Q8 answered. Retention (B6), scanner and CI (B7) and deployment (B5) are blocked |
 | 9 | Page-to-backend integration review | Done (section 2) |
@@ -244,6 +244,52 @@ Nothing in this section is done. Each blocker is listed under what it needs.
   - `known_issues.md`, `live_verification.md` and `README.md`: the browser results.
   - Notification ownership: a stranger marking a notification read gets 404 (`tests/backend/integration/test_notifications.py`).
   - Every write the frontend sends carries an `Idempotency-Key`. A double click on "Send my claim" created one claim in Chrome.
+
+## 3d. Release-readiness pass (2026-12-17, local commits)
+
+**Dependency audit.** `uv audit --frozen` (network allowed for this command only): "Found no known vulnerabilities and no adverse project statuses in 90 packages". `uv.lock` is unchanged. No upgrade was needed, so direct and transitive dependencies did not have to be told apart.
+
+**Defects found and fixed.** Each has a regression test.
+- **Secrets in the startup refusal (`8f43785`):** an unsafe configuration stops the backend with a pydantic error whose text echoed the raw inputs. Its truncated tail printed the Gemini key's value in a test with dummy values. The settings now hide input values (SE-1).
+- **TTL could never delete idempotency records (`20529d0`):** Firestore TTL acts only on timestamp fields, and `expiresAt` was a number. It is now a timestamp; older records are still read. Checked on the emulator.
+- **Developer wording shown to users (`8938431`, D-15):** "Start the backend and try again" and "Backend offline" are now user-facing. Checked in Chrome with the backend stopped (E-1).
+- **No log handler for the app (`399b939`, D-10):** added `deploy/uvicorn-logging.json`, tested through `uvicorn.Config`. The query-string filter still applies.
+
+**Reviewed, no change needed.**
+- **YOLOX decoding:** it matches the reference pipeline (letterbox, grids, exp sizes, objectness × class score, class-aware NMS at 0.45, un-scaling). Boxes refer to the decoded, upright image.
+- **Uploads:** the format is sniffed from content, the pixel count is checked before decoding, metadata is dropped and the orientation applied.
+- **Firestore rules:** deny all.
+- **API validation errors:** only error kinds are logged, and the answer is a fixed message.
+- **Notifications:** a stranger gets 404.
+- **Duplicate writes:** every write carries an idempotency key.
+- **Production diagnostics:** the route is not mounted.
+- **Profile and registration:** the original app has neither page; an account is created at first Google sign-in, so this is parity.
+
+**Status by area.** The column headings mean:
+- **Implemented:** the code exists.
+- **Tested:** automated tests cover it.
+- **Seen in a browser:** the automated Chrome run of section 3c or E-1. A person has not repeated it.
+- **Production:** nothing has been deployed, so no row is production-verified.
+
+| Area | Implemented | Tested | Seen in a browser | Blocked by |
+|---|---|---|---|---|
+| Dev sign-in, sessions, logout | Yes | Yes (unit, emulator) | Yes | — |
+| Google sign-in over HTTPS | Yes | Partly (L1 to L8 live, emulator) | No | B4, B5 |
+| Browse, keyword smart search | Yes | Yes | Yes | — |
+| Smart search with cloud AI | Yes | Fakes only | Consent path only | B3 |
+| Lost and found reports, photo review, blur | Yes | Yes | Yes | — |
+| Automatic photo check, Suggest details | Yes | Fakes only | "Unavailable" path | B3 |
+| Object detection (YOLOX) | Yes, off by default | Synthetic outputs | "Off" path | B1 |
+| Matching | Yes | Fakes only | "Unavailable" path | B3 |
+| Claims, chats, hand-over, block | Yes | Yes | Yes | — |
+| Notifications | Yes | Yes | Yes | Retention: B6 |
+| My posts: edit, return, delete | Yes | Yes | Yes | — |
+| Privacy page | Yes | Yes | Yes | — |
+| Account deletion and export | No | — | — | Q2 |
+| Retention (TTL) | Fields ready | Yes (field type) | — | B6 |
+| Logging for production | Config file | Yes | — | Where logs are kept: B6 |
+| Proxy, HTTPS, `__Host-` cookie, HSTS | Requirements written | Cookie and headers in tests | No | B5 |
+| CI and regular scanning | Draft only | — | — | B7 |
 
 ## 4. Remaining work (not blocked)
 

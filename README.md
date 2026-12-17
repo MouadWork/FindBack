@@ -32,7 +32,7 @@ The approved design is in [docs/architecture.md](docs/architecture.md). Work pro
 A local demonstration (Firebase emulators, FastAPI on uvicorn, Streamlit) is described in [docs/demo.md](docs/demo.md). No AI provider is connected.
 
 Before a release:
-- [docs/deployment_readiness.md](docs/deployment_readiness.md): what production enforces and what a deployment must add.
+- [docs/deployment_readiness.md](docs/deployment_readiness.md): what production enforces, what a deployment must add, and the production start commands (with `deploy/uvicorn-logging.json`). No deployment exists yet.
 - [docs/browser_test_plan.md](docs/browser_test_plan.md): the browser checks and the results of the Chrome run on 2026-12-17.
 - [docs/pending_decisions.md](docs/pending_decisions.md): the decisions only the owner can make.
 - [docs/yolox_licence_review.md](docs/yolox_licence_review.md): the YOLOX licence findings (V0).

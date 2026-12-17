@@ -54,6 +54,15 @@ No such feature exists.
 
 Enabling Gemini needs an API key and approval of the provider terms (privacy Q3). Enabling Ollama needs a local installation. Both are off today.
 
+- **Today, without any change:** with no Gemini key and no Ollama model set, nothing is ever sent to an AI. Photo check, describe and matching answer "unavailable", and smart search uses the keyword parser.
+- **Recommendation for the release:** keep both off, and set `FINDBACK_AI_PROVIDERS_ENABLED=false` explicitly in production. A key added to the host later by mistake then still sends nothing.
+- **If Gemini is enabled later**, in this order:
+  1. decide Q7 (recommended: option b, consent per use);
+  2. approve the provider terms (privacy Q3);
+  3. set a daily cap (`FINDBACK_GEMINI_DAILY_CAP`);
+  4. run the live check with approval (`docs/live_verification.md`).
+- **Ollama:** the app does not call it yet: no models are chosen, and that choice needs its own approval. Nothing to decide for the release.
+
 ## B7: dependency scanning and CI
 
 **Dependency scanning (DS-4)**

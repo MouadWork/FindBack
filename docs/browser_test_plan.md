@@ -108,6 +108,7 @@ Each fix has a regression test, and each was confirmed in Chrome afterwards.
 | D-11 | At 768 px and below, the collapsed-sidebar button covered the breadcrumb, and it was nearly invisible on the dashboard hero (L-1). | The page starts below the button. | `e9938e8` |
 | D-12 | With the sidebar open at 768–1000 px, columns stayed side by side in a main area under 640 px wide. Filters read "Lo" and "All c", and text spilled out of the Privacy panels (L-1). | Columns stack by the main area's own width. | `e9938e8` |
 | D-13 | The "UNREAD NOTIFICATIONS" stat label ran past its card at 768 px (L-1). | Stat cards stack their icon on narrow screens, and labels wrap. | `e9938e8` |
+| D-15 | With the backend stopped, the pages said "Start the backend and try again" and the sidebar said "Backend offline". That is developer wording, and production users would see it too (found in an extra check, section 6.4). | "The FindBack server cannot be reached right now. Please try again in a moment." and "Server unreachable". | `8938431` |
 | D-14 | The designed current-page style (blue bar, white label) never applied. Its CSS waited for `aria-current="page"`, which Streamlit 1.68 does not set: the current link differs only by a generated class. The current page had only Streamlit's faint background (N-2). | The app wraps the current page's link in a container keyed `fb-nav-current`, and the theme styles that. Rechecked on Dashboard, Browse, Claims and Privacy. | `7dea1dc` |
 
 ### 6.3 Workflow results
@@ -139,6 +140,7 @@ Pages and navigation, from the same run:
 | L-2 | **PASS** | 200 % zoom, emulated as a 640 px viewport at scale 2, on Dashboard, Browse, Report and Claims: no overflow and no exception. |
 | L-3 | **PASS** | On Browse, Tab reached "Skip to main content", every sidebar link, Sign out, the search box, the consent box and its help, the type control, Category, Status, Campus area, "Clear filters" and every "View details", in that order. Every focused element showed a visible focus ring. Only "All" of the Lost/Found/All control took a Tab stop; the others are reached with the arrow keys (Streamlit's widget). |
 | L-4 | **PASS** | With `prefers-reduced-motion: reduce`, 0 elements had a transition or animation. Without it, 19 did. |
+| E-1 | **PASS** (after D-15) | Backend stopped, Streamlit running, as a guest: all 11 pages rendered with no exception, no horizontal scroll and no console error. Browse, the dashboard and the item page showed the unreachable message. The dashboard showed no counts at all, rather than zeros. The pages that need sign-in showed the sign-in prompt. Not checked: a signed-in session while the backend goes down. |
 | L-5 | **PASS** | No console error came from FindBack's markup. Seen and not counted: 404s for `/<page>/_stcore/health` and `/_stcore/host-config` (Streamlit's own client checking base paths on a deep link), and "connection refused" while the frontend was being restarted. |
 
 ### 6.5 Not covered by this run
