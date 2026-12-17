@@ -39,7 +39,7 @@ Before a release:
 
 ## Measurements (2026-12-17, after the completion directive)
 
-These figures were re-measured on branch `phase-11` at commit `e6ef52c`, after the browser-run fixes
+These figures were re-measured on branch `phase-11` at commit `76358dd`, after the release-readiness pass
 (see [docs/implementation_progress.md](docs/implementation_progress.md), section 3c). They replace the Phase 13
 figures (A7, A8), which were measured on `203dc2f`.
 
@@ -52,7 +52,7 @@ Coverage uses the configuration in `pyproject.toml`:
 
 | Scope | Offline suite only | Offline + emulator suites |
 |---|---|---|
-| **Total** (8,234 statements, 1,710 branches) | **94.76%** | **99.64%** |
+| **Total** (8,246 statements, 1,712 branches) | **94.77%** | **99.64%** |
 | `src/findback_backend` | — | 99.95% |
 | `src/findback_frontend` | — | 99.64% |
 | `src/findback_contracts` | — | 100.00% |
@@ -71,7 +71,7 @@ their tests run against Firestore on the emulators.
 - `src/findback_backend/api/access_log.py` (96.30%: a record whose arguments are neither a
   tuple nor a mapping, which `logging` does not produce)
 - `src/findback_backend/repositories/notifications.py` (95.00%)
-- `src/findback_frontend/streamlit_app.py` (98.92%: a navigation group with no page, which
+- `src/findback_frontend/streamlit_app.py` (98.94%: a navigation group with no page, which
   cannot happen with the current pages)
 - `src/findback_frontend/views/diagnostics.py` (96.49%), `views/browse.py` (98.61%),
   `views/report.py` (98.80%)
@@ -79,11 +79,11 @@ their tests run against Firestore on the emulators.
 Commands (PowerShell; keep the data file outside the repository):
 
 ```powershell
-# 1. Offline suite (3,425 passed)
+# 1. Offline suite (3,437 passed)
 $env:COVERAGE_FILE = "<folder outside the repo>\coverage.offline"
 python -m uv run --no-sync pytest -q --cov --cov-report= tests --ignore=tests/architecture/test_live_rehearsal.py
 
-# 2. Emulator suite (252 passed), written to a second data file
+# 2. Emulator suite (254 passed), written to a second data file
 $env:COVERAGE_FILE = "<folder outside the repo>\coverage.integration"
 firebase emulators:exec --only firestore,auth --project demo-findback-test "python -m uv run --no-sync pytest -m integration tests/backend/integration --cov --cov-report="
 
@@ -109,12 +109,12 @@ architecture section 10 and was not changed.
 
 | Figure | Result |
 |---|---|
-| **Application source** (the figure for the >90% requirement and the 95% target) | **99.49%** (13,840 of 13,911 code lines) |
-| **Application + tests** | **99.81%** (37,912 of 37,983 code lines) |
+| **Application source** (the figure for the >90% requirement and the 95% target) | **99.49%** (13,853 of 13,924 code lines) |
+| **Application + tests** | **99.81%** (38,047 of 38,118 code lines) |
 
 - **Application source:** 178 Python files. The only other code is two PowerShell scripts
   (61 lines) and `firestore.rules` (10 lines).
-- **Tests:** 149 Python files (24,072 lines).
+- **Tests:** 150 Python files (24,194 lines).
 
 **Limitations:**
 - **`tests_live/` is counted as application source.** The script treats only `tests/` as test

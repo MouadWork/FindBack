@@ -265,6 +265,15 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 - **Production diagnostics:** the route is not mounted.
 - **Profile and registration:** the original app has neither page; an account is created at first Google sign-in, so this is parity.
 
+**Final checks (2026-12-17, at `76358dd`):**
+- Offline suite: 3,437 passed.
+- Emulator suite: 254 passed.
+- Coverage: 94.77% offline, 99.64% combined.
+- Python share: 99.49% of application code, 99.81% with tests.
+- Ruff, format and strict mypy (315 files) are clean, and so is `git diff --check`.
+- The API documentation test passes.
+- The original project has 0 changes.
+
 **Status by area.** The column headings mean:
 - **Implemented:** the code exists.
 - **Tested:** automated tests cover it.
