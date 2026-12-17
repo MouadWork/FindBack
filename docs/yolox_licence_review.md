@@ -13,6 +13,7 @@ Architecture §8.6, amendment Y1, milestone V0. Researched on 2026-12-17 from th
 | YOLOX code | `LICENSE` in `github.com/Megvii-BaseDetection/YOLOX` (main) | "Apache License, Version 2.0, January 2004". "Copyright (c) 2021-2022 Megvii Inc. All rights reserved." | Permissive and compatible with this project. FindBack does not copy YOLOX code. It reimplements the documented pre- and post-processing (`src/findback_backend/vision/onnx_yolox.py`). |
 | YOLOX-Tiny weights | README benchmark table and `demo/ONNXRuntime` README | `yolox_tiny.pth` and `yolox_tiny.onnx` are published as assets of release `0.1.1rc0`, a GitHub **pre-release** of 2021-08-18. | No separate licence or terms for the weights appear in the README, the ONNX README or the release page. The only licence in the repository is Apache-2.0. Whether that licence covers the release assets is **not stated by the authors**. That is an interpretation the owner must accept or reject. |
 | ONNX file | GitHub API, release `0.1.1rc0` | Asset `yolox_tiny.onnx`, size **20,219,662 bytes**, created 2021-08-18T12:34:15Z. The `digest` field is `null`. | The authors publish **no checksum**. The SHA-256 must be computed after one download over HTTPS from the URL below and then pinned. |
+| Weights licence, upstream discussion (checked 2026-12-17) | Issues [#1865](https://github.com/Megvii-BaseDetection/YOLOX/issues/1865) (opened 2026-03-31) and [#1915](https://github.com/Megvii-BaseDetection/YOLOX/issues/1915) (opened 2026-11-02) | Both ask whether the official 0.1.1rc0 checkpoints are covered by Apache-2.0. Both are open, with 4 comments each, all of them further questions. **No maintainer has answered.** | The weights' licence is **explicitly unresolved upstream**. It must not be assumed to follow the code licence. |
 | Training data: COCO annotations | `cocodataset.org` terms (`dataset/termsofuse.htm` in `cocodataset/cocodataset.github.io`) | "licensed under a Creative Commons Attribution 4.0 License" | CC BY 4.0 requires attribution. The model card should credit COCO. |
 | Training data: COCO images | same page | "The COCO Consortium does not own the copyright of the images. Use of the images must abide by the Flickr Terms of Use. The users of the images accept full responsibility for the use of the dataset…" | FindBack never downloads or distributes COCO images. Whether weights trained on them carry any obligation is an **open legal question** that the sources do not answer. |
 | Excluded alternatives | Architecture §8.6 | AGPL and GPL models, for example Ultralytics, are excluded. | Unchanged. |
@@ -28,7 +29,7 @@ Architecture §8.6, amendment Y1, milestone V0. Researched on 2026-12-17 from th
 - **Input size:** 416 matches `YOLOX_TINY_INPUT`.
 - **Grid rows:** strides 8/16/32 give 3,549 rows, the shape the decoder expects.
 - **Normalisation:** the 0.1.1rc0 release notes say the mean/std normalisation was removed ("This will make the old weights incompatible"). That matches the decoder's raw BGR 0–255 input. Use only 0.1.1rc0 weights, never the "legacy" `yolox_tiny_32dot8.pth`.
-- **To confirm on the real file:** whether this ONNX export holds raw grid outputs (the decoder's assumption) or decodes inside the graph. Any mismatch makes the detector report `unavailable`, never wrong boxes as if valid. The compatibility check in section 4 settles it.
+- **To confirm on the real file:** whether this ONNX export holds raw grid outputs (the decoder's assumption) or decodes inside the graph. A wrong output shape or non-finite values give `unavailable`. An in-graph decode keeps the same shape, so the decoder also rejects any candidate whose centre is more than 8 cells from its own grid cell (pixel coordinates, not offsets) and reports `unavailable` instead of misplaced boxes. This guard is tested only on synthetic outputs. The compatibility check in section 4 settles it on the real file.
 
 ## 3. Licence compatibility conclusion
 
@@ -36,17 +37,24 @@ Architecture §8.6, amendment Y1, milestone V0. Researched on 2026-12-17 from th
 - Compatible (Apache-2.0).
 
 **Weights**
-- Compatible **only if** the owner accepts that weights published as assets of an Apache-2.0 repository by its authors are offered under that licence.
-- The authors do not say so explicitly, and they publish no checksum.
+- **Unresolved.** The authors state no licence for the weights and publish no checksum.
+- Users have asked publicly since March 2026, and no maintainer has answered.
+- Treating the weights as Apache-2.0 is an assumption, not a finding.
 
 **Training data**
 - COCO annotations are CC BY 4.0: attribute COCO.
 - The status of weights trained on Flickr-licensed images is not settled by any source read here.
 
-**Recommendation for the owner's decision**
-- Acceptable for a **non-commercial university project**, with attribution to Megvii (YOLOX, Apache-2.0) and to COCO (CC BY 4.0).
-- Revisit before any commercial use.
-- This is a recommendation, not a legal ruling.
+**Options for the owner** (a recommendation, not a legal ruling)
+
+| Option | What it means | Risk |
+|---|---|---|
+| A. Keep detection off | Ship with `NullDetector`. Every detection feature already degrades to "unavailable", and the app is complete without it. | None. The cost is no object hints. |
+| B. Use the official weights for local, non-commercial evaluation only | Download once, keep the file outside the repository and never redistribute it. Attribute Megvii and COCO. Detection stays off in any deployment until the licence is clarified. | Low: private use of a publicly offered file, but the licence is unconfirmed. |
+| C. Use the official weights in a deployment | As B, but with detection switched on for users. | The licence for that use is unconfirmed. The uncertainty is greater for anything beyond a course project. |
+| D. Train our own weights with the Apache-2.0 code | Needs a dataset with clear terms, GPU time and a new evaluation. | It is a large piece of work, and COCO itself carries the image-terms question. |
+
+**Recommendation:** A for the release, and B if the owner wants real measurements for the model card. Ask the maintainers, for example in issue #1915, before choosing C.
 
 ## 4. What happens after approval (V0 checklist)
 
@@ -61,9 +69,9 @@ Architecture §8.6, amendment Y1, milestone V0. Researched on 2026-12-17 from th
 
 ## 5. Decision needed from the owner (B1)
 
-Approve or refuse:
+Choose an option from section 3. For option B, the approval would read:
 
-> Download `yolox_tiny.onnx` (release 0.1.1rc0, 20,219,662 bytes) once from the URL above, accepting that the weights are used under the repository's Apache-2.0 licence, with attribution to Megvii and COCO, for this non-commercial project.
+> Download `yolox_tiny.onnx` (release 0.1.1rc0, 20,219,662 bytes) once from the URL above, keep it outside the repository and never redistribute it, and use it only locally to evaluate the detector. Detection stays off in any deployment until the weights' licence is clarified.
 
 ## Sources
 

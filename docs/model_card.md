@@ -16,7 +16,7 @@ Architecture §8.6 (amendment Y1), milestone V6.
 | File format | ONNX. The path comes from `FINDBACK_DETECTOR_MODEL_PATH`. The SHA-256 is pinned in `FINDBACK_DETECTOR_MODEL_SHA256` and checked before loading. |
 | Version and checksum | Candidate: `yolox_tiny.onnx` from release `0.1.1rc0` (20,219,662 bytes). The authors publish no checksum, so the SHA-256 is computed and pinned after the one approved download (`docs/yolox_licence_review.md`). |
 | Code licence | Apache-2.0, verified at the source on 2026-12-17 ("Copyright (c) 2021-2022 Megvii Inc."). |
-| Weights licence | **No explicit statement by the authors.** The weights are assets of the Apache-2.0 repository's release. Treating them as Apache-2.0 is an interpretation that awaits the owner's decision (B1). |
+| Weights licence | **Unresolved.** The authors make no statement, and upstream issues #1865 and #1915, which ask exactly this, have no maintainer answer (checked 2026-12-17). It is not assumed to follow the code's Apache-2.0 licence. The options are in `docs/yolox_licence_review.md`, section 3 (B1). |
 | Training data | COCO, as used by the YOLOX authors. The annotations are CC BY 4.0 (attribute COCO); the images fall under Flickr's terms. FindBack did no training or fine-tuning. |
 | Excluded alternatives | AGPL or GPL models, for example the Ultralytics family (§8.6). |
 
