@@ -16,6 +16,8 @@ Never copy cookie values or tokens into the record.
 
 Start the Firebase emulators, the backend and Streamlit as in `docs/demo.md`. Optionally seed demo data with `scripts/seed_demo_data.py`. Open `http://localhost:8501`.
 
+**Launch smoke check (2026-12-17, no browser):** these commands were run unchanged. `run_backend.ps1` started the emulators and uvicorn. `GET /api/v1/health` and `GET /api/v1/ready` answered 200. The seed script created 12 demo items. `run_frontend.ps1` started Streamlit: `/` and `/_stcore/health` answered 200, and the dev login form answered 200. This shows only that the servers start and answer. It is not a browser test, and no step below has been carried out.
+
 ## 1. Session and sign-in (U2, U4)
 
 Follow `docs/live_verification.md`, section "Manual browser check for U2 and U4".
@@ -42,6 +44,23 @@ Follow `docs/live_verification.md`, section "Manual browser check for U2 and U4"
 | P-8 | Chats | Send a message from two browsers (two accounts) | Messages appear within the polling interval. The status pill and the hand-over timeline update after Block or Mark returned. |
 | P-9 | Notifications | With new and read notifications | "New" and "Earlier" groups, a type label with a colour, a dot on unread items. Open and "Mark all as read" work. |
 | P-10 | Privacy and Diagnostics | Open them | The text matches what the app does. Diagnostics shows status labels only. |
+
+## 3a. End-to-end workflows (two accounts)
+
+Use two browser profiles (or one normal and one private window), each signed in through "Sign in (local demo)" with a different name: **Finder** and **Owner**.
+
+| # | Workflow | Steps | Expected |
+|---|---|---|---|
+| W-1 | Sign-in and logout | Follow section 1, steps 1 to 5 | The sidebar changes between "Browsing as a guest" and "Signed in as", and back. |
+| W-2 | Browse and smart search | As a guest, search "earbuds", then type "red keys" and press "Smart search" | Keyword results appear. Smart search says the server's keyword parser read the search, not an AI. Arabic text without the consent box is refused with an explanation. |
+| W-3 | Lost report | Owner: report a **lost** item without a photo | The item appears in Browse and in Owner's My posts. |
+| W-4 | Found report with photo | Finder: report a **found** item with a photo. "Check this photo", add a blur area, approve, then "Suggest details from the photo". Add ownership questions | The automatic check and "Suggest details" both say no AI provider is connected. Only the blurred thumbnail is published. Nothing in the form is filled in automatically. |
+| W-5 | Detection review | On the report page after approval, and on the item page | With detection off (the default), no outlines or chips and no "Use detected category" button appear, and nothing says detection ran. With detection on (only after decision B1), outlines are labelled "hints only" and the category changes only when the user presses the button. |
+| W-6 | Matching | Open Owner's lost item, press "Find possible matches" | The page says matching needs an AI provider that is not connected. No match is shown or invented. |
+| W-7 | Claim | Owner: open Finder's item, answer the questions, send the claim. Finder: Claims, Accept | Owner sees "Your claim was sent". Finder sees the claim with Owner's answers. After Accept, both sides see a chat. |
+| W-8 | Chat and hand-over | Exchange messages in both windows. Finder: "Mark returned" | Messages arrive within the polling interval. After Mark returned, the item shows Returned and the chat timeline shows the hand-over. "Block chat" (on another chat) asks for confirmation and stops sending on both sides. |
+| W-9 | Notifications | Owner, after W-7 and W-8 | New notifications for the accepted claim and the messages. Opening one marks it read; "Mark all as read" clears the count. |
+| W-10 | Privacy and settings | Open the Privacy page | It states what is protected and that no AI provider is connected. FindBack has no separate settings page. Account deletion and export are not available (decision Q2). |
 
 ## 4. Layout and accessibility
 

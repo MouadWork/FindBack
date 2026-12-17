@@ -30,6 +30,14 @@ Nothing here has been run against a real host.
 - API responses carry a CSP and `X-Frame-Options`, plus HSTS when the public URL is https (`src/findback_backend/api/middleware.py`).
 - Firestore rules deny every client request (`firestore.rules`). Only the backend's Admin SDK reads and writes.
 
+**Request handling and operations** (audited 2026-12-17, code only)
+- **CORS** is not configured, on purpose (architecture §5.3; `src/findback_backend/main.py`). Browsers never call the API from another origin: Streamlit calls it server-side. Without CORS, a cross-site page cannot send the `X-FindBack-Client` header.
+- **Origin guard** (`OriginGuardMiddleware`, `src/findback_backend/api/middleware.py`): for POST, PUT, PATCH and DELETE, an `Origin` or `Referer` that is present must be on the allowlist, and `Origin: null` is refused. A request with `Authorization` must also carry `X-FindBack-Client: streamlit`. The extra origin for the dev login form exists only in dev and test.
+- **API docs**: `/docs` and the OpenAPI schema are off in production (`api_docs_enabled`).
+- **Probes**: `GET /api/v1/health` is liveness, with no details. `GET /api/v1/ready` makes one short Firestore read; on failure it answers 503 with `Retry-After` and reveals nothing. Both are public.
+- **Startup and shutdown**: settings are validated before the app is built, so a bad production configuration stops the start. On shutdown, the lifespan closes the Firestore and Auth clients that the app created.
+- **Logging**: the app does not configure logging. uvicorn's default configuration handles its own loggers, and the access-log filter removes query strings. The app's own warnings and errors (`findback_backend.*`) reach stderr only through Python's last-resort handler, without a timestamp. A deployment should set a log configuration (`uvicorn --log-config`), see D-10.
+
 ## 2. What a deployment must provide
 
 | # | Requirement | Why | Source |
@@ -43,7 +51,7 @@ Nothing here has been run against a real host.
 | D-7 | Deploy `firestore.rules` and `firestore.indexes.json` to the real project with `firebase deploy --only firestore`. | Deny-all rules and the query indexes | `firebase.json` |
 | D-8 | **Retention:** Firestore TTL policies, once the owner decides the periods (B6, privacy Q1). | No period may be invented. | `docs/privacy.md` Q1 |
 | D-9 | A shared rate limiter, before running more than one worker. | RL-4 | `docs/security.md` RL-4 |
-| D-10 | Log handling: the access log keeps paths and client addresses (LG-4). Decide where logs go and how long they are kept. | Privacy | `docs/privacy.md` section 7 |
+| D-10 | Log handling: the access log keeps paths and client addresses (LG-4). Decide where logs go and how long they are kept, and pass a `uvicorn --log-config` file that gives the `findback_backend` loggers a handler at WARNING. | Privacy | `docs/privacy.md` section 7 |
 
 ## 3. Production sign-in audit (code review, 2026-12-17)
 

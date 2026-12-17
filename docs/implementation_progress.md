@@ -6,9 +6,9 @@ nothing is called done, tested or verified without a run that shows it.
 
 - **Last updated:** 2026-12-17
 - **Branch:** `phase-11` (PR #1 stays open and unmerged). Base commit `203f593`.
-- **State of this work:** the seven commits of section 7 were pushed to `origin/phase-11` on
-  2026-12-17 with approval (PR #1 stays unmerged). The documents of section 3a are in one
-  further local documentation commit, approved and not pushed.
+- **State of this work:** the seven commits of section 7 and the documentation commit of
+  section 3a (`bbf2b83`) were pushed to `origin/phase-11` on 2026-12-17 with approval. PR #1
+  stays unmerged. The work of section 3b is committed locally and not pushed.
 
 ## 1. Batches
 
@@ -23,7 +23,7 @@ nothing is called done, tested or verified without a run that shows it.
 | 7 | Claims, chat, notifications, authentication | Audited, with fixes (section 2). Google sign-in over HTTPS is blocked (B4); account deletion and export need a decision (privacy Q2) |
 | 8 | Security, privacy, production infrastructure | Done where no approval is needed: headers, access log, privacy wording, write rate limit (RL-5), Q8 answered. Retention (B6), scanner and CI (B7) and deployment (B5) are blocked |
 | 9 | Page-to-backend integration review | Done (section 2) |
-| 10 | Full regression, documentation, release preparation | Done up to committing: final suites, measurements and the audit (sections 6 and 8); seven local commits (section 7), not pushed |
+| 10 | Full regression, documentation, release preparation | Done up to committing: final suites, measurements and the audit (sections 6 and 8); seven commits (section 7), pushed with approval |
 
 ## 2. Completed work and evidence
 
@@ -172,12 +172,12 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 **Requires the owner's approval**
 | ID | Blocker | Effect |
 |---|---|---|
-| B1 | **YOLOX weight download (V0).** *Licence review done on 2026-12-17* (`docs/yolox_licence_review.md`). The code is Apache-2.0. The weights have no explicit licence of their own: they are release assets of the Apache-2.0 repository, published without a checksum. COCO annotations are CC BY 4.0 and the images fall under Flickr's terms. The owner must accept that interpretation and approve one download, of `yolox_tiny.onnx`, 0.1.1rc0, 20,219,662 bytes. Then the SHA-256 is pinned and OpenCV DNN compatibility is checked. No weights were downloaded. | Detection is `unavailable` everywhere; no model-card result can be measured; the opt-in `ml/` tests need a model. |
+| B1 | **YOLOX weights (V0).** *Licence review done on 2026-12-17* (`docs/yolox_licence_review.md`). The code is Apache-2.0. The weights' licence is **unresolved upstream**: issues #1865 and #1915 ask exactly this and have no maintainer answer. It is not assumed to follow the code's licence. The owner chooses option A (detection off, recommended for the release), B (one local download of `yolox_tiny.onnx`, 0.1.1rc0, 20,219,662 bytes, for evaluation only), C or D. No weights were downloaded. | Detection is `unavailable` everywhere; no model-card result can be measured; the opt-in `ml/` tests need a model. |
 | B3 | **Live AI.** Gemini or Ollama may be called only with approval (plus credentials, see below). | Photo check, describe, matching and scam check have never run against a real model. |
 | B7 | **Regular scanning and CI (DS-4, DS-5).** `uv audit` (built in, no new dependency) found no known vulnerabilities on 2026-12-17. Running it regularly, and a CI workflow, is a GitHub change: see the draft in `docs/pending_decisions.md`. | Checks run only locally. |
 | Q2 | **Account deletion and export (privacy Q2).** A product decision. | No such feature exists. |
 | Q7 | **AI consent for matching and "Suggest details" when Gemini is on (privacy Q7).** A design decision. | The approved design sends public data to the cloud without a per-use consent. |
-| — | **Push and merge.** | PR #1 stays unmerged; `main` is unchanged. The section 3a documentation commit is local only. |
+| — | **Push and merge.** | PR #1 stays unmerged; `main` is unchanged. The section 3b commits are local only. |
 
 **Requires the owner's manual browser verification**
 | ID | Blocker | Effect |
@@ -206,6 +206,15 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 - **Browser test preparation:** `docs/browser_test_plan.md` covers navigation, every page, layout widths, the keyboard, reduced motion and the post-deployment repeat.
 - **Privacy and other decisions:** `docs/pending_decisions.md` (B1, Q1/B6, Q2, Q7, B3, B7), with options and recommendations. Nothing there is decided.
 - **Dependency scan:** `uv audit --frozen`, no findings in 90 packages; `uv.lock` unchanged. `docs/security.md` DS-4 is now Partial (totals 72 / 12 / 4 / 2).
+
+## 3b. Release-directive work (2026-12-17)
+
+- **Push:** `bbf2b83` was pushed to `origin/phase-11` as a fast-forward, without force.
+- **Weights licence:** upstream issues #1865 and #1915 show the question is open, with no maintainer answer. `docs/yolox_licence_review.md`, `docs/model_card.md` and `docs/pending_decisions.md` now say "unresolved" and give options A to D.
+- **Decoder guard:** an export that decodes boxes inside the graph keeps the same output shape. `onnx_yolox.py` now reports `unavailable` when a candidate's centre is more than 8 cells from its grid cell, instead of drawing misplaced boxes. Tested on synthetic outputs only (`tests/backend/unit/vision/test_onnx_yolox.py`).
+- **Browser plan:** section 3a adds ten end-to-end workflows (W-1 to W-10) with two accounts: sign-in, smart search, lost and found reports, photo and blur, detection review, matching, claims, chat and hand-over, notifications, privacy. A launch smoke check ran the documented commands: health, ready, seed, Streamlit and the dev login form all answered 200. No browser step has been carried out.
+- **Production readiness:** `docs/deployment_readiness.md` section 1 now covers CORS (off by design), the Origin guard, API docs off in production, the probes, startup validation, shutdown, and logging. Logging gap: the app's own warnings have no configured handler, so D-10 now asks for a `--log-config` file.
+- **Product audit:** account deletion and export (Q2), consent for cloud AI (Q7), retention (Q1/B6) and live AI (B3) stay owner decisions. Sign-in stays without a rate limit, for the reason given in `docs/security.md`. The notification lifecycle (create, list, mark read, mark all read) is complete except retention, which is B6.
 
 ## 4. Remaining work (not blocked)
 
