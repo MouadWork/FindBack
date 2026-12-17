@@ -149,3 +149,56 @@ Pages and navigation, from the same run:
 - The production path over HTTPS: the `__Host-` cookie, HSTS, Google sign-in and the proxy headers (section 5). This needs a deployment.
 - Detection on (B1), and every AI provider path (B3).
 - A person repeating the checks by hand.
+
+## 7. Final release verification (2026-12-17, at `d4327f8` plus fix `6c9c388`)
+
+The whole journey was run again, in one script, against freshly started emulators with the 12 seeded demo items. Setup:
+- **Browser:** headless Chrome 158, driven by a scratch script outside the repository. As in section 6, this is automated: **no person has carried out these checks by hand.**
+- **Accounts:** five, each in its own browser context.
+- **Width:** 1280 × 900 px unless a check says otherwise.
+
+### 7.1 Results
+
+59 checks were recorded. 54 passed on the first run. Of the 5 failures:
+- **Script errors (3):**
+  - The script did not open the claimant's "Sent" tab (W-7h, W-7i).
+  - It looked for the delete confirmation in a hidden card (P-6).
+  - Rerun with the script fixed, all three passed. P-6 used a new post.
+- **Re-check (1):** the edit check (P-6a) was rerun on a new post with a fixed card lookup and passed.
+- **Real defect (1):** L-1, fixed as D-16 and rechecked at every width.
+
+| Area | Checks | Result |
+|---|---|---|
+| W-1 sign-in and sign-out | Guest sidebar. Same-tab dev sign-in for 4 accounts. The cookie `findback_session` is HttpOnly, SameSite=Lax and not Secure on local http. The guest has no session cookie. Same-tab sign-out removes the cookie | PASS |
+| W-2 browse and search | "earbuds" finds 2 items. Smart search names the keyword parser and the colour filter. Arabic without consent is refused. An empty result offers to report | PASS |
+| W-3 lost report | Field errors on an empty submit. Published. The item page and Browse hide the private details. My posts lists it | PASS |
+| W-4 found report and uploads | A text file named `.jpg` is refused ("not a supported image"). The automatic check says unavailable. Approve stays disabled until the review box is ticked. Blur area added. The approved thumbnail is shown. "Suggest details" says no AI provider and changes nothing. Published | PASS |
+| W-5 detection (off) | No "Detected" text and no "Use detected category", on the report page or the item page. Diagnostics: "No verified detection model can run on this server" | PASS; detection on is BLOCKED (B1) |
+| W-6 matching | "Unavailable", no match invented. A guest is asked to sign in | PASS |
+| W-7 claims | Own post: "This is your own post." Guest: no form. Per-question errors. A double click creates one claim. Keep it pending, decline, accept. Sent tab: "Accepted" and "Not accepted" | PASS |
+| W-8 chat | Messages go both ways, and the reply arrived without a reload. A third user, and a user with other chats, cannot read the chat ("not one of yours"). Hand-over closes compose, and the item shows Returned. Block asks first and closes compose on both sides | PASS |
+| W-9 notifications | 3 new. Open goes to the chat and the count drops by one. Mark all as read sets it to 0. A guest is asked to sign in | PASS |
+| W-10 privacy | Protections and current limits stated | PASS |
+| P-6 My posts | Edit saved. Cancel keeps the post. Mark returned asks first. Delete asks first; the post is gone, and a deleted item is gone for guests | PASS |
+| N-2 | The sidebar marks the current page | PASS |
+| L-1 | 10 pages at 1280, 1024, 768, 480 and 375 px: no overflow, no exception. The only cut labels were on the chat list (D-16); after the fix, none at any width | PASS after D-16 |
+| L-2 | 200 % zoom on 8 pages: no overflow, no exception | PASS |
+| L-3, L-4 | The first Tab reaches "Skip to main content". Reduced motion leaves 0 animated elements | PASS |
+| L-5 | No console or JavaScript error from FindBack in any of the 5 contexts | PASS |
+| E-1 | Backend stopped, as a guest and signed in (section 6.4) | PASS |
+
+| # | Defect | Fix | Commit |
+|---|---|---|---|
+| D-16 | At 1024 and 768 px with the sidebar open, the chat list's single-line buttons cut the item title and hid the chat's status. | The buttons wrap. Test: `tests/frontend/test_chats.py::test_long_conversation_titles_wrap_instead_of_being_cut` | `6c9c388` |
+
+### 7.2 Not verified
+
+- **Not checked:**
+  - a person repeating the checks by hand;
+  - Firefox, Safari and Edge;
+  - real phones and touch;
+  - screen readers (Streamlit page links set no `aria-current`).
+- **Blocked:**
+  - detection on (B1);
+  - every real AI provider path (B3);
+  - production Google sign-in, the `__Host-` cookie, HSTS and proxy headers over HTTPS (B4, B5).

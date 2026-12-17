@@ -6,9 +6,10 @@ nothing is called done, tested or verified without a run that shows it.
 
 - **Last updated:** 2026-12-17
 - **Branch:** `phase-11` (PR #1 stays open and unmerged). Base commit `203f593`.
-- **State of this work:** everything up to `a620c1f` (sections 3a to 3c) is pushed to
-  `origin/phase-11`. The release-readiness pass (section 3d) is committed locally and not
-  pushed, because the directive says not to push without approval. PR #1 stays unmerged.
+- **State of this work:** everything up to `d4327f8` (sections 3a to 3d) is pushed to
+  `origin/phase-11`, with approval. The final release verification
+  (`docs/browser_test_plan.md`, section 7) and its fix `6c9c388` are committed locally and
+  not pushed. PR #1 stays unmerged.
 
 ## 1. Batches
 
