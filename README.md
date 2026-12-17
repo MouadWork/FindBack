@@ -37,6 +37,7 @@ Before a release:
 - [docs/pending_decisions.md](docs/pending_decisions.md): the decisions only the owner can make.
 - [docs/yolox_licence_review.md](docs/yolox_licence_review.md): the YOLOX licence findings and the model decision (V0).
 - [docs/local_setup.md](docs/local_setup.md): optional local AI and detection, and the free-first service table.
+- [docs/phase12_acceptance_report.md](docs/phase12_acceptance_report.md): the local acceptance test of the whole app (Phase 12), with the two defects it found and fixed.
 
 ## Measurements (2026-12-17, after the completion directive)
 
