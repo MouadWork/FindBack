@@ -33,15 +33,14 @@ A local demonstration (Firebase emulators, FastAPI on uvicorn, Streamlit) is des
 
 Before a release:
 - [docs/deployment_readiness.md](docs/deployment_readiness.md): what production enforces and what a deployment must add.
-- [docs/browser_test_plan.md](docs/browser_test_plan.md): the manual browser checks.
+- [docs/browser_test_plan.md](docs/browser_test_plan.md): the browser checks and the results of the Chrome run on 2026-12-17.
 - [docs/pending_decisions.md](docs/pending_decisions.md): the decisions only the owner can make.
 - [docs/yolox_licence_review.md](docs/yolox_licence_review.md): the YOLOX licence findings (V0).
 
 ## Measurements (2026-12-17, after the completion directive)
 
-These figures were re-measured on branch `phase-11` (base commit `203f593`) with all the
-completion-directive work (Batches 1–9, since committed locally as seven commits; see
-[docs/implementation_progress.md](docs/implementation_progress.md)). They replace the Phase 13
+These figures were re-measured on branch `phase-11` at commit `e6ef52c`, after the browser-run fixes
+(see [docs/implementation_progress.md](docs/implementation_progress.md), section 3c). They replace the Phase 13
 figures (A7, A8), which were measured on `203dc2f`.
 
 ### Test coverage
@@ -53,9 +52,9 @@ Coverage uses the configuration in `pyproject.toml`:
 
 | Scope | Offline suite only | Offline + emulator suites |
 |---|---|---|
-| **Total** (8,198 statements, 1,700 branches) | **94.75%** | **99.65%** |
+| **Total** (8,234 statements, 1,710 branches) | **94.76%** | **99.64%** |
 | `src/findback_backend` | — | 99.95% |
-| `src/findback_frontend` | — | 99.67% |
+| `src/findback_frontend` | — | 99.64% |
 | `src/findback_contracts` | — | 100.00% |
 | `scripts/` | — | 94.42% |
 
@@ -72,15 +71,15 @@ their tests run against Firestore on the emulators.
 - `src/findback_backend/api/access_log.py` (96.30%: a record whose arguments are neither a
   tuple nor a mapping, which `logging` does not produce)
 - `src/findback_backend/repositories/notifications.py` (95.00%)
-- `src/findback_frontend/streamlit_app.py` (98.85%: a navigation group with no page, which
+- `src/findback_frontend/streamlit_app.py` (98.92%: a navigation group with no page, which
   cannot happen with the current pages)
 - `src/findback_frontend/views/diagnostics.py` (96.49%), `views/browse.py` (98.61%),
-  `views/report.py` (99.03%)
+  `views/report.py` (98.80%)
 
 Commands (PowerShell; keep the data file outside the repository):
 
 ```powershell
-# 1. Offline suite (3,401 passed)
+# 1. Offline suite (3,425 passed)
 $env:COVERAGE_FILE = "<folder outside the repo>\coverage.offline"
 python -m uv run --no-sync pytest -q --cov --cov-report= tests --ignore=tests/architecture/test_live_rehearsal.py
 
@@ -110,12 +109,12 @@ architecture section 10 and was not changed.
 
 | Figure | Result |
 |---|---|
-| **Application source** (the figure for the >90% requirement and the 95% target) | **99.49%** (13,735 of 13,806 code lines) |
-| **Application + tests** | **99.81%** (37,675 of 37,746 code lines) |
+| **Application source** (the figure for the >90% requirement and the 95% target) | **99.49%** (13,840 of 13,911 code lines) |
+| **Application + tests** | **99.81%** (37,912 of 37,983 code lines) |
 
 - **Application source:** 178 Python files. The only other code is two PowerShell scripts
   (61 lines) and `firestore.rules` (10 lines).
-- **Tests:** 149 Python files (23,940 lines).
+- **Tests:** 149 Python files (24,072 lines).
 
 **Limitations:**
 - **`tests_live/` is counted as application source.** The script treats only `tests/` as test
