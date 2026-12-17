@@ -320,6 +320,7 @@ def chat_list(chats: list[ChatView], selected: str) -> None:
             key=f"open-{chat.id}",
             type="primary" if chat.id == selected else "secondary",
             width="stretch",
+            wrap=True,  # the list column is narrow beside the sidebar: never cut the title
         ):
             routes.go(routes.CHATS, chat.id)
 

@@ -231,6 +231,16 @@ def test_no_chats_yet(backend: FakeBackend) -> None:
 
 
 @pytest.mark.usefixtures("signed_in")
+def test_long_conversation_titles_wrap_instead_of_being_cut(backend: FakeBackend) -> None:
+    """Chrome, 1024 px with the sidebar open: the single-line label hid title and status."""
+    backend.chats = [chat("c1"), chat("c2")]
+    at = ok(page())
+    listed = [b for b in at.button if (b.key or "").startswith("open-")]
+    assert len(listed) == 2
+    assert all(b.proto.wrap for b in listed)
+
+
+@pytest.mark.usefixtures("signed_in")
 def test_the_list_without_a_selection(backend: FakeBackend) -> None:
     backend.chats.append(chat("c_u3", itemTitle="", status="closed", updatedAt=1))
     at = ok(page())
