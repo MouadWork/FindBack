@@ -4,6 +4,7 @@ import datetime
 from typing import Any
 
 import pytest
+from streamlit.proto.Block_pb2 import Block as BlockProto
 from streamlit.testing.v1 import AppTest
 
 import findback_frontend.session as session
@@ -17,6 +18,7 @@ from findback_frontend.presentation import (
     question_lines,
     returned_update,
 )
+from findback_frontend.views import my_posts
 from tests.frontend.fake_backend import FakeBackend, auth_links, claim, error, item
 
 TIMEOUT = 30
@@ -430,6 +432,56 @@ def test_deleting_needs_confirmation(backend: FakeBackend) -> None:
     assert backend.last("DELETE", "/items/a")
     assert "Deleted “Black earbuds”." in words(at)
     assert "You have not posted anything yet" in words(at)
+
+
+def selected_tab(at: AppTest) -> int:
+    """The tab the browser shows first: Streamlit sends it as ``default_tab_index``."""
+
+    def walk(node: Any) -> list[int]:
+        proto = getattr(node, "proto", None)
+        here = []
+        if isinstance(proto, BlockProto) and proto.WhichOneof("type") == "tab_container":
+            here = [proto.tab_container.default_tab_index]
+        return here + [i for child in getattr(node, "children", {}).values() for i in walk(child)]
+
+    (index,) = walk(at._tree)
+    return index
+
+
+@pytest.mark.usefixtures("signed_in")
+def test_deleting_a_returned_post_keeps_its_tab_and_confirmation(backend: FakeBackend) -> None:
+    """Phase 12, Chrome: untracked tabs went back to "Open" after Delete on "Returned", so
+    the confirmation was hidden and the button seemed to do nothing."""
+    backend.mine = ["a", "c"]
+    at = ok(view("my_posts"))
+    assert selected_tab(at) == 0
+    at.session_state[my_posts.TAB] = "returned"  # what choosing the tab records
+    at = ok(at.run())
+    assert selected_tab(at) == 1
+    at = ok(button(at, "Delete", "delete-c").click().run())
+    assert selected_tab(at) == 1
+    assert "Delete this post for good?" in words(at)
+    at = ok(button(at, "Yes, delete it").click().run())
+    assert backend.last("DELETE", "/items/c")
+    assert [t.label for t in at.tabs] == ["Open · 1", "Returned · 0"]
+    assert selected_tab(at) == 1  # still the chosen tab, although its label changed
+
+
+@pytest.mark.parametrize(
+    ("label", "name"), [("Returned · 3", "returned"), ("Open · 0", "open"), (None, "open")]
+)
+def test_the_chosen_tab_is_remembered_by_name(label: str | None, name: str) -> None:
+    def script(label: str | None) -> None:
+        import streamlit as st
+
+        from findback_frontend.views import my_posts
+
+        if label is not None:
+            st.session_state[my_posts.TABS] = label
+        my_posts._remember_tab()
+
+    at = ok(AppTest.from_function(script, args=(label,)).run())
+    assert at.session_state[my_posts.TAB] == name
 
 
 @pytest.mark.usefixtures("signed_in")

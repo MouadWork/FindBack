@@ -44,12 +44,22 @@ from findback_frontend.views.claims import signed_in_user
 
 NOTICE = "my-posts-notice"
 CONFIRM = "my-posts-confirm"  # (action, item id) waiting for confirmation
+# The tab the user chose last, "open" or "returned". Untracked tabs went back to "Open" on
+# every rerun, hiding a Delete confirmation or proof notes asked for on "Returned"
+# (Chrome, Phase 12). Tracked by name: the labels carry counts, which change.
+TAB = "my-posts-tab"
+TABS = "my-posts-tabs"
 
 
 def _done(message: str) -> None:
     st.session_state.pop(CONFIRM, None)
     st.session_state[NOTICE] = message
     st.rerun()
+
+
+def _remember_tab() -> None:
+    chosen = st.session_state.get(TABS)
+    st.session_state[TAB] = "returned" if str(chosen).startswith("Returned") else "open"
 
 
 def _date_of(item: ItemPublic) -> datetime.date:
@@ -238,7 +248,13 @@ def render() -> None:
             + pill(f"{pending} claim(s) waiting", "warn" if pending else "neutral")
             + "</div>"
         )
-        open_tab, closed_tab = st.tabs([f"Open · {len(active)}", f"Returned · {len(closed)}"])
+        labels = [f"Open · {len(active)}", f"Returned · {len(closed)}"]
+        open_tab, closed_tab = st.tabs(
+            labels,
+            default=labels[1] if st.session_state.get(TAB) == "returned" else labels[0],
+            key=TABS,
+            on_change=_remember_tab,
+        )
         with open_tab:
             if not active:
                 st.caption("No open posts. Everything you reported has been returned.")
