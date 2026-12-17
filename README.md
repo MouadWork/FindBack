@@ -40,7 +40,7 @@ Before a release:
 ## Measurements (2026-12-17, after the completion directive)
 
 These figures were re-measured on branch `phase-11` at commit `76358dd`, after the release-readiness pass
-(see [docs/implementation_progress.md](docs/implementation_progress.md), section 3c). They replace the Phase 13
+(see [docs/implementation_progress.md](docs/implementation_progress.md), sections 3c and 3d). They replace the Phase 13
 figures (A7, A8), which were measured on `203dc2f`.
 
 ### Test coverage
