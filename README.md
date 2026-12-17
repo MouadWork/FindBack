@@ -25,11 +25,104 @@ The approved design is in [docs/architecture.md](docs/architecture.md). Work pro
 | 10 (MVP) | Streamlit demo frontend: dashboard, browse, item details, report with photo, matches, privacy | Demo MVP, local emulators only. Parity tasks R3 to R6 done, tested with AppTest and against the real backend on the emulators: smart search with per-search cloud consent, "Suggest details from the photo" (fills only empty fields), own blur areas with a live preview, development links hidden in production. Open: the manual browser check of the blur preview. Not started: the detection display (V4) |
 | 11 | Claims, chats, Diagnostics, full workflow | Done: claims and chats pages; dev-only Diagnostics page (sign-in required, status labels only, absent in production); the cross-layer end-to-end test (`tests/backend/integration/test_cross_layer_e2e.py`) passes on the emulators. Open: the manual browser check of the session cookie and sign-in link (U2/U4, see [docs/live_verification.md](docs/live_verification.md)) |
 | 12 | Matching | M0 (parity) done: at most 20 active items of the other type, AI ranking, invented IDs dropped, strong → possible → weak, `503 matching_unavailable` without AI; tested with fakes and the Matches page. Never run against a live AI (none is connected). Not started: M5 (detection signal, V5). M1 to M4 and B1 are not approved |
-| 13 | Hardening, docs, measurement | In progress: security checklist ([docs/security.md](docs/security.md)), privacy document with wording audit ([docs/privacy.md](docs/privacy.md)) and API reference ([docs/api.md](docs/api.md), route inventory checked by `tests/architecture/test_api_docs.py`); four frontend wording fixes await approval. Not started: coverage, final Python share |
+| 13 | Hardening, docs, measurement | In progress (A9: final README and architecture update). Done: documentation drift fixes (A2); infrastructure check (A3, row 8.8); security checklist (A4, [docs/security.md](docs/security.md)); privacy document and wording audit (A5, [docs/privacy.md](docs/privacy.md)); API reference with a route-inventory test (A6, [docs/api.md](docs/api.md), `tests/architecture/test_api_docs.py`); coverage (A7) and Python share (A8), see [Measurements](#measurements-phase-13-2026-12-17). Open: four frontend wording fixes await approval; the Phase 13 work is not committed yet |
 
 **Production sign-in is not fully verified**: no real user has signed in through Google yet. See [docs/live_verification.md](docs/live_verification.md). Other limits are in [docs/known_issues.md](docs/known_issues.md); the security controls and their evidence are in [docs/security.md](docs/security.md), and what happens to personal data is in [docs/privacy.md](docs/privacy.md).
 
 A local demonstration (Firebase emulators, FastAPI on uvicorn, Streamlit) is described in [docs/demo.md](docs/demo.md). No AI provider is connected.
+
+## Measurements (Phase 13, 2026-12-17)
+
+These figures were measured on branch `phase-11` at commit `203dc2f`, plus the uncommitted
+Phase 13 documents and two new architecture tests (`test_infrastructure.py`,
+`test_api_docs.py`). The application code is the same as in `203dc2f`.
+
+### Test coverage (A7)
+
+Coverage uses the configuration in `pyproject.toml`:
+- `source = ["src", "scripts"]`, with branch coverage on
+- `show_missing` and `skip_empty` (20 empty `__init__.py` files are skipped)
+- no `fail-under` threshold, no omit list and no `pragma: no cover` in the source
+
+| Scope | Offline suite only | Offline + emulator suites |
+|---|---|---|
+| **Total** (7,447 statements, 1,508 branches) | **94.37%** | **99.65%** |
+| `src/findback_backend` | 91.50% | 99.96% |
+| `src/findback_frontend` | 99.75% | 99.75% |
+| `src/findback_contracts` | 100.00% | 100.00% |
+| `scripts/` | 94.42% | 94.42% |
+
+**Architecture target** (section 9: at least 90% on `policies`, `services`, `api`, `auth`,
+`security`, `ai/router`, `ai/privacy_guard` and `imaging`):
+- All eight reach **100% with both suites combined**.
+- `services` reaches the target **only when the emulator tests are included**: it is 65% with
+  the offline suite alone, because its tests run against Firestore on the emulators.
+  `repositories` is 76% offline and 99% combined, for the same reason.
+
+**Files below 100% (combined):**
+- `scripts/seed_demo_data.py` (93.01%)
+- `scripts/measure_python_share.py` (95.17%)
+- `repositories/notifications.py` (95.00%)
+- `views/diagnostics.py` (96.49%)
+- `views/browse.py` (98.47%)
+- `views/report.py` (99.47%)
+
+The missed lines are entry points, error branches, an invalid-ID early return and two UI
+branches.
+
+Commands (PowerShell; keep the data file outside the repository):
+
+```powershell
+# 1. Offline suite (3,223 passed)
+$env:COVERAGE_FILE = "<folder outside the repo>\coverage.offline"
+python -m uv run --no-sync pytest -q --cov --cov-report= tests --ignore=tests/architecture/test_live_rehearsal.py
+
+# 2. Emulator suite (242 passed), written to a second data file
+$env:COVERAGE_FILE = "<folder outside the repo>\coverage.integration"
+firebase emulators:exec --only firestore,auth --project demo-findback-test "python -m uv run --no-sync pytest -m integration tests/backend/integration --cov --cov-report="
+
+# 3. Combine and report
+$env:COVERAGE_FILE = "<folder outside the repo>\coverage.combined"
+python -m uv run --no-sync coverage combine --keep "<…>\coverage.offline" "<…>\coverage.integration"
+python -m uv run --no-sync coverage report --precision=2
+python -m uv run --no-sync coverage report --precision=2 --include="src/findback_backend/*"
+```
+
+**Limitations:**
+- Only `src/` and `scripts/` are measured; test code is not.
+- The live rehearsal (`tests/architecture/test_live_rehearsal.py`) and the opt-in
+  `tests_live/` suite were not run.
+- Gemini, Ollama and Google are exercised only through fakes.
+- The frontend is measured through Streamlit's AppTest, not a real browser.
+- Coverage shows which lines and branches ran, not whether the tests check the right thing.
+
+### Python share (A8)
+
+Measured with `python -m uv run --no-sync python scripts/measure_python_share.py` (exit 0;
+2026-12-17 00:36:32 UTC). The methodology is in architecture section 10 and was not changed.
+
+| Figure | Result |
+|---|---|
+| **Application source** (the figure for the >90% requirement and the 95% target) | **99.43%** (12,414 of 12,485 code lines) |
+| **Application + tests** | **99.79%** (34,548 of 34,619 code lines) |
+
+- **Application source:** 173 Python files. The only other code is two PowerShell scripts
+  (61 lines) and `firestore.rules` (10 lines).
+- **Tests:** 138 Python files (22,134 lines). They make up about 64% of the second figure's
+  lines.
+
+**Limitations:**
+- **`tests_live/` is counted as application source.** The script treats only `tests/` as test
+  code, so the 13 opt-in live-check files (1,484 lines, all Python) fall into the first figure.
+  Without them it would be 99.35%.
+- **CSS and HTML inside Python strings count as Python.** The script counts multi-line strings
+  as code. The largest case is the theme's CSS in `src/findback_frontend/ui/theme.py`, about 275
+  non-blank lines. Counted as CSS, the first figure would be 97.23%, or 96.85% with `tests_live/`
+  also removed. Both are still above 95%.
+- **Only this repository is measured.** It contains no TypeScript or JavaScript. The original
+  FindBack app (TypeScript and React) is a separate, read-only repository and is not part of
+  either figure. Streamlit's own browser frontend is a third-party package in the virtual
+  environment and is excluded.
 
 ## Layout
 

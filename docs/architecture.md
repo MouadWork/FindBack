@@ -668,6 +668,20 @@ M0–M4 and B1 above are unchanged by amendment Y1; M5 is added after them, not 
 
 Ollama, Gemini and Google OAuth are **always** fakes or offline in tests (Hugging Face models are planned for M1/M2, not implemented; they would be offline too); the only exception is the opt-in `tests_live/` suite, for Google and Firebase. Coverage target: ≥90% on `policies`, `services`, `api`, `auth`, `security`, `ai/router`, `ai/privacy_guard` and `imaging`.
 
+*Measured (Phase 13, A7, 2026-12-17):*
+- **Configuration:** unchanged from `pyproject.toml` (`source = ["src", "scripts"]`, branch coverage, no `fail-under`, no omit list, no `pragma: no cover`).
+- **Total:** **94.37%** with the offline suite alone (3,223 tests). **99.65%** with the offline and emulator suites combined (plus 242 tests).
+- **Per package (combined):**
+  - `findback_backend`: 99.96%
+  - `findback_frontend`: 99.75%
+  - `findback_contracts`: 100%
+  - `scripts/`: 94.42%
+- **The eight target packages** all reach **100% combined**.
+- **The target counts only with the emulator tests:** `services` reaches it only when the emulator tests are included (65% offline alone), because its tests run against Firestore on the emulators. `repositories` is likewise 76% offline.
+- **Not measured:** test code, the live rehearsal and `tests_live/`.
+
+Commands and limitations are in the README, section "Measurements".
+
 ---
 
 ## 10. Python percentage methodology
@@ -685,8 +699,21 @@ Ollama, Gemini and Google OAuth are **always** fakes or offline in tests (Huggin
 - **Two separate figures:**
   1. **Application-source share:** `src/`, `scripts/` and authored non-Python source (the figure for the >90% / ≥95% target)
   2. **Application-plus-tests share:** the above plus `tests/`
+- *Clarifications (Phase 13, A8; the methodology itself is unchanged):*
+  - **`tests_live/`:** only `tests/` counts as test code, so the opt-in live suite `tests_live/` (1,484 Python lines) is counted in figure 1.
+  - **Embedded CSS and HTML:** CSS and HTML written inside Python strings, such as the theme's CSS in `src/findback_frontend/ui/theme.py`, count as Python, like any other multi-line string.
+  - **Scope:** only this repository is measured. The original TypeScript/React FindBack app is a separate, read-only repository and is in neither figure. Streamlit's bundled browser frontend lies in site-packages and is excluded.
 - Raw physical line counts are reported alongside for transparency.
 - **No percentage will be claimed until the script has actually been run** on the code at that point. Every phase review includes the measured output.
+
+*Measured (Phase 13, A8, 2026-12-17 00:36:32 UTC; `scripts/measure_python_share.py`, exit 0):*
+- **Application-source share: 99.43%** (12,414 of 12,485 code lines). This is 173 Python files plus 2 PowerShell scripts (61 lines) and `firestore.rules` (10 lines).
+- **Application-plus-tests share: 99.79%** (34,548 of 34,619 code lines). Tests are 138 Python files (22,134 lines).
+- **Sensitivity, for information only:**
+  - Without `tests_live/`, figure 1 would be 99.35%.
+  - With the theme's ~275 CSS lines counted as CSS, it would be 97.23%.
+  - With both changes, 96.85%.
+  - All three are above the 90% requirement and the 95% target.
 
 **Frontend language rule:** no React, TypeScript or JavaScript is introduced unless absolutely necessary and explicitly justified and approved.
 
@@ -750,7 +777,7 @@ The table above is the **original roadmap** and is unchanged. Amendment Y1 (§0,
 | I9 | One Python version (3.13) everywhere; the Streamlit upload limit equals the backend's photo limit (10 MB); pytest keeps warnings as errors, strict markers and the loopback-only host list | `test_infrastructure.py` | Pass |
 | I10 | Quality gates and full suites | `ruff check .`, `ruff format --check .` (315 files), strict `mypy` (297 files): clean. Offline suite without the live rehearsal: 3,217 passed, 0 skipped. Emulator integration suite: 242 passed, including the deny-all rules (6) | Pass |
 
-*Known limits of Phase 8.8:* the live rehearsal (`tests/architecture/test_live_rehearsal.py`, offline, about 55 minutes) is collected by a plain `pytest` run, because `testpaths` is `tests`; every check above excludes it explicitly. Coverage is measured in Phase 13, not here. Nothing here checks real Google or Firebase (6B-2, L9).
+*Known limits of Phase 8.8:* the live rehearsal (`tests/architecture/test_live_rehearsal.py`, offline, about 55 minutes) is collected by a plain `pytest` run, because `testpaths` is `tests`; every check above excludes it explicitly. Coverage was not part of Phase 8.8. It was measured in Phase 13 (A7, section 9): 94.37% offline and 99.65% with the emulator suite. Nothing here checks real Google or Firebase (6B-2, L9).
 
 ---
 
