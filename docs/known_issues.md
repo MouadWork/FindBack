@@ -129,13 +129,14 @@ Since `httpx2` is installed (a dependency of the SDK), Starlette's `TestClient` 
 instead of `httpx`; the backend tests type its responses as `httpx2.Response`. The app's
 own HTTP code (Ollama, Google sign-in, the Streamlit client) still uses `httpx` 0.28.1.
 
-### Object detection is not built yet (amendment Y1, Phase 8.7)
-Local object detection with YOLOX-Tiny was approved on 2026-12-15 as a planned feature
-(architecture section 8.6). Only the V1 foundation exists: detection is always
-`unavailable` and no model has been downloaded. The only code that uses it is the
-development Diagnostics check (`GET /diagnostics`, D9), which reads the detector's status
-and never runs it; no photo, item or match uses detection. When it is built, these
-limits will apply:
+### Object detection is built but has no model (amendment Y1, Phase 8.7)
+Local object detection with YOLOX-Tiny (architecture section 8.6) is built through V5:
+the OpenCV DNN detector, checksum-verified loading, the photo check, item storage, the
+Streamlit display and the matching hint. **No model has been downloaded** (V0 needs
+licence confirmation and explicit approval), so on every current setup detection is
+`unavailable` and nothing is detected. Its decoding is tested with synthetic outputs
+only; how well it detects real campus photos is unknown until V6 measures it. Once a
+model is configured, these limits apply:
 - Its 80 COCO classes miss many belongings: keys, wallets, ID cards, earbuds, glasses,
   chargers and jewellery, and every piece of clothing except ties.
 - It does not detect IDs or bank cards, so it does not remove the need for the user's review.
@@ -266,19 +267,32 @@ each such request read all of them, which costs Firestore reads and response tim
 No paging or rate limit is added in Phase 4; this is left for an approved later
 change.
 
-### The server's access log shows query strings (Phase 13, A5)
+### The server's access log shows request paths (Phase 13, A5; query strings fixed 2026-12-17)
 uvicorn writes an access log line for every request by default, and
-`scripts/run_backend.ps1` keeps it on. The line holds the client address and the path
-with its query string. It therefore shows the logout ticket of
-`GET /auth/logout/complete?ticket=...`, Google's `code` and `state` on the sign-in
-callback, and item, claim and chat IDs. The application's own logs hold none of these.
-A ticket is single-use and expires after 60 seconds, and in the local demo the log
-goes only to the console. Switching the access log off or filtering it is a
-configuration change that has not been approved (see `docs/privacy.md`, Q6).
+`scripts/run_backend.ps1` keeps it on. Until 2026-12-17 the line held the query string,
+so it showed the logout ticket of `GET /auth/logout/complete?ticket=...` and Google's
+`code` and `state` on the sign-in callback. `create_app` now adds a filter to the
+`uvicorn.access` logger that cuts every query string (`src/findback_backend/api/access_log.py`,
+`tests/backend/api/test_access_log.py`). The line still holds the client address and the
+path, so item, claim and chat IDs appear in it; in the local demo it goes only to the
+console. Turning the access log off is still possible with uvicorn's `--no-access-log`.
 
 ### Rate limiting is per process (architecture section 7.3)
 The backend runs as one worker until a shared rate limiter comes with the
-deployment decision (D7).
+deployment decision (D7). This applies to the AI limits and to the per-user write limit
+(60 writes a minute, security RL-5, added 2026-12-17): the counts are lost on restart, and
+several workers would each keep their own.
+
+### Sign-in has no rate limit of its own (security RL-5, 2026-12-17)
+Writes are limited per signed-in user, but the Google sign-in routes and the dev-only login
+are not. Before sign-in there is no user to count by, and the backend sees the Streamlit
+server as the address of every visitor, so a per-address limit would put everyone in one
+bucket. Logout and marking notifications read are never limited, on purpose.
+
+### Detection quality is unmeasured (architecture section 8.6, V6)
+The evaluation tool (`findback_backend.tools.evaluate_detector`) and the model card
+(`docs/model_card.md`) exist, but no model is installed (B1) and no labelled photos exist
+(B2), so every result in the card reads "Not measured".
 
 ## Authentication (Phase 6)
 
@@ -358,6 +372,16 @@ the right cookie name for each environment (`tests/frontend/test_session_cookie.
 and the whole workflow passes through the frontend client and all pages against the
 real backend (`tests/backend/integration/test_cross_layer_e2e.py`). The manual check
 is described in `docs/live_verification.md`.
+
+### The redesigned pages were checked by AppTest only (Batch 6, 2026-12-17)
+The design system v2 (`src/findback_frontend/ui/theme.py`,
+`src/findback_frontend/ui/components.py`), the grouped navigation, the
+breadcrumbs, timelines, status pills and the photo viewer with detection outlines are
+covered by Streamlit's AppTest (`tests/frontend/test_redesign.py` and the page tests).
+AppTest renders the element tree, not CSS: layout, colours, the responsive breakpoints and
+`prefers-reduced-motion` have not been looked at in a real browser. Streamlit's internal
+`data-testid` and `st-key-*` class names, which some rules target, may change between
+Streamlit releases.
 
 ### Production needs the backend and Streamlit on one host (Phase 11)
 The production session cookie is `__Host-findback_session`: the browser keeps it only

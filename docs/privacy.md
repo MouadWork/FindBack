@@ -104,9 +104,11 @@ publish with the item.
 | Automatic sensitive-photo check | Needs a local AI. **Ollama is not connected, so the check always answers `unavailable` and nothing is detected or blocked automatically.** The user must review the photo. | Current behaviour | `src/findback_backend/services/photos.py`; `tests/backend/api/test_photos.py::test_check_asks_for_a_manual_review`; `tests/architecture/test_ai_boundaries.py::test_ollama_is_not_connected_to_the_app`; known issue "No AI provider is active yet" |
 | ID and bank-card blocking | Enforced only when a check returns `id_or_card`, which cannot happen until a local AI is connected. | Built, not active | `tests/backend/api/test_photos.py::test_ids_and_cards_are_blocked` (with a fake AI) |
 | Suggested areas | OpenCV suggests faces, QR codes, barcodes and card shapes. Advisory only: suggestions are never stored and never approve or block anything. | Never stored | `src/findback_backend/imaging/detectors.py`; `tests/backend/api/test_photos.py::test_check_returns_suggested_regions_inside_the_image` |
+| Object detection on the upload | Only when a checksum-verified model is configured (none is yet, so `status` is `unavailable`). Runs on the backend's CPU, never over the network. Objects are returned with the check; person boxes only become advisory blur suggestions and are never listed or kept. | Never stored | `src/findback_backend/services/photos.py`; `tests/backend/api/test_photo_detection.py::test_people_become_blur_suggestions_and_are_never_listed`, `::test_detections_are_returned_with_the_check_but_do_not_decide_it` |
 | Review and blur | The user must confirm the review. Only the areas the user keeps are blurred; **a photo with no areas is published unblurred** (still without metadata). | Current behaviour | `tests/backend/api/test_photos.py::test_no_region_is_fine_after_a_review`, `::test_check_then_redact_gives_an_approved_clean_thumbnail` |
 | Blur preview | Drawn by the browser from area coordinates. No preview image is made or stored. | Never stored | Known issue "The blur-area preview is drawn by the browser"; `tests/frontend/test_photo_review.py::test_the_preview_markup_holds_numbers_only` |
 | Published thumbnail | A JPEG of at most 640 px and 220 KB, stored as a data URL inside the item. It is **public**, also to signed-out visitors. Only a thumbnail with a valid approval token is accepted. | Stored | `src/findback_backend/services/items.py` (`verify_approval`); `tests/backend/integration/test_items_persistence.py::test_create_stores_an_approved_thumbnail`, `::test_create_refuses_a_thumbnail_without_a_valid_approval` |
+| Detection on the thumbnail | When an item is saved with an approved thumbnail, the server detects objects on that thumbnail and stores the result in the item: labels, confidences, boxes, model name, the first 12 hex digits of the model checksum and the latency. It is **public** like the thumbnail. People are never part of it; an unavailable result is not stored. Nothing the client sends is used. | Stored | `src/findback_backend/services/items.py` (`_detect_approved`); `tests/backend/integration/test_items_detection.py::test_the_approved_thumbnail_is_detected_and_stored`, `::test_an_unavailable_result_is_not_stored` |
 | Check and approval tokens | Hold the user ID and image hashes, never image data. They are not stored on the server. | Never stored | `src/findback_backend/security/photo_tokens.py`; `tests/backend/unit/test_photo_tokens.py::test_tokens_and_messages_hold_no_image_data` |
 
 ## 5. AI providers and data flows
@@ -135,10 +137,11 @@ itself (`src/findback_backend/ai/privacy_guard.py`;
 | Smart search, without consent | The search text | PRIVATE | Never | n/a |
 | Smart search, with consent | The search text | PUBLIC | **Yes, cloud only** | **Yes, for one search** |
 | Suggest details from the photo | The approved thumbnail, which will be public anyway | PUBLIC | **Yes**, when no local AI answers | No |
-| Matching | Public fields of the item and up to 20 candidates: ID, type, title, category, colour, description, campus area, date | PUBLIC | **Yes** (cloud preferred) | No |
+| Matching | Public fields of the item and up to 20 candidates: ID, type, title, category, colour, description, campus area, date; plus, for items with a stored detection (M5), the detected labels and their overlap with the source item (never confidences, boxes, model details or people) | PUBLIC | **Yes** (cloud preferred) | No |
 
 Evidence for the main rows:
 - Matching: `tests/backend/unit/ai/test_tasks.py::test_only_public_item_fields_are_sent`;
+  `tests/backend/unit/ai/test_match_detection.py::test_the_suggested_category_of_a_detection_is_never_sent`;
   `tests/backend/api/test_ai_endpoints.py::test_matches_are_public_and_prefer_the_cloud`.
 - Describe: `tests/backend/unit/ai/test_tasks.py::test_describe_sends_only_the_approved_photo`;
   `tests/backend/api/test_ai_endpoints.py::test_describe_accepts_only_the_callers_approved_thumbnail`.
@@ -191,7 +194,7 @@ Retention periods for everything marked "Indefinitely" are **Undecided** (Q1).
 | The session cookie is HttpOnly and SameSite=Lax, and `Secure` with the `__Host-` prefix in production. It holds a Firebase session cookie, valid 5 days by default. | Stored in the browser | `src/findback_backend/auth/cookies.py`; `tests/backend/unit/auth/test_cookies.py::test_session_cookie_in_production` |
 | Sign-in data held by Google and Firebase (account, email, profile) | Not verified: handled by Google, outside this code | Architecture section 5.1 |
 | The application's own logs hold no tokens, images, prompts or user content. | Never logged by the application | `tests/backend/api/test_photos.py::test_logs_hold_no_token_or_image_data`; `tests/backend/api/test_ai_endpoints.py::test_logs_hold_no_user_content`; `tests/backend/unit/ai/test_router.py::test_nothing_private_is_logged_or_shown` |
-| **uvicorn's access log**, which is on by default and used by `scripts/run_backend.ps1`, prints each request line **with its query string** and the client address. That includes the logout ticket (`/auth/logout/complete?ticket=…`) and Google's `code` and `state` on the sign-in callback. | Logged to the console by the server runner | `scripts/run_backend.ps1` (no `--no-access-log`); uvicorn 0.56 `get_path_with_query_string`; known issue "The server's access log shows query strings" |
+| **uvicorn's access log**, on by default and used by `scripts/run_backend.ps1`, prints each request line and the client address. Since 2026-12-17 the app cuts the query string from it, so the logout ticket and Google's `code` and `state` no longer appear. | Logged to the console by the server runner, without query strings | `src/findback_backend/api/access_log.py`; `tests/backend/api/test_access_log.py::test_the_app_installs_the_filter_and_query_strings_are_dropped`; known issue "The server's access log shows request paths" |
 | Request paths with item, claim and chat IDs appear in that access log too. | Logged to the console | As above |
 | Telemetry: FastAPI telemetry and Streamlit usage statistics are off. | Never sent | `tests/architecture/test_no_telemetry.py`; `tests/architecture/test_infrastructure.py::test_streamlit_sends_no_usage_statistics` |
 
@@ -214,8 +217,10 @@ phrase only where it describes its own replacement (`src/findback_contracts/ai.p
 - `docs/known_issues.md`: the idempotency entry now points here, and a new entry describes the
   access log.
 
-**Misleading or incomplete wording left in application code.** These strings are in the
-frontend, and the A5 rules forbid changing application code, so they need an approval (Q5):
+**Misleading or incomplete wording left in application code.** These strings were in the
+frontend, and the A5 rules forbade changing application code (Q5). *Applied on 2026-12-17*
+under the completion directive, with the suggested wording below (the privacy page also
+gained one sentence on object detection):
 
 | Where | Current text | Problem | Suggested wording |
 |---|---|---|---|
@@ -245,7 +250,7 @@ Each limit is described in `docs/known_issues.md`:
 - "Cloud consent for smart search covers one search"
 - "The blur-area preview is drawn by the browser"
 - "The production sign-in path is not fully verified"
-- "The server's access log shows query strings"
+- "The server's access log shows request paths"
 
 ## 10. Unresolved privacy questions
 
@@ -255,10 +260,10 @@ Each limit is described in `docs/known_issues.md`:
 | Q2 | Should users be able to delete their account and data, or export them? | No such feature exists. |
 | Q3 | What do Google's terms allow for Gemini requests: logging, retention, use for training? | Not reviewed. It depends on the account and key used. |
 | Q4 | What does Firebase Authentication keep about each user, and for how long? | Handled by Google and not reviewed here. |
-| Q5 | May the frontend wording in section 8 be corrected? | It is application code, outside A5's rules. |
-| Q6 | Should the access log be switched off, or should query strings be filtered out of it? | That is a configuration or code change, outside A5's rules. The ticket is single-use and valid for 60 seconds, which limits the risk. |
+| Q5 | May the frontend wording in section 8 be corrected? | *Resolved 2026-12-17:* corrected as suggested in section 8. |
+| Q6 | Should the access log be switched off, or should query strings be filtered out of it? | *Resolved 2026-12-17 (completion directive):* query strings are filtered out; the log itself stays on. Switching it off remains possible. |
 | Q7 | Should matching and "Suggest details" ask for consent like smart search when Gemini is on? | The approved design sends public data to the cloud without asking. Changing that is a design decision. |
-| Q8 | Does Streamlit keep uploaded files anywhere other than memory, and for how long? | Not verified. Streamlit handles it internally. |
+| Q8 | Does Streamlit keep uploaded files anywhere other than memory, and for how long? | *Answered from the installed source, 2026-12-17 (Streamlit 1.68, read locally; not observed at runtime):* the server stores an upload in memory (`runtime/memory_uploaded_file_manager.py`), per browser session, until the file is removed from the widget or the session ends (`AppSession.shutdown` calls `remove_session_files`). While the upload request is parsed, Starlette spools a file over 1 MB to an anonymous temporary file (`SpooledTemporaryFile`, `starlette/formparsers.py`), which the upload route closes right after reading it into memory (`web/server/starlette/starlette_routes.py`); an aborted oversized upload leaves that clean-up to garbage collection. `server.maxUploadSize` is 10 MB (`.streamlit/config.toml`). This may change with a Streamlit upgrade. |
 
 ## Verification
 

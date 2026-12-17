@@ -43,12 +43,12 @@ the uncommitted A2 and A3 documentation changes.
 | 8. Memory handling | 3 | 2 | 0 | 0 |
 | 9. EXIF and photo privacy | 4 | 0 | 0 | 0 |
 | 10. Photo tokens | 4 | 1 | 0 | 0 |
-| 11. Rate limits | 3 | 1 | 1 | 0 |
+| 11. Rate limits | 3 | 2 | 0 | 0 |
 | 12. Secrets and configuration | 6 | 0 | 0 | 1 |
-| 13. Logging and telemetry | 2 | 1 | 1 | 0 |
+| 13. Logging and telemetry | 3 | 0 | 1 | 0 |
 | 14. AI prompt injection and AI privacy | 7 | 1 | 0 | 0 |
-| 15. Dependency security | 3 | 0 | 2 | 1 |
-| **Total** | **71** | **10** | **6** | **3** |
+| 15. Dependency security | 3 | 1 | 2 | 0 |
+| **Total** | **72** | **11** | **5** | **2** |
 
 ## 1. Authentication
 
@@ -138,7 +138,7 @@ OWASP A03 (Injection) and A04 (Insecure Design).
 | IV-3 | An unhandled error answers `500 internal_error` with no details; the details go to the server log only. | Implemented | `src/findback_backend/api/middleware.py` (`RequestContextMiddleware`); `tests/backend/api/test_middleware.py::test_unhandled_errors_are_500_without_details` |
 | IV-4 | The frontend escapes user text before rendering HTML, and escapes IDs before putting them in API paths. | Implemented | `src/findback_frontend/ui/components.py` (`escape`); `tests/frontend/test_pages.py::test_user_text_is_escaped_in_cards`; `tests/frontend/test_chats.py::test_message_text_is_never_rendered_as_html`; `tests/frontend/test_claims_pages.py::test_claims_page_lists_both_sides_without_html_injection`; `tests/frontend/test_api_client.py::test_item_ids_are_escaped_in_the_path` |
 | IV-5 | No query language is built from user text: Firestore is reached through the Admin SDK with typed values. | Implemented | `src/findback_backend/repositories/`; `tests/architecture/test_persistence_boundaries.py` |
-| IV-6 | Response security headers. The API sends `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on every response. | Partial: no `Content-Security-Policy`, `X-Frame-Options` or `Strict-Transport-Security`, on either the API or Streamlit | `src/findback_backend/api/middleware.py` (`SECURITY_HEADERS`); `tests/backend/api/test_middleware.py::test_every_response_has_security_headers_and_a_fresh_request_id` |
+| IV-6 | Response security headers. The API sends `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY` on every response, a restrictive `Content-Security-Policy` unless the route sets its own (dev login page) or it is the dev-only docs page, and `Strict-Transport-Security` when the public URL is HTTPS. | Partial: Streamlit's own headers are not controlled by this project, and HSTS has never been seen by a real browser (no deployment) | `src/findback_backend/api/middleware.py` (`SECURITY_HEADERS`, `DEFAULT_CSP`); `tests/backend/api/test_middleware.py::test_every_response_has_security_headers_and_a_fresh_request_id`; `tests/backend/api/test_security_headers.py::test_every_response_refuses_framing_and_gets_the_default_csp`, `::test_production_settings_send_hsts` |
 
 ## 7. Upload limits
 
@@ -197,7 +197,7 @@ Architecture section 7.3, decision A2 (OWASP API4, Unrestricted Resource Consump
 | RL-2 | Forwarded headers are never trusted. The local backend runs with `--no-proxy-headers` and binds to loopback only. | Implemented | `src/findback_backend/api/rate_limit.py` (`address_key`); `tests/backend/api/test_rate_limit.py::test_forwarded_headers_are_never_trusted`; `tests/architecture/test_infrastructure.py::test_the_local_backend_binds_to_loopback_and_ignores_forwarded_headers` |
 | RL-3 | At most 4 AI calls run at once, and a daily cap applies to Gemini calls. | Implemented | `src/findback_backend/ai/limits.py`; `tests/backend/unit/ai/test_limits.py::test_at_most_four_calls_run_and_the_next_is_refused_at_once`, `::test_the_daily_cap_is_exact_under_parallel_use` |
 | RL-4 | Limits live in one process and are lost on restart. All signed-out users behind one proxy share one limit. | Partial: documented | Known issues "Rate limiting is per process" and "AI limits are simple, in-memory counts" |
-| RL-5 | Rate limits on non-AI endpoints: item, claim and message writes, sign-in and logout. | Open: only the AI routes are limited (`test_exactly_the_ai_routes_are_rate_limited`). Body limits (UL-1) and bounded thread pools are the only brakes | Known issue "Requests run in a bounded thread pool" |
+| RL-5 | Rate limits on non-AI endpoints: item, claim and message writes, sign-in and logout. | Partial (2026-12-17): every signed-in write outside the AI routes has a limit of 60 a minute per user (`WRITE_LIMIT`, `429 rate_limited` with `Retry-After`). It covers items (create, replace, delete, secret), claims (submit, decide), chat messages, block, return, reports and `/photos/redact`. The limit is in-process (RL-4), checked after authentication, and separate from the AI limit. Not limited, on purpose: logout and marking notifications read, so a limit can never stop someone signing out. Sign-in itself is not limited: the Google flow and the dev-only login have no per-user key before sign-in, and a per-address limit would put every user behind the Streamlit server in one bucket (RL-4) | `src/findback_backend/api/rate_limit.py` (`limit_writes`); `tests/backend/api/test_rate_limit.py::test_a_user_has_sixty_writes_a_minute_over_all_write_endpoints`, `::test_a_signed_out_write_is_refused_before_it_is_counted`, `::test_write_and_ai_limits_are_counted_apart`; `tests/architecture/test_routes.py::test_exactly_the_writes_have_the_write_limit` |
 
 ## 12. Secrets and configuration
 
@@ -220,7 +220,7 @@ OWASP A09, Security Logging and Monitoring Failures.
 | ID | Control | Status | Evidence |
 |---|---|---|---|
 | LG-1 | The server makes every request ID itself; an ID sent by the client is never trusted. | Implemented | `src/findback_backend/api/middleware.py` (`RequestContextMiddleware`); `tests/backend/api/test_middleware.py::test_every_response_has_security_headers_and_a_fresh_request_id` |
-| LG-2 | The application's own logs hold no tokens, image data, prompts or user content. | Partial: uvicorn's access log, on by default in `scripts/run_backend.ps1`, prints query strings, including the logout ticket and Google's `code` and `state` (known issue "The server's access log shows query strings") | `tests/backend/api/test_photos.py::test_logs_hold_no_token_or_image_data`; `tests/backend/api/test_ai_endpoints.py::test_logs_hold_no_user_content`; `tests/backend/unit/ai/test_router.py::test_nothing_private_is_logged_or_shown`; `tests/backend/unit/auth/test_logout_tickets.py::test_ticket_messages_never_hold_the_ticket`; `tests/backend/unit/ai/test_gemini.py::test_an_error_quoting_the_key_or_prompt_reveals_neither` |
+| LG-2 | The application's own logs hold no tokens, image data, prompts or user content. | Implemented: since 2026-12-17 uvicorn's access log is filtered too, so the logout ticket and Google's `code` and `state` no longer appear in it (it still shows paths, known issue "The server's access log shows request paths") | `tests/backend/api/test_access_log.py::test_the_app_installs_the_filter_and_query_strings_are_dropped`; `tests/backend/api/test_photos.py::test_logs_hold_no_token_or_image_data`; `tests/backend/api/test_ai_endpoints.py::test_logs_hold_no_user_content`; `tests/backend/unit/ai/test_router.py::test_nothing_private_is_logged_or_shown`; `tests/backend/unit/auth/test_logout_tickets.py::test_ticket_messages_never_hold_the_ticket`; `tests/backend/unit/ai/test_gemini.py::test_an_error_quoting_the_key_or_prompt_reveals_neither` |
 | LG-3 | FastAPI and Streamlit telemetry is off. | Implemented | `src/findback_backend/main.py` (`TELEMETRY_DISABLED`); `tests/architecture/test_no_telemetry.py`; `tests/architecture/test_infrastructure.py::test_streamlit_sends_no_usage_statistics` |
 | LG-4 | A security audit trail, monitoring and alerting. | Open: refusals are logged at info level, but there is no audit log, log shipping or alerting | `src/findback_backend/auth/sessions.py` (`logger.info` on refusal) |
 
@@ -254,22 +254,23 @@ OWASP A06 (Vulnerable and Outdated Components) and A08 (Software and Data Integr
 | DS-3 | Optional SDKs (Gemini) are loaded only by their provider, and the app starts with cloud AI off without them. | Implemented | `tests/architecture/test_ai_boundaries.py::test_the_gemini_sdk_is_loaded_only_by_the_gemini_provider`; `tests/backend/api/test_ai_endpoints.py::test_without_the_sdk_the_app_starts_with_cloud_ai_off` |
 | DS-4 | A known-vulnerability scan (for example `pip-audit`). | Open: no scanner is installed, and adding one is a dependency change that needs approval | n/a |
 | DS-5 | Continuous integration that runs these checks on every push. | Open: no CI exists; every check is run locally | n/a |
-| DS-6 | Integrity of downloaded model weights (YOLOX). | N/A: no weights have been downloaded. The download needs licence verification and explicit approval (B1) | Architecture section 8.6 |
+| DS-6 | Integrity of downloaded model weights (YOLOX). | Partial: built and tested (V2), never exercised with real weights. The model file is read once (at most 256 MB), its SHA-256 is compared in constant time with the pinned `FINDBACK_DETECTOR_MODEL_SHA256`, and only those same bytes are loaded; a missing, oversized, mismatching or unloadable file gives no detector. No weights have been downloaded: that needs licence verification and explicit approval (B1) | `src/findback_backend/vision/factory.py`; `tests/backend/unit/vision/test_onnx_yolox.py::test_a_verified_model_is_loaded_from_the_hashed_bytes`, `::test_an_oversized_model_is_never_hashed_or_loaded`; `tests/backend/unit/vision/test_null_detector.py::test_a_model_whose_checksum_does_not_match_is_never_loaded` |
 
 ## Remaining risks, in priority order
 
 1. **Production sign-in is not fully verified (AU-8, SC-5, SC-6).** 6B-2, a real Google sign-in
    in a browser over HTTPS, and the U2/U4 browser checks are still open. There is no
    deployment, so there is no HSTS and no single-host reverse proxy yet.
-2. **No rate limits outside AI (RL-5)** and only in-process counts (RL-4). A signed-in user can
-   create items, claims and messages without a per-user limit.
-3. **Missing browser hardening headers (IV-6).** There is no `Content-Security-Policy`,
-   `X-Frame-Options`/`frame-ancestors` or HSTS. Streamlit's own headers are not controlled by
-   this project.
+2. **Rate limits are in-process (RL-4) and sign-in is not limited (RL-5).** Writes have a
+   per-user limit of 60 a minute since 2026-12-17; the counts are lost on restart, and
+   sign-in has no limit of its own.
+3. **Browser hardening headers only on the API (IV-6).** The API sends CSP, `X-Frame-Options`
+   and, over HTTPS, HSTS (2026-12-17). Streamlit's own headers are not controlled by this
+   project, and no deployment has shown the headers to a real browser.
 4. **No vulnerability scanning and no CI (DS-4, DS-5).** Both need approval: a new tool, and a
    GitHub change.
-5. **No audit trail or alerting (LG-4).** uvicorn's default access log prints query strings,
-   including short-lived logout tickets (LG-2).
+5. **No audit trail or alerting (LG-4).** uvicorn's access log no longer prints query strings
+   (LG-2, 2026-12-17), but it still shows paths and client addresses.
 6. **Documented design limits:**
    - An approval token can be reused within 30 minutes (PT-5).
    - A session created in the same second as a logout survives it (known issue "A session

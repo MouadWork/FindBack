@@ -1,0 +1,347 @@
+# Implementation progress (completion directive)
+
+Tracks the "full project completion directive" batch by batch: what is done, with evidence,
+what remains, what is blocked and the exact next task. Statements follow the project rule:
+nothing is called done, tested or verified without a run that shows it.
+
+- **Last updated:** 2026-12-17
+- **Branch:** `phase-11` (PR #1 stays open and unmerged). Base commit `203f593`.
+- **State of this work:** committed locally on `phase-11` as the seven commits of section 7
+  (approved by the owner), **not pushed**. Pushing and merging need separate approval.
+
+## 1. Batches
+
+| # | Batch | Status |
+|---|---|---|
+| 1 | Repository audit and architecture preparation | Done |
+| 2 | YOLOX licensing, model selection, ONNX detector (V0, V2) | V2 done. **V0 blocked** (section 3, B1). V6 tooling and model card done; results blocked (B1, B2) |
+| 3 | Detection pipeline and backend integration (V3) | Done |
+| 4 | Detection review interface (V4) | Done |
+| 5 | Matching and AI integration (V5/M5) | M5 done. M1 to M4 and B1 stay unapproved; live Gemini and Ollama are blocked (B3) |
+| 6 | Professional Streamlit redesign | Done (AppTest-verified; no browser check, B5) |
+| 7 | Claims, chat, notifications, authentication | Audited, with fixes (section 2). Google sign-in over HTTPS is blocked (B4); account deletion and export need a decision (privacy Q2) |
+| 8 | Security, privacy, production infrastructure | Done where no approval is needed: headers, access log, privacy wording, write rate limit (RL-5), Q8 answered. Retention (B6), scanner and CI (B7) and deployment (B5) are blocked |
+| 9 | Page-to-backend integration review | Done (section 2) |
+| 10 | Full regression, documentation, release preparation | Done up to committing: final suites, measurements and the audit (sections 6 and 8); seven local commits (section 7), not pushed |
+
+## 2. Completed work and evidence
+
+**Batch 1 (audit).**
+- OpenCV 4.14.0 is installed and has `cv2.dnn.readNetFromONNX` and `cv2.dnn.NMSBoxesBatched`,
+  so V2 needs no new dependency (architecture section 8.6 planned OpenCV DNN).
+
+**Batch 2 (V2): `src/findback_backend/vision/onnx_yolox.py`, `vision/factory.py`.**
+- YOLOX reference pre- and post-processing on OpenCV DNN.
+- The model is loaded only from the bytes whose SHA-256 matches the pinned value. The file
+  is read once and capped at 256 MB.
+- New `NullReason` values: `model_unreadable`, `checksum_mismatch` and `load_failed`. They
+  replace `runtime_not_built`.
+- `ObjectDetector.inspect` returns person boxes separately (`vision/base.py`, `Inspection`).
+- Tests: `tests/backend/unit/vision/test_onnx_yolox.py`.
+  - Synthetic YOLOX outputs for every stride, the letterbox scale, clipping, the threshold,
+    per-class NMS, the object cap, person splitting, failure cases and thread safety.
+  - The real loader is shown working with a hand-encoded ONNX graph that OpenCV loads and
+    runs.
+  - The tests prove the decoding, not detection quality.
+- The vision package has 100% line and branch coverage from its unit tests.
+
+**Batch 3 (V3).**
+- `POST /photos/check` returns a transient `detection`, and person boxes are added first to
+  `suggestedRegions`.
+- Items: `POST /items` and `PUT /items/{id}` detect only on a thumbnail whose approval token
+  verifies.
+  - Only `ok` results are stored, as `detection` in the item document.
+  - A replace without a new thumbnail keeps the detection.
+- `ItemPublic.detection` was added.
+- The service container builds the one detector.
+- Tests:
+  - `tests/backend/api/test_photo_detection.py`
+  - `tests/backend/integration/test_items_detection.py` (emulator)
+  - `tests/backend/unit/repositories/test_mappers.py` (detection round trip, unreadable
+    stored values)
+- `tests/architecture/test_vision_boundaries.py` now pins the four modules that may use the
+  vision package.
+
+**Batch 4 (V4).**
+- The report step lists the detected objects, outlines them in the live preview, and offers
+  "Use detected category" after approval. The category is never applied by itself.
+- Item details show "Detected in photo".
+- Tests: `tests/frontend/test_detection_review.py`.
+
+**Batch 5 (M5).**
+- `ai/tasks/match_rank.py` adds `detectedObjects` to items with a stored detection.
+- When the source item has labels, each candidate also gets `sharedDetectedObjects` and
+  `detectedObjectOverlap`.
+- The AI is told these are weak hints. Without an AI there is still no ranking.
+- Tests: `tests/backend/unit/ai/test_match_detection.py`.
+
+**Batch 8 (part).**
+- API responses add `X-Frame-Options: DENY` and a restrictive `Content-Security-Policy`.
+  - A route that sets its own CSP keeps it, and the dev docs page is exempt.
+  - HSTS is sent when the public URL is HTTPS.
+  - Tests: `tests/backend/api/test_security_headers.py`.
+- uvicorn's access log no longer shows query strings, so the logout ticket and OAuth
+  `code`/`state` stay out (`api/access_log.py`, `tests/backend/api/test_access_log.py`).
+  This resolves privacy Q6.
+- Privacy-page wording corrected as proposed in `docs/privacy.md` section 8, plus one
+  sentence on object detection (`tests/frontend/test_privacy_wording.py`). This resolves Q5.
+
+**Batch 6 (redesign).**
+- Design system v2 in `src/findback_frontend/ui/theme.py`:
+  - colour, spacing, radius and shadow tokens;
+  - sidebar, widget, card, pill, chip, timeline and photo-viewer styles;
+  - responsive breakpoints at 1024, 768 and 480 px, and `prefers-reduced-motion`.
+- `.streamlit/config.toml` matches the tokens.
+- New components in `ui/components.py`: breadcrumbs, `pill`, `timeline`, `empty_state` with an action, `photo_viewer` with detection outlines, `detection_chips` and a footer. New icons.
+- Navigation is grouped (Discover, My activity, Trust & safety). Every page header has a breadcrumb.
+- Pages:
+  - **Dashboard:** a "Your activity" panel with real counts (my posts, claims waiting, accepted claims, unread notifications) and working shortcuts. It is hidden for guests and on an API error.
+  - **Item details:** a photo viewer with outlines, a status timeline and detection chips.
+  - **Claims:** a progress timeline on every card, counts on the tabs, and a confirmation before declining.
+  - **Chats:** a status pill and a hand-over timeline.
+  - **Notifications:** an icon and tone per type, an unread dot, and New and Earlier groups.
+  - **My posts:** summary pills, Open and Returned tabs, and an empty state that leads to the report form.
+  - **Browse:** "Clear filters", and an empty result that offers to report.
+- No fake data was added. A static scan found no button without an effect: every `st.button` result is used or has `on_click`.
+- Tests: `tests/frontend/test_redesign.py` (32), plus updated `test_claims_pages.py` and `test_detection_review.py`.
+
+**Batch 7 (claims, chat, notifications audit).**
+- All business rules stay in the backend. Streamlit only calls the API and shows its answers.
+- **Claims:**
+  - Submit and decide send an `Idempotency-Key`.
+  - The backend decides permissions and state; `409 invalid_state` is explained.
+  - Declining now needs confirmation, and "Keep it pending" sends nothing (test).
+- **Chats:**
+  - Messages, block and return send idempotency keys; block and return need confirmation.
+  - Report and scam check exist; polling uses a cursor in a fragment.
+  - Blocked and closed chats show their state.
+- **Notifications:** each type's destination matches the backend (claim received and claim declined go to Claims; the others go to Chats with the claim ID, which is the chat ID). Opening a notification marks it read first.
+- **Not done:** account deletion and export (privacy Q2) need a product decision. No business logic was moved into Streamlit.
+
+**Batch 2/V6 (evaluation infrastructure).**
+- `src/findback_backend/vision/evaluation.py`:
+  - per-label AP (all-point interpolation, IoU 0.5), mAP, precision and recall, category accuracy, latency median and p95;
+  - a strict manifest parser (no `person`, no path escape);
+  - a runner that refuses any `unavailable` result.
+- `src/findback_backend/tools/evaluate_detector.py`: a command-line tool that verifies the model checksum and writes a JSON report with the model and dataset SHA-256. It writes no report on any failure.
+- `vision/factory.py`: `detector_from_file`, which `build_detector` now uses.
+- Tests:
+  - `tests/backend/unit/vision/test_evaluation.py`, with hand-worked numbers;
+  - `test_vision_boundaries.py`: the tool is a pinned vision user, and no app module imports `findback_backend.tools`.
+- Docs: `docs/model_card.md` (every result "Not measured") and `docs/detector_evaluation.md`.
+- **Licensing from local information only.** Neither the venv nor the repository holds the YOLOX sources, weights or licence files. The only local statements are the architecture's: the code is "believed to be Apache-2.0", the weights are unverified, and AGPL/GPL models are excluded.
+- **The B1 approval needs:**
+  - the YOLOX repository licence file at its source (Megvii-BaseDetection/YOLOX);
+  - the licence attached to the released YOLOX-Tiny weights and to any ONNX export;
+  - the COCO annotation and image terms;
+  - then one download approved by the owner.
+
+**Batch 8 (security, continued).**
+- **RL-5:**
+  - `limit_writes` gives every signed-in write outside the AI routes 60 requests a minute per user. Over the limit: `429 rate_limited` with `Retry-After`.
+  - It covers items, the secret, claims, decisions, messages, block, return, reports and `/photos/redact`.
+  - It is counted apart from the AI limit. Logout and notification reads are not limited, on purpose.
+  - Tests: `tests/backend/api/test_rate_limit.py`, `tests/architecture/test_routes.py::test_exactly_the_writes_have_the_write_limit`.
+  - The API docs inventory has a "Write limit" column, which `tests/architecture/test_api_docs.py` checks.
+- **Privacy Q8** is answered from the installed Streamlit 1.68 source: uploads are kept in memory per session, and Starlette spools files over 1 MB to an anonymous temporary file during parsing.
+- **Upload memory and session security:** not changed in this batch.
+  - The backend body limits (UL-1) and the 2-job image semaphore stay as before.
+  - Session cookies and logout tickets stay as in `docs/security.md`.
+  - No new review of them was done beyond Q8 above.
+- **Retention:** no period was invented (B6).
+
+**Documentation updated:**
+- `docs/architecture.md` sections 8.5 and 8.6, and the section 5.4 correction
+- `docs/api.md`
+- `docs/privacy.md`
+- `docs/security.md`: DS-6 is now Partial, IV-6 is still Partial with a new scope, and LG-2
+  is now Implemented. Totals: 72 / 10 / 6 / 2.
+- `docs/known_issues.md`
+- `README.md` (phase rows 8.7, 10, 12 and 13)
+- Since Batch 6: `docs/security.md` (RL-5 Partial; totals 72 / 11 / 5 / 2), `docs/api.md`
+  (write limit), `docs/privacy.md` (Q8), `docs/known_issues.md`, `docs/model_card.md` and
+  `docs/detector_evaluation.md` (new)
+
+**Checks run on 2026-12-17:** see section 6.
+
+## 3. Blockers
+
+Nothing in this section is done. Each blocker is listed under what it needs.
+
+**Requires the owner's approval**
+| ID | Blocker | Effect |
+|---|---|---|
+| B1 | **YOLOX licences and weight download (V0).** The YOLOX code licence (believed Apache-2.0), the licence of the released YOLOX-Tiny weights and of any ONNX export, and the COCO terms must be read at the source (Megvii-BaseDetection/YOLOX, cocodataset.org). Then one download must be approved, its SHA-256 pinned in `FINDBACK_DETECTOR_MODEL_SHA256`, and OpenCV DNN compatibility checked. No network access was used. | Detection is `unavailable` everywhere; no model-card result can be measured; the opt-in `ml/` tests need a model. |
+| B3 | **Live AI.** Gemini or Ollama may be called only with approval (plus credentials, see below). | Photo check, describe, matching and scam check have never run against a real model. |
+| B7 | **Vulnerability scanner and CI (DS-4, DS-5).** A new tool and a GitHub change. | No dependency scan; checks run only locally. |
+| Q2 | **Account deletion and export (privacy Q2).** A product decision. | No such feature exists. |
+| Q7 | **AI consent for matching and "Suggest details" when Gemini is on (privacy Q7).** A design decision. | The approved design sends public data to the cloud without a per-use consent. |
+| — | **Push and merge.** | The seven commits of section 7 are local only; PR #1 and `main` are unchanged. |
+
+**Requires the owner's manual browser verification**
+| ID | Blocker | Effect |
+|---|---|---|
+| U2/U4 | Session cookie and sign-in link in a real browser (`docs/live_verification.md`). | Not verified. |
+| UI | The Batch 6 redesign: layout, colours, breakpoints (1024, 768, 480 px), reduced motion, the photo outlines. Only AppTest has checked the pages. | Visual quality is unverified. |
+
+**Requires external credentials or a deployment**
+| ID | Blocker | Effect |
+|---|---|---|
+| B4 | Production Google sign-in (6B-2, L9) over HTTPS. | Production sign-in is not verified. |
+| B5 | A real deployment (D7): one host for backend and Streamlit, HTTPS, a shared rate limiter. | HSTS, the proxy and Streamlit's own headers are untested; rate limits stay per process. |
+| B3 | Gemini key or a running Ollama (after approval). | See above. |
+| B6 | Retention periods (privacy Q1) and Firestore TTL policies, an owner or legal decision applied at deployment. | No retention is configured; none was invented. |
+
+**Requires labelled evaluation data**
+| ID | Blocker | Effect |
+|---|---|---|
+| B2 | A consented, labelled set of campus photos (decision D6), labelled as in `docs/detector_evaluation.md`. | No accuracy, precision, recall or latency may be claimed. |
+
+## 4. Remaining work (not blocked)
+
+None that can be done without one of the items in section 3. Minor known gaps are listed in
+`docs/known_issues.md`.
+
+## 5. Exact next task
+
+The owner decides whether to push the seven local commits to `origin/phase-11` (PR #1).
+Then the owner decides B1, so V0 and the V6 measurements can run.
+
+## 6. Finalization audit (2026-12-17)
+
+**Fixed in the audit**
+- `api/access_log.py` now also cleans records whose arguments are a mapping
+  (`logger.info("%(path)s", {...})`). Before, such a record kept its query string. Test:
+  `tests/backend/api/test_access_log.py::test_named_arguments_are_cleaned_too`.
+- `docs/architecture.md`: stale "planned, not implemented" notes for Y1 and the item
+  `detection` field, the 8.6 status, the 8.7 phase row and the file tree now say what is built.
+  The old coverage and Python-share figures are marked as superseded.
+- `README.md`: measurements re-done (section 8), the phase-13 row updated, and the anchor fixed.
+- One avoidable `type: ignore` removed from a new test.
+
+**Checked, no change needed**
+- **Frontend and backend wiring:**
+  - Every `st.button` result is used or has an `on_click`.
+  - Every page has AppTest coverage against the fake backend.
+  - The cross-layer emulator test drives the real API client.
+  - `rate_limited` (429) already has a friendly message.
+- **Removed or changed test assertions:** only V1-era expectations ("nothing uses detection",
+  "a model is never loaded", `runtime_not_built`) that V2 and V3 made false by design. Each was
+  replaced by a stricter test: the pinned list of vision users, and a checksum mismatch that
+  never reaches the loader.
+- **Leftovers and secrets:**
+  - No new `TODO`, `breakpoint`, `skip`, `xfail` or `pragma` in the changes.
+  - No secrets, model files or e-mail addresses in changed or new files.
+  - `.gitignore` is unchanged.
+
+**Security and privacy audit of the new code**
+- **Rendering:** detection labels, pills and breadcrumbs are escaped. Thumbnails pass
+  `safe_thumbnail`. Icons are constant markup.
+- **Write limit:** runs after authentication (the cached actor) and is never keyed on
+  client-supplied identity.
+- **Evaluation tool:**
+  - It is confined to its photo folder and checks the model checksum before loading.
+  - It writes no report on any failure, and nothing in the app imports it (architecture test).
+- **Detection:**
+  - It is never applied by itself.
+  - Person boxes are never stored.
+  - Clients cannot send detections (architecture test).
+
+## 7. Commits (made locally 2026-12-17, not pushed)
+
+In this order, each leaving the suite green on its own as far as the files allow.
+
+1. **`feat(vision): YOLOX ONNX detector with checksum-verified loading (V2)`**
+   - `vision/onnx_yolox.py`, `vision/factory.py`, `vision/null.py`, `vision/base.py` and
+     `vision/__init__.py`.
+   - Tests: `tests/backend/unit/vision/test_onnx_yolox.py` and `test_null_detector.py`,
+     `tests/backend/unit/services/test_diagnostics.py`, and `tests/fakes/detectors.py`.
+2. **`feat(backend): detection in the photo check and on approved item thumbnails (V3)`**
+   - Contracts: `findback_contracts/items.py` and `photos.py`.
+   - Backend: `domain/models.py`, `repositories/mappers.py`, `services/photos.py`,
+     `services/items.py` and `api/container.py`.
+   - Tests: `test_photo_detection.py`, `test_items_detection.py`, `test_mappers.py` and
+     `test_vision_boundaries.py`.
+3. **`feat(matching): detected objects as weak public hints (M5)`**
+   - `ai/tasks/match_rank.py`, `tests/backend/unit/ai/test_match_detection.py`.
+4. **`feat(security): API security headers, access-log query filtering, per-user write limit`**
+   - Backend: `api/middleware.py`, `api/access_log.py`, `api/rate_limit.py`, `main.py` and
+     the five routers.
+   - Tests: `test_security_headers.py`, `test_access_log.py`, `test_rate_limit.py`,
+     `test_routes.py` and `test_api_docs.py`.
+5. **`feat(frontend): design system v2 and redesigned pages with detection review (V4)`**
+   - `.streamlit/config.toml`, `ui/*`, `presentation.py`, `streamlit_app.py` and
+     `views/*`.
+   - Tests: `tests/frontend/*`, among them the new `test_redesign.py`,
+     `test_detection_review.py` and `test_privacy_wording.py`.
+6. **`feat(vision): detector evaluation tool for V6`**
+   - `vision/evaluation.py`, `tools/` and `tests/backend/unit/vision/test_evaluation.py`.
+7. **`docs: model card, evaluation guide, progress log and updated references`**
+   - New: `docs/model_card.md`, `docs/detector_evaluation.md` and
+     `docs/implementation_progress.md`.
+   - Updated: `README.md`, `architecture.md`, `api.md`, `security.md`, `privacy.md` and
+     `known_issues.md`.
+
+**How the dependencies were resolved**
+- `test_vision_boundaries.py` was committed in two steps. Commit 2 holds the version without
+  the evaluation tool, and commit 6 the final one (the tool as a vision user, plus the check
+  that no app module imports `findback_backend.tools`).
+- `docs/api.md` went into commit 4 with `test_api_docs.py`, which needs its write-limit column.
+- Before each commit, the staged state was applied to a separate worktree at the previous
+  commit and checked there: Ruff, format, strict mypy and targeted tests. Commit 2 also ran its
+  emulator tests.
+- The commits use the owner's identity, with no AI co-author line.
+
+## 8. Checks run for this work
+
+Recorded after each run; a check not listed here was not run.
+
+- Targeted runs per batch:
+  - vision: 148 tests
+  - photo detection API: 10
+  - mappers: 27
+  - frontend detection: 11
+  - M5: 12
+  - headers: 6
+  - access log: 4
+  - privacy wording plus pages: 51
+- Emulator: `test_items_detection.py`, `test_items_persistence.py` and `test_api_items.py`:
+  53 passed.
+- Ruff check, Ruff format and strict mypy over `src`, `scripts` and `tests` (308 files):
+  clean.
+- Full offline suite: **3,321 passed** (252 integration tests deselected; the live rehearsal
+  excluded as always).
+- Full emulator suite (`-m integration tests/backend/integration`, Firestore and Auth
+  emulators on loopback, demo project): **252 passed**.
+- `git diff --check`: clean. The original TypeScript project: 0 changes.
+- Not run in this batch: coverage and Python-share measurements, live checks of any kind,
+  and a browser check of the new Streamlit elements.
+
+**Milestone checks after Batches 6 to 9 (2026-12-17):**
+
+- **Offline suite:** **3,400 passed**. The 252 integration tests were deselected and the live rehearsal was excluded.
+- **Emulator suite:** **252 passed** (Firestore and Auth emulators on loopback, project `demo-findback-test`).
+- **Coverage:**
+  - offline alone: 94.74%;
+  - offline and emulator combined: **99.65%** (8,193 statements, 1,698 branches).
+  - The new modules (`vision/evaluation.py`, `tools/evaluate_detector.py`, `api/rate_limit.py`) are at 100%.
+  - Below 100% combined: the two scripts, `api/access_log.py`, `repositories/notifications.py`, `streamlit_app.py`, and the `browse`, `diagnostics` and `report` views.
+- **Python share** (`scripts/measure_python_share.py`):
+  - application source: 99.49% (13,732 of 13,803 code lines);
+  - with tests: 99.81%.
+- **Lint and types:** Ruff check, Ruff format (338 files) and strict mypy (314 files) are clean. `git diff --check` is clean.
+- **Documentation:**
+  - `tests/architecture/test_api_docs.py` passes, including the new write-limit column.
+  - The citation checker reports no real problems on the changed docs; the rest are known false positives.
+- **Original TypeScript project:** 0 changes.
+- **Not run:** live checks of any kind, a browser check of the Streamlit pages, any real model.
+
+**Final checks after the finalization audit (2026-12-17):**
+
+- **Offline suite:** **3,401 passed** (252 integration tests deselected; the live rehearsal excluded).
+- **Emulator suite:** **252 passed** (Firestore and Auth emulators on loopback, `demo-findback-test`).
+- **Coverage:** 94.75% offline; **99.65%** combined (8,198 statements, 1,700 branches).
+  - `findback_backend` 99.95%, `findback_frontend` 99.67%, `findback_contracts` 100%, `scripts/` 94.42%.
+- **Python share:** application source 99.49% (13,735 of 13,806 code lines); with tests 99.81%.
+- **Static checks:** Ruff check clean; Ruff format clean (338 files); strict mypy clean (314 files).
+- **Git:** `git diff --check` clean. The original TypeScript project: 0 changes, HEAD `b310081`.

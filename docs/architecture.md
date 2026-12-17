@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | **Approved** as the implementation architecture, 2026-12-09 |
-| **Amendments** | **Y1**, approved 2026-12-15: local object detection with YOLOX-Tiny becomes an official feature (§0, §8.6, §11). **Planned, not implemented.** |
+| **Amendments** | **Y1**, approved 2026-12-15: local object detection with YOLOX-Tiny becomes an official feature (§0, §8.6, §11). *As built (2026-12-17):* V1–V5 and the V6 tooling are implemented; no model is installed (V0 blocked), so detection is `unavailable` everywhere. |
 | **Scope** | Python rewrite of the original FindBack (TypeScript/React/Firebase) campus lost-and-found app |
 | **Original project (read-only)** | The original FindBack repository (TypeScript/React/Firebase). It is never modified by this project. |
 | **This project** | FindBack-Python (this repository) |
@@ -154,8 +154,9 @@ FindBack-Python/
 │   │   │   ├── actor.py                    # verifier, auth-first route class (Phase 5)
 │   │   │   ├── container.py                # services built lazily (Phase 5)
 │   │   │   ├── responses.py                # idempotent results → HTTP (Phase 5)
-│   │   │   ├── middleware.py               # origin/CSRF, body limits, request ID
-│   │   │   ├── rate_limit.py
+│   │   │   ├── middleware.py               # origin/CSRF, body limits, request ID, security headers
+│   │   │   ├── rate_limit.py               # AI limits and the per-user write limit (RL-5)
+│   │   │   ├── access_log.py               # no query strings in uvicorn's access log
 │   │   │   ├── registry.py                 # routers and the environments they mount in
 │   │   │   ├── uploads.py                  # multipart photo uploads, read in memory
 │   │   │   ├── errors.py                   # domain error → HTTP + error code
@@ -183,7 +184,9 @@ FindBack-Python/
 │   │   │       notifications.py idempotency.py auth_tickets.py
 │   │   ├── search/   basic_intent.py  filters.py
 │   │   ├── imaging/  decode.py  detectors.py  redact.py  export.py
-│   │   ├── vision/   base.py  null.py  factory.py  labels.py   # §8.6, V1 only (no model)
+│   │   ├── vision/   base.py  null.py  factory.py  labels.py  onnx_yolox.py   # §8.6 (no model file)
+│   │   │             evaluation.py                                        # V6 metrics
+│   │   ├── tools/    evaluate_detector.py   # V6 offline command, never imported by the app
 │   │   ├── security/ tokens.py  hashing.py  photo_tokens.py  ollama_url.py
 │   │   │             # Origin/Referer check: api/middleware.py
 │   │   ├── ai/
@@ -313,7 +316,7 @@ Startup checks in `settings.py` refuse any mixed configuration, for example emul
 *As built (Phase 6, P6-5 and D8-1 to D8-8):*
 - Revocation happens **before** the ticket is issued; if Firebase cannot answer, the answer is `503 temporarily_unavailable` and no ticket is issued. A user deleted in between counts as signed out (D8-4).
 - The ticket is a `TokenSigner` token for the logout purpose, valid 60 s, carrying only `{uid}` plus the token's random ID; `complete` does not look at the browser's cookie (D8-8).
-- Single use is enforced by a create-only Firestore record `authTickets/{sha256(token ID)}` (`uid`, `expiresAt`, `consumedAt`), written with no retry and a 10 s timeout (D8-7). The application never stores or logs the raw token ID. *Correction (Phase 13, A5):* uvicorn's default access log prints the request line with its query string, so the ticket itself appears there when `GET /auth/logout/complete?ticket=…` is called; see `docs/privacy.md` section 7.
+- Single use is enforced by a create-only Firestore record `authTickets/{sha256(token ID)}` (`uid`, `expiresAt`, `consumedAt`), written with no retry and a 10 s timeout (D8-7). The application never stores or logs the raw token ID. *Correction (Phase 13, A5):* uvicorn's default access log prints the request line with its query string, so the ticket itself appeared there when `GET /auth/logout/complete?ticket=…` was called; see `docs/privacy.md` section 7. *Fixed (2026-12-17):* `create_app` installs `api/access_log.py` (`QueryStringFilter`) on the `uvicorn.access` logger, which cuts every query string from the access log.
 - A refused ticket (missing, invalid, expired or already used) redirects (303) to `<frontend>/?signout=failed` and leaves the cookie alone (D8-2).
 
 ### 5.5 Development sign-in (emulator only)
@@ -433,7 +436,7 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 | `idempotencyRecords/{hash}` | **new, server-only** | §7.4 |
 | `authTickets/{hash}` | **new, server-only** (Phase 6, P6-5) | create-only; `uid`, `expiresAt`, `consumedAt`; one per used logout ticket (§5.4); needs a TTL policy on `expiresAt` in deployment |
 
-- *Planned (amendment Y1, not implemented):* `items` gains an optional, server-written `detections` field (§8.6). Clients can never send it.
+- *Amendment Y1 (as built 2026-12-17: the field is named `detection` and holds one `DetectionResult`):* `items` gains an optional, server-written `detections` field (§8.6). Clients can never send it.
 - Field names (camelCase), document IDs, millisecond-integer timestamps and the 5 composite indexes are kept. Two indexes are added for `notifications`.
 - Read models are lenient (C10).
 - `mappers.py` converts between Firestore field names and Python attribute names.
@@ -455,7 +458,7 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 | `IdempotencyService` | §7.4 |
 | `ReportService` | create only |
 
-**Workers:** the design is safe with several backend workers. Tokens are stateless; idempotency and notifications live in Firestore. **Rate limiting is per process in the parity release**, so the backend runs as **one worker** for local development, and this limitation is documented. A shared rate limiter comes with the deployment decision (D7).
+**Workers:** the design is safe with several backend workers. Tokens are stateless; idempotency and notifications live in Firestore. **Rate limiting is per process in the parity release**, so the backend runs as **one worker** for local development, and this limitation is documented. A shared rate limiter comes with the deployment decision (D7). *As built (2026-12-17):* besides the AI limits, every signed-in write outside the AI routes has a per-process limit of 60 a minute per user (security checklist RL-5).
 
 *As built (Phase 8):* the six AI endpoints share **10 requests per minute per signed-in user**, or **5 per network address** when signed out (an IPv6 /64 counts as one address). Over the limit → `429 rate_limited` with `Retry-After`. The address is the direct peer only; forwarded headers are never read, so uvicorn must run with `--no-proxy-headers`.
 
@@ -586,7 +589,7 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 - The signing keys are kept separate (check, approval, logout tickets), each with a key ID for rotation. *As built (D7-1, Phase 6):* one configured master key (`FINDBACK_TOKEN_SIGNING_KEY`, key ID `k1`); `TokenSigner` derives a separate HMAC-SHA256 key from it for each purpose, so a token made for one purpose never verifies for another. Rotation is possible through key IDs; no rotation setting exists yet.
 - The token format includes `v` so it can be versioned.
 
-*Planned (amendment Y1, not implemented):* local object detection joins steps 1 and 3 as described in §8.6. It changes none of the limits, tokens or results above, and it does not close the ID/card gap.
+*Amendment Y1 (implemented 2026-12-17, V3):* local object detection joins steps 1 and 3 as described in §8.6. It changes none of the limits, tokens or results above, and it does not close the ID/card gap.
 
 **Privacy wording:** *"Your photo is uploaded to the FindBack server for checking and blurring. The original is held in memory only and never stored. Only the blurred, metadata-free version you approve is published."*
 
@@ -602,16 +605,23 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 | M3 [FUTURE, optional] | XGBoost ranker | **Trained only once meaningful labelled data exists** (D6). Synthetic data may only test that the pipeline runs and must not be used to claim quality. |
 | M4 [FUTURE, optional] | SHAP explanations for M3 | Depends on M3 |
 | B1 [FUTURE, separate feature] | Deterministic "simple attribute match", shown with its own label and never used silently as an AI fallback | Needs approval |
-| M5 [amendment Y1, planned] | Detection signal: labels detected on approved thumbnails (§8.6) added to the public fields given to AI ranking, plus an object-overlap score | **NOT STARTED.** Needs Phase 8.7 first. Never a silent fallback when no AI is available, and not a basis for B1 (which stays unapproved and outside Y1). |
+| M5 [amendment Y1] | Detection signal: labels detected on approved thumbnails (§8.6) added to the public fields given to AI ranking, plus an object-overlap score | **Built (2026-12-17), offline only.** `ai/tasks/match_rank.py` adds `detectedObjects` to items with a stored detection, and `sharedDetectedObjects` plus `detectedObjectOverlap` (Jaccard, 2 decimals) to candidates when the source has labels; the instructions call them weak hints. Items without a detection are sent exactly as before. Without an AI there is still no ranking (`503 matching_unavailable`): never a silent fallback, and not a basis for B1 (which stays unapproved and outside Y1). Tests: `tests/backend/unit/ai/test_match_detection.py`. No real model has produced a label yet (V0). |
 
 M0–M4 and B1 above are unchanged by amendment Y1; M5 is added after them, not in their place.
 
-### 8.6 Local object detection (YOLOX-Tiny) [amendment Y1, approved 2026-12-15, planned; V1 built]
+### 8.6 Local object detection (YOLOX-Tiny) [amendment Y1, approved 2026-12-15; V1 to V5 built, V6 tooling built, V0 and V6 results blocked]
 
-**Status:** planned work, started. **V1 is built** (contracts in `findback_contracts/detections.py`, settings, `ObjectDetector`, `NullDetector`, COCO mapping, factory, architecture tests). Nothing detects anything yet: every path ends in `NullDetector`, and the only user is `services/diagnostics.py` (D9), which reads the detector's status and never runs it (enforced by `tests/architecture/test_vision_boundaries.py`). No model runtime (V2), model, weights or new dependency exists. The model download is deferred and needs its own approval at V0.
+**Status (2026-12-17):** V1 to V5 are built and tested offline and on the emulators; **no model has been downloaded, so no deployment detects anything yet** (every configuration without a verified model file ends in `NullDetector`, status `unavailable`). V0 (licence confirmation and the weight download) is blocked on explicit approval. V6: the evaluation tool (`vision/evaluation.py`, `tools/evaluate_detector.py`) and the model card (`docs/model_card.md`) are built and tested with synthetic outputs; no result can be measured without a model and labelled photos. No new dependency was added: the runtime is OpenCV DNN (`cv2.dnn`, OpenCV 4.14), already installed.
+
+*As built:*
+- **V2** `vision/onnx_yolox.py` (`OnnxYoloDetector`): YOLOX reference pre- and post-processing (top-left letterbox to 416 × 416 padded with 114, BGR 0–255; raw grid outputs over strides 8/16/32 decoded as centre = (offset + cell) × stride and size = exp(raw) × stride, score = objectness × class score; threshold; class-aware NMS at IoU 0.45 with `cv2.dnn.NMSBoxesBatched`). People are split off into `Inspection.people` and never become objects. Any failure (wrong output shape, non-finite values, scores above 1, OpenCV errors) gives `unavailable`. One network is guarded by a lock. `vision/factory.py` reads the model file once (at most 256 MB), compares its SHA-256 with the pinned value in constant time and loads those same bytes with `cv2.dnn.readNetFromONNX`; otherwise `NullDetector` with a reason (`disabled`, `model_missing`, `model_unreadable`, `checksum_mismatch`, `load_failed`). Tests use synthetic YOLOX outputs and a hand-encoded ONNX graph that OpenCV really loads; they say nothing about detection quality.
+- **V3** `services/photos.py` runs `inspect` in the image job of `/photos/check`; the result is returned as `detection` and never stored, and person boxes are added first to `suggestedRegions`. `services/items.py` detects on the thumbnail of `POST /items` and `PUT /items/{id}` only when its approval token verifies, stores `ok` results as `detection` in the item document, keeps it on a replace without a thumbnail and replaces it with a new one. `api/container.py` builds the one detector. Tests: `tests/backend/api/test_photo_detection.py`, `tests/backend/integration/test_items_detection.py`.
+- **V4** Streamlit: the report step lists detected objects with their scores, outlines them in the live preview, and offers "Use detected category" (never applied by itself, only after approval); item details show "Detected in photo". Tests: `tests/frontend/test_detection_review.py`.
+- **V5** M5 in §8.5.
+- `tests/architecture/test_vision_boundaries.py` now pins exactly four users of the vision package (container, diagnostics, items and photos services).
 
 **Architecture (planned):**
-- A backend package `findback_backend/vision/` (*as built, V1:* `base.py`, `null.py`, `factory.py`, `labels.py`; `OnnxYoloDetector` is V2 and does not exist yet), separate from the AI providers of §8.1. It does not go through the AI router, but it obeys the same rule as LOCAL_ONLY: it never touches the network.
+- A backend package `findback_backend/vision/` (*as built:* `base.py`, `null.py`, `factory.py`, `labels.py` (V1) and `onnx_yolox.py` (V2)), separate from the AI providers of §8.1. It does not go through the AI router, but it obeys the same rule as LOCAL_ONLY: it never touches the network.
 - `ObjectDetector` interface: `detect(image) -> DetectionResult`.
 - `OnnxYoloDetector`: YOLOX-Tiny in ONNX format, run by OpenCV DNN (`cv2.dnn`, already installed) on the local CPU: letterbox, inference, decoding, non-maximum suppression. It imports only OpenCV, NumPy and Pillow (enforced by an architecture test).
 - `NullDetector`: the default. Returns status `unavailable` and no objects; used whenever detection is disabled, the model is missing or it fails verification.
@@ -649,7 +659,7 @@ M0–M4 and B1 above are unchanged by amendment Y1; M5 is added after them, not 
 - OpenCV DNN may not run every operator of the exported model; compatibility must be confirmed. A different runtime would be a new dependency and needs separate approval.
 - CPU latency and memory, domain shift on campus photos, over-trust by users, and the absence of labelled data for evaluation (D6 applies).
 
-**Milestones:** V0 verification and approval gate (licences, variant, model download, checksum pin, OpenCV DNN compatibility) → V1 contracts, settings, interface, `NullDetector`, label mapping, architecture tests (nothing installed or downloaded) → V2 `OnnxYoloDetector` with synthetic-output tests and opt-in `ml/` tests → V3 Phase 7 integration → V4 Streamlit → V5 M5 → V6 evaluation and model card. Each needs approval.
+**Milestones:** V0 verification and approval gate (licences, variant, model download, checksum pin, OpenCV DNN compatibility) → V1 contracts, settings, interface, `NullDetector`, label mapping, architecture tests (nothing installed or downloaded) → V2 `OnnxYoloDetector` with synthetic-output tests and opt-in `ml/` tests → V3 Phase 7 integration → V4 Streamlit → V5 M5 → V6 evaluation and model card. Each needs approval. *As built (2026-12-17):* V1–V5 done under the completion directive; the opt-in `ml/` tests of V2 need a real model and are not created; V0 is blocked, and V6 has its tooling but no measurement (`docs/implementation_progress.md`).
 
 ---
 
@@ -668,7 +678,7 @@ M0–M4 and B1 above are unchanged by amendment Y1; M5 is added after them, not 
 
 Ollama, Gemini and Google OAuth are **always** fakes or offline in tests (Hugging Face models are planned for M1/M2, not implemented; they would be offline too); the only exception is the opt-in `tests_live/` suite, for Google and Firebase. Coverage target: ≥90% on `policies`, `services`, `api`, `auth`, `security`, `ai/router`, `ai/privacy_guard` and `imaging`.
 
-*Measured (Phase 13, A7, 2026-12-17):*
+*Measured (Phase 13, A7, 2026-12-17; superseded by the re-measurement in the README, section "Measurements": 94.75% offline, 99.65% combined, 3,401 + 252 tests):*
 - **Configuration:** unchanged from `pyproject.toml` (`source = ["src", "scripts"]`, branch coverage, no `fail-under`, no omit list, no `pragma: no cover`).
 - **Total:** **94.37%** with the offline suite alone (3,223 tests). **99.65%** with the offline and emulator suites combined (plus 242 tests).
 - **Per package (combined):**
@@ -706,7 +716,7 @@ Commands and limitations are in the README, section "Measurements".
 - Raw physical line counts are reported alongside for transparency.
 - **No percentage will be claimed until the script has actually been run** on the code at that point. Every phase review includes the measured output.
 
-*Measured (Phase 13, A8, 2026-12-17 00:36:32 UTC; `scripts/measure_python_share.py`, exit 0):*
+*Measured (Phase 13, A8, 2026-12-17 00:36:32 UTC; `scripts/measure_python_share.py`, exit 0; superseded by the README re-measurement after the completion directive: 99.49%, 13,735 of 13,806 code lines):*
 - **Application-source share: 99.43%** (12,414 of 12,485 code lines). This is 173 Python files plus 2 PowerShell scripts (61 lines) and `firestore.rules` (10 lines).
 - **Application-plus-tests share: 99.79%** (34,548 of 34,619 code lines). Tests are 138 Python files (22,134 lines).
 - **Sensitivity, for information only:**
@@ -759,7 +769,7 @@ The table above is the **original roadmap** and is unchanged. Amendment Y1 (§0,
 | 8.4 | Endpoints | Done |
 | 8.5 | Ollama provider | Done |
 | 8.6 | Gemini provider | Done: `google-genai` 3.9.0 installed; off until a key is set. Never called live. |
-| 8.7 | Local object detection (YOLOX-Tiny), amendment Y1 | In progress: V1 (foundation, `NullDetector` only) built; V2 onwards not started |
+| 8.7 | Local object detection (YOLOX-Tiny), amendment Y1 | V1–V5 built and tested (2026-12-17); V6 tooling and model card built; V0 and every measured result blocked (B1, B2) |
 | 8.8 | Final infrastructure check | Done 2026-12-16 (criteria and evidence below). Was "8.7 Final check" in the Phase 8 plan; renumbered by Y1 because it had not started. |
 
 **Phase 8.8 acceptance criteria and evidence** (scope approved 2026-12-16). Phase 8.8 adds no infrastructure: it checks that what exists does what this document says. Every check runs offline; the emulator suite uses loopback and a `demo-` project only. The live rehearsal (`tests/architecture/test_live_rehearsal.py`) and the live checks were **not** run.
