@@ -54,7 +54,7 @@ Nothing here has been run against a real host.
 | D-5 | Google OAuth client: the authorised redirect URI is exactly `<FINDBACK_BACKEND_PUBLIC_URL>/api/v1/auth/google/callback`, and the JavaScript origin is the public origin. | The OAuth callback route | `src/findback_backend/api/routers/auth.py` |
 | D-6 | Secrets come from the host's secret store or environment, never from a committed file. | `.env.example` holds names only | `docs/security.md` section 12 |
 | D-7 | Deploy `firestore.rules` and `firestore.indexes.json` to the real project with `firebase deploy --only firestore`. | Deny-all rules and the query indexes | `firebase.json` |
-| D-8 | **Retention:** Firestore TTL policies, once the owner decides the periods (B6, privacy Q1). | No period may be invented. | `docs/privacy.md` Q1 |
+| D-8 | **Retention:** Firestore TTL policies, once the owner decides the periods (B6, privacy Q1). Technically ready: `idempotencyRecords.expiresAt` and `authTickets.expiresAt` are timestamps, the field type a TTL policy needs. | No period may be invented. | `docs/privacy.md` Q1; `docs/pending_decisions.md` Q1 |
 | D-9 | A shared rate limiter, before running more than one worker. | RL-4 | `docs/security.md` RL-4 |
 | D-10 | Log handling: the access log keeps paths and client addresses (LG-4). Start uvicorn with `--log-config deploy/uvicorn-logging.json` (provided). Where the host keeps the logs, and for how long, is still the owner's decision (B6). | Privacy | `docs/privacy.md` section 7; `deploy/uvicorn-logging.json` |
 

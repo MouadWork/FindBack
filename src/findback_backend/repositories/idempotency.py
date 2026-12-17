@@ -1,6 +1,12 @@
-"""``idempotencyRecords/{sha256}`` (new, server-only; architecture section 7.4)."""
+"""``idempotencyRecords/{sha256}`` (new, server-only; architecture section 7.4).
+
+``expiresAt`` is stored as a Firestore timestamp, because a TTL policy deletes only
+documents whose TTL field is a timestamp (deployment D-8). Records written before
+2026-12-17 hold it as epoch milliseconds; both forms are read.
+"""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from google.cloud import firestore
@@ -11,6 +17,21 @@ from findback_backend.repositories.firestore_client import is_valid_document_id
 
 COLLECTION = "idempotencyRecords"
 STATUS_COMPLETED = "completed"
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_MILLISECOND = timedelta(milliseconds=1)
+
+
+def timestamp_of(epoch_ms: int) -> datetime:
+    """Epoch milliseconds as an exact UTC datetime (no float rounding)."""
+    return _EPOCH + epoch_ms * _MILLISECOND
+
+
+def _with_epoch_expiry(data: dict[str, Any]) -> dict[str, Any]:
+    """A timestamp ``expiresAt`` as epoch milliseconds; any other value is left to the checks."""
+    value = data.get("expiresAt")
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        return data | {"expiresAt": (value - _EPOCH) // _MILLISECOND}
+    return data
 
 
 @dataclass(frozen=True)
@@ -39,6 +60,7 @@ class RecordLookup:
 def _record_from_doc(doc_id: str, data: dict[str, Any] | None) -> IdempotencyRecord | None:
     if data is None or data.get("status") != STATUS_COMPLETED:
         return None
+    data = _with_epoch_expiry(data)
     try:
         record = IdempotencyRecord(
             id=doc_id,
@@ -89,7 +111,7 @@ class IdempotencyRepository:
             "responseBody": record.response_body,
             "resourceId": record.resource_id,
             "createdAt": record.created_at,
-            "expiresAt": record.expires_at,
+            "expiresAt": timestamp_of(record.expires_at),
         }
         ref = self._ref(record.id)
         if replace:

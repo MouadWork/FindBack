@@ -6,6 +6,7 @@ and records expire after 24 hours.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -164,6 +165,36 @@ def test_expired_record_is_ignored(svc: Services) -> None:
     assert second.response.id != first.response.id
     assert _count(svc, "items") == 2
     assert _count(svc, RECORDS) == 1
+
+
+def _only_record(svc: Services) -> tuple[str, dict[str, object]]:
+    (snapshot,) = list(svc.client.collection(RECORDS).stream())
+    data = snapshot.to_dict()
+    assert data is not None
+    return snapshot.id, data
+
+
+def test_the_expiry_is_a_timestamp_a_ttl_policy_can_use(svc: Services) -> None:
+    """Deployment D-8: Firestore TTL deletes only documents whose field is a timestamp."""
+    svc.items.create(FINDER, item_request(), key())
+    _, data = _only_record(svc)
+    expires = data["expiresAt"]
+    assert isinstance(expires, datetime)
+    assert expires.tzinfo is not None
+    created = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=int(str(data["createdAt"])))
+    assert expires == created + timedelta(milliseconds=RECORD_TTL_MS)
+
+
+def test_a_record_with_the_older_number_expiry_still_replays(svc: Services) -> None:
+    k = key()
+    first = svc.items.create(FINDER, item_request(), k)
+    record_id, data = _only_record(svc)
+    older = data | {"expiresAt": int(str(data["createdAt"])) + RECORD_TTL_MS}
+    svc.client.collection(RECORDS).document(record_id).set(older)
+    again = svc.items.create(FINDER, item_request(), k)
+    assert again.replayed
+    assert again.response == first.response
+    assert _count(svc, "items") == 1
 
 
 def test_report_is_stored_with_original_fields(svc: Services) -> None:

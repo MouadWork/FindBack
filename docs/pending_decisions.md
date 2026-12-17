@@ -28,7 +28,8 @@ No retention period is configured, and none may be invented.
 
 **How it would be applied**
 - Firestore TTL policies on a timestamp field, configured at deployment (`docs/deployment_readiness.md`, D-8).
-- Idempotency records and logout tickets already hold an expiry time, so a TTL on them is purely technical. The periods themselves are still the owner's choice.
+- Idempotency records and logout tickets already hold an expiry time as a Firestore timestamp (`expiresAt`; for idempotency records since 2026-12-17, see known issue "Idempotency records are cleaned up lazily"). A TTL policy on that field is therefore purely technical.
+- **Recommended first step:** a TTL policy on `idempotencyRecords.expiresAt` and `authTickets.expiresAt`. Each record is useless after its own expiry (24 hours, and 60 seconds for logout tickets), so this sets no new period. The periods for items, claims, chats, notifications and reports remain the owner's choice.
 
 ## Q2: account deletion and export (privacy Q2)
 

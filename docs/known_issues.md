@@ -46,7 +46,10 @@ The app never writes such a secret; the original likewise ignored a failed delet
 
 ### Idempotency records are cleaned up lazily (architecture section 7.4)
 Records are ignored after 24 hours and overwritten when their key is used again.
-They are not deleted. A Firestore TTL policy on `expiresAt` is a deployment task.
+They are not deleted. A Firestore TTL policy on `expiresAt` is a deployment task. Since
+2026-12-17, `expiresAt` is stored as a Firestore timestamp. Before that it was a number of
+milliseconds, which a TTL policy ignores, so the policy would never have deleted anything.
+Records written in the older form are still read, but a TTL policy will not remove them.
 
 ## Behaviour
 
