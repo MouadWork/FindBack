@@ -123,8 +123,9 @@ def test_the_simple_match_works_without_any_ai(api: TestClient) -> None:
         questions=[],
         expectedDetails=SECRET,
     )
-    post_item(api, CLAIMANT, type="lost", title="Blue water bottle", category="other",
-              color="blue", description="", campusArea="Gym", questions=[])  # fmt: skip
+    bottle = {"title": "Blue water bottle", "category": "other", "color": "blue"}
+    bottle |= {"description": "Steel bottle, dented lid.", "campusArea": "Gym"}
+    post_item(api, CLAIMANT, type="lost", questions=[], **bottle)  # unrelated: not listed
     deleted = post_item(api, CLAIMANT, type="lost", questions=[])  # the same earbuds, gone
     assert call(api, "DELETE", f"/items/{deleted}", CLAIMANT).status_code == 204
 

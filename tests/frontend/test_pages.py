@@ -360,6 +360,16 @@ def test_the_simple_match_says_what_agrees_and_what_differs(backend: FakeBackend
     assert no_exceptions(at).query_params["id"] == "b"
 
 
+def test_a_simple_match_without_differences_lists_none(backend: FakeBackend) -> None:
+    backend.simple_matches = {
+        "matches": [{"itemId": "b", "title": "Earbuds", "score": 4, "sameCategory": True}]
+    }
+    at = view("item_detail", id="a")
+    button(at, "Compare details (no AI)").click().run()
+    assert "✓ Same category" in texts(no_exceptions(at))
+    assert "Differences:" not in [c.value for c in at.caption]
+
+
 def test_no_simple_match_is_not_an_error(backend: FakeBackend) -> None:
     at = view("item_detail", id="a")
     button(at, "Compare details (no AI)").click().run()

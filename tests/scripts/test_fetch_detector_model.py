@@ -141,3 +141,27 @@ def test_the_command_reports_a_failure(tmp_path: Path, capsys: pytest.CaptureFix
     assert fetcher.main([str(tmp_path)], opener=serving(b"wrong")) == 1
     assert "model not installed" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_real_opener_ignores_proxies_and_guards_redirects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[tuple[object, ...]] = []
+    opened: list[tuple[str, float]] = []
+
+    class Opener:
+        def open(self, url: str, timeout: float) -> BinaryIO:
+            opened.append((url, timeout))
+            return io.BytesIO(PAYLOAD)
+
+    def build_opener(*handlers: object) -> Opener:
+        built.append(handlers)
+        return Opener()
+
+    monkeypatch.setattr(urllib.request, "build_opener", build_opener)
+    assert fetcher.open_url(fetcher.MODEL_URL).read() == PAYLOAD
+    [(proxies, redirects)] = built
+    assert isinstance(proxies, urllib.request.ProxyHandler)
+    assert not hasattr(proxies, "https_open")  # no proxy route: environment proxies ignored
+    assert isinstance(redirects, fetcher._HttpsOnlyRedirects)
+    assert opened == [(fetcher.MODEL_URL, fetcher.TIMEOUT_SECONDS)]
