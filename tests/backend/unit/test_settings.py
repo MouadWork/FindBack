@@ -550,6 +550,18 @@ def test_every_active_findback_variable_in_the_example_is_a_backend_setting() ->
     assert unknown == []
 
 
+def test_every_backend_setting_is_documented_in_the_example() -> None:
+    """A setting missing from .env.example is a setting nobody knows how to turn."""
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+    missing = [
+        name
+        for name, field in Settings.model_fields.items()
+        if f"{PREFIX}{name.upper()}=" not in text
+        and not any(f"{alias}=" in text for alias in getattr(field.validation_alias, "choices", []))
+    ]
+    assert missing == []
+
+
 def test_the_frontend_address_is_documented_only_as_a_comment() -> None:
     from findback_frontend.config import API_URL_VAR, DEFAULT_API_URL
 
