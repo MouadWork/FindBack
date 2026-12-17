@@ -17,6 +17,7 @@ from google.cloud import firestore
 
 from findback_backend.ai.limits import AICallPool, DailyCap
 from findback_backend.ai.providers.gemini import GeminiProvider
+from findback_backend.ai.providers.ollama import OllamaProvider
 from findback_backend.ai.router import AIProviders, AIRouters
 from findback_backend.domain.clock import Clock, SystemClock
 from findback_backend.repositories.firestore_client import build_client
@@ -122,7 +123,13 @@ class ServiceContainer:
         self._clock: Clock = clock if clock is not None else SystemClock()
         self._signer = token_signer or token_signer_for(settings, self._clock)
         self._ai_calls = AICallPool()
-        providers = ai_providers or AIProviders(cloud=GeminiProvider.from_settings(settings))
+        # Providers built here are closed here; ones passed in belong to the caller.
+        self._own_local: OllamaProvider | None = None
+        if ai_providers is None:
+            self._own_local = OllamaProvider.from_settings(settings)
+            cloud = GeminiProvider.from_settings(settings)
+            ai_providers = AIProviders(local=self._own_local, cloud=cloud)
+        providers = ai_providers
         self._ai = AIRouters(
             providers, self._ai_calls, DailyCap(settings.gemini_daily_cap, self._clock)
         )
@@ -132,6 +139,7 @@ class ServiceContainer:
             local_ai_built=providers.local is not None,
             cloud_ai_built=providers.cloud is not None,
             ping=self.ping,
+            local_ai_ready=None if providers.local is None else providers.local.ready,
         )
         self._photos = PhotoService(self._signer, self._ai, self._detector)
         self._lock = threading.Lock()
@@ -208,6 +216,8 @@ class ServiceContainer:
     def close(self) -> None:
         """Close the client. AI calls are over for good: later ones use their fallback."""
         self._ai_calls.close()
+        if self._own_local is not None:
+            self._own_local.close()
         with self._lock:
             if self._built is not None:
                 self._built.client.close()  # type: ignore[no-untyped-call]  # untyped SDK

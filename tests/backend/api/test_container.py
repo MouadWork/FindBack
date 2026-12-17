@@ -10,6 +10,8 @@ from google.auth.credentials import AnonymousCredentials
 from google.cloud import firestore
 
 from findback_backend import main
+from findback_backend.ai.providers.ollama import OllamaProvider
+from findback_backend.ai.router import AIProviders
 from findback_backend.api.container import READY_PROBE_COLLECTION, ServiceContainer
 from findback_backend.auth.sessions import SessionVerifier
 from findback_backend.main import create_app
@@ -85,6 +87,37 @@ def test_no_ai_provider_is_configured_by_default() -> None:
     """Real AI calls need their own approval (Phase 8.6): the app must not make any."""
     providers = ServiceContainer(settings_for(Environment.PROD))._ai._providers
     assert (providers.local, providers.cloud) == (None, None)
+
+
+def test_a_named_local_model_connects_ollama_and_close_releases_it() -> None:
+    settings = settings_for(Environment.PROD).model_copy(
+        update={"ollama_text_model": "qwen2.5:1.5b"}
+    )
+    container = ServiceContainer(settings)
+    providers = container._ai._providers
+    assert isinstance(providers.local, OllamaProvider)
+    assert providers.cloud is None
+    assert providers.local.models == ("qwen2.5:1.5b",)
+    assert not providers.local._client.is_closed
+    container.close()
+    assert providers.local._client.is_closed
+
+
+def test_ai_switched_off_connects_no_local_model() -> None:
+    settings = settings_for(Environment.PROD).model_copy(
+        update={"ollama_text_model": "qwen2.5:1.5b", "ai_providers_enabled": False}
+    )
+    assert ServiceContainer(settings)._ai._providers.local is None
+
+
+def test_providers_passed_in_belong_to_the_caller() -> None:
+    provider = OllamaProvider("http://127.0.0.1:11434", text_model="m", vision_model=None)
+    container = ServiceContainer(
+        settings_for(Environment.PROD), ai_providers=AIProviders(local=provider)
+    )
+    container.close()
+    assert not provider._client.is_closed
+    provider.close()
 
 
 def test_concurrent_first_use_builds_one_client() -> None:

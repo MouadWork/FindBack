@@ -4,7 +4,8 @@ Served by ``GET /diagnostics`` in dev and test only, to signed-in users. Everyth
 read from configuration and from objects the app already built, plus one short
 Firestore read (the ``/ready`` probe):
 
-* no AI provider is ever called: "available" means built and ready, not "answered";
+* no AI model is ever run. "Available" means built and ready: for the local provider,
+  its server answered and lists every configured model (``LocalProvider.ready``);
 * the detector is built from the settings and asked nothing: it never sees an image;
 * failures are reduced to a status. No exception text, key, project ID, host, model
   name or environment value leaves this module, and none is logged.
@@ -57,9 +58,11 @@ class DiagnosticsService:
         local_ai_built: bool,
         cloud_ai_built: bool,
         ping: Callable[[], None],
+        local_ai_ready: Callable[[], bool] | None = None,
     ) -> None:
         self._settings = settings
         self._local_ai_built = local_ai_built
+        self._local_ai_ready = local_ai_ready
         self._cloud_ai_built = cloud_ai_built
         self._ping = ping
 
@@ -72,12 +75,17 @@ class DiagnosticsService:
             return FirestoreStatus.UNREACHABLE
         return FirestoreStatus.REACHABLE
 
+    def local_ai_usable(self) -> bool:
+        if not self._local_ai_built:
+            return False
+        return self._local_ai_ready is None or self._local_ai_ready()
+
     def report(self) -> DiagnosticsResponse:
         settings = self._settings
         return DiagnosticsResponse(
             firestore=self.firestore_status(),
             local_ai=provider_status(
-                configured=local_ai_configured(settings), built=self._local_ai_built
+                configured=local_ai_configured(settings), built=self.local_ai_usable()
             ),
             cloud_ai=provider_status(
                 configured=cloud_ai_configured(settings), built=self._cloud_ai_built

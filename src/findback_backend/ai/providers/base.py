@@ -46,6 +46,10 @@ class LocalProvider(ABC):
     @abstractmethod
     def generate(self, request: AIRequest) -> ProviderReply: ...
 
+    def ready(self) -> bool:
+        """Whether it can answer now, checked without running a model."""
+        return True
+
 
 class CloudProvider(ABC):
     """Sends data to another company. Every call passes the privacy guard first.

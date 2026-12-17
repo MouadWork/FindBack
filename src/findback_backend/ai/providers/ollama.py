@@ -1,7 +1,7 @@
 """Local AI through Ollama's HTTP API (architecture section 8.1).
 
-**Not connected to the app yet**: real AI calls need their own approval, so nothing
-builds this provider outside the tests.
+Built by the service container from the settings, only when AI providers are active
+and a local model is named (``FINDBACK_OLLAMA_TEXT_MODEL`` / ``..._VISION_MODEL``).
 
 Private content passes through here, so it must not leave the machine:
 
@@ -33,7 +33,9 @@ from findback_backend.security.ollama_url import ollama_url_problem
 from findback_backend.settings import Settings
 
 CHAT_PATH: Final = "/api/chat"
+TAGS_PATH: Final = "/api/tags"
 CONNECT_TIMEOUT_SECONDS: Final = 2.0
+READY_TIMEOUT_SECONDS: Final = 3.0
 MAX_RESPONSE_BYTES: Final = 256 * 1024
 # Room for the longest prompt (20 match candidates); Ollama silently cuts longer ones.
 OPTIONS: Final = {"temperature": 0, "num_ctx": 16_384, "num_predict": 4_096}
@@ -43,6 +45,12 @@ IMAGE_ONLY_TEXT: Final = "The photo is attached."
 def _is_cloud_model(name: str) -> bool:
     """``glm-4.6:cloud``, ``gpt-oss:120b-cloud`` and the like."""
     return name.strip().lower().endswith("cloud")
+
+
+def _full_name(name: str) -> str:
+    """Ollama's own default: a model named without a tag means ``:latest``."""
+    name = name.strip().lower()
+    return name if ":" in name else f"{name}:latest"
 
 
 def _address(base_url: str) -> str:
@@ -101,6 +109,22 @@ class OllamaProvider(LocalProvider):
     def close(self) -> None:
         self._client.close()
 
+    @property
+    def models(self) -> tuple[str, ...]:
+        return tuple(name for name in (self._text_model, self._vision_model) if name)
+
+    def ready(self) -> bool:
+        """Whether the server answers and has every configured model. Runs no model."""
+        try:
+            raw = self._read("GET", TAGS_PATH, None, timeout_seconds=READY_TIMEOUT_SECONDS)
+            listed = json.loads(raw).get("models")
+            names = {_full_name(entry["name"]) for entry in listed}
+        except (AIUnavailableError, httpx.HTTPError, ValueError, RecursionError):
+            return False
+        except (AttributeError, KeyError, TypeError):  # not the shape Ollama answers with
+            return False
+        return all(_full_name(model) in names for model in self.models)
+
     def generate(self, request: AIRequest) -> ProviderReply:
         images = [
             base64.b64encode(part.jpeg).decode("ascii")
@@ -122,18 +146,27 @@ class OllamaProvider(LocalProvider):
             "options": OPTIONS,
         }
         try:
-            raw = self._post(body)
+            raw = self._read("POST", CHAT_PATH, body)
         except httpx.TimeoutException:
             raise AIUnavailableError("timeout") from None
         except httpx.HTTPError:
             raise AIUnavailableError("connection") from None
         return ProviderReply(_content(raw), model)
 
-    def _post(self, body: dict[str, Any]) -> bytes:
+    def _read(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> bytes:
         """The whole answer. httpx limits each read; the deadline limits all of them."""
-        deadline = time.monotonic() + self._timeout
+        limit = self._timeout if timeout_seconds is None else timeout_seconds
+        deadline = time.monotonic() + limit
         received = bytearray()
-        with self._client.stream("POST", CHAT_PATH, json=body) as response:
+        timeout = httpx.Timeout(limit, connect=CONNECT_TIMEOUT_SECONDS)
+        with self._client.stream(method, path, json=body, timeout=timeout) as response:
             if response.status_code != httpx.codes.OK:  # a redirect is refused here too
                 raise AIUnavailableError(f"status_{response.status_code}")
             for chunk in response.iter_raw():

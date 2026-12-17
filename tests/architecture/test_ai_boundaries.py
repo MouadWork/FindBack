@@ -33,12 +33,25 @@ def _users_of(prefix: str) -> set[str]:
     }
 
 
-def test_ollama_is_not_connected_to_the_app() -> None:
-    """Local AI calls need their own approval. Connecting Ollama must change this test."""
-    assert (SRC / "ai" / "providers" / "ollama.py").is_file()
-    assert _users_of("findback_backend.ai.providers.ollama") == set()
+OLLAMA = "ai/providers/ollama.py"
+
+
+def test_ollama_is_connected_through_the_container_only() -> None:
+    """Approved 2026-12-17: the container builds Ollama from the settings, nothing else."""
+    assert (SRC / OLLAMA).is_file()
+    assert _users_of("findback_backend.ai.providers.ollama") == {"api/container.py"}
     built = {_name(path) for path in FILES if "OllamaProvider(" in path.read_text(encoding="utf-8")}
-    assert built <= {"ai/providers/ollama.py"}
+    assert built == {OLLAMA}  # the container uses OllamaProvider.from_settings only
+    container = (SRC / "api" / "container.py").read_text(encoding="utf-8")
+    assert container.count("OllamaProvider.from_settings(settings)") == 1
+    local_classes: set[tuple[str, str]] = set()
+    for path in FILES:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ClassDef):
+                bases = {base.id for base in node.bases if isinstance(base, ast.Name)}
+                if "LocalProvider" in bases:
+                    local_classes.add((_name(path), node.name))
+    assert local_classes == {(OLLAMA, "OllamaProvider")}
 
 
 GEMINI = "ai/providers/gemini.py"
@@ -92,3 +105,4 @@ def test_ai_code_never_reaches_stored_documents(path: Path) -> None:
         ), module
         if module.startswith("findback_backend.domain.models"):
             assert module in allowed_models, module
+

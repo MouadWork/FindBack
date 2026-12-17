@@ -287,3 +287,55 @@ def test_a_task_through_the_provider() -> None:
     assert (result.model, result.detected_items) == ("vision-m", ("face",))
     assert result.source is not None
     assert ai.for_mode(AIMode.LOCAL_ONLY)._cloud is None
+
+
+# --- Readiness (diagnostics) ----------------------------------------------------------------------
+
+
+def tags(*names: object) -> httpx.Response:
+    return httpx.Response(200, json={"models": [{"name": name} for name in names]})
+
+
+def test_ready_when_every_configured_model_is_installed() -> None:
+    server = Server(tags("text-m:latest", "vision-m:latest", "other:7b"))
+    assert server.provider().ready() is True
+    [request] = server.requests
+    assert (request.method, request.url.path, request.content) == ("GET", "/api/tags", b"")
+    assert request.extensions["timeout"]["read"] == ollama.READY_TIMEOUT_SECONDS
+
+
+def test_ready_matches_tags_the_way_ollama_does() -> None:
+    server = Server(tags("Qwen2.5:1.5b"))
+    assert server.provider(text_model="qwen2.5:1.5b", vision_model=None).ready() is True
+    assert server.provider(text_model="qwen2.5", vision_model=None).ready() is False
+    assert Server(tags("qwen2.5:latest")).provider(text_model="qwen2.5", vision_model=None).ready()
+
+
+def test_not_ready_when_a_configured_model_is_missing() -> None:
+    assert Server(tags("text-m:latest")).provider().ready() is False
+    assert Server(tags()).provider(vision_model=None).ready() is False
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx.Response(500, json={"error": "boom"}),
+        httpx.Response(307, headers={"Location": "http://example.com/api/tags"}),
+        httpx.Response(200, content=b"not json"),
+        httpx.Response(200, json=["text-m:latest"]),
+        httpx.Response(200, json={"models": None}),
+        httpx.Response(200, json={"models": [{"model": "text-m:latest"}]}),
+        httpx.Response(200, json={"models": [{"name": 7}]}),
+        httpx.Response(200, content=b"x" * (MAX_RESPONSE_BYTES + 1)),
+    ],
+)
+def test_not_ready_when_the_answer_is_unusable(reply: httpx.Response) -> None:
+    assert Server(reply).provider().ready() is False
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ReadTimeout])
+def test_not_ready_when_the_server_cannot_be_reached(error: type[httpx.TransportError]) -> None:
+    def fail(_request: httpx.Request) -> httpx.Response:
+        raise error("marker detail")
+
+    assert Server(fail).provider().ready() is False

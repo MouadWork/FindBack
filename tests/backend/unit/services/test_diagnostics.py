@@ -182,3 +182,38 @@ def test_report_never_carries_a_secret_or_configuration_value() -> None:
     text = report.model_dump_json()
     for value in (KEY, "llama3.2", PROJECT_BY_ENV[Environment.DEV], "127.0.0.1", DETAIL, "dev"):
         assert value not in text
+
+
+# --- Local AI readiness ---------------------------------------------------------------
+
+
+class _Ready:
+    def __init__(self, answer: bool) -> None:
+        self.answer = answer
+        self.calls = 0
+
+    def __call__(self) -> bool:
+        self.calls += 1
+        return self.answer
+
+
+def _local(ready: _Ready | None, *, built: bool = True) -> DiagnosticsService:
+    config = settings(ollama_text_model="qwen2.5:1.5b")
+    return DiagnosticsService(
+        config, local_ai_built=built, cloud_ai_built=False, ping=ok, local_ai_ready=ready
+    )
+
+
+def test_a_local_model_is_available_only_when_its_server_has_it() -> None:
+    assert _local(_Ready(True)).report().local_ai is ProviderStatus.AVAILABLE
+    assert _local(_Ready(False)).report().local_ai is ProviderStatus.UNAVAILABLE
+
+
+def test_readiness_is_not_asked_when_nothing_was_built() -> None:
+    ready = _Ready(True)
+    assert _local(ready, built=False).report().local_ai is ProviderStatus.UNAVAILABLE
+    assert ready.calls == 0
+
+
+def test_a_provider_without_a_readiness_check_counts_as_built() -> None:
+    assert _local(None).report().local_ai is ProviderStatus.AVAILABLE
