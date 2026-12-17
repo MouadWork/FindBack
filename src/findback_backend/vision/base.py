@@ -5,10 +5,23 @@ the LOCAL_ONLY rule. It runs on this machine's CPU and never sends an image anyw
 """
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 
 from PIL import Image
 
-from findback_contracts.detections import DetectionResult
+from findback_contracts.detections import DetectionBox, DetectionResult
+
+
+@dataclass(frozen=True, slots=True)
+class Inspection:
+    """A detection result plus where people were seen.
+
+    ``people`` never enters a ``DetectionResult``: person boxes may only become advisory
+    blur suggestions on an original photo, and are never stored (section 8.6, privacy).
+    """
+
+    result: DetectionResult
+    people: tuple[DetectionBox, ...] = ()
 
 
 class ObjectDetector(ABC):
@@ -17,3 +30,7 @@ class ObjectDetector(ABC):
     @abstractmethod
     def detect(self, image: Image.Image) -> DetectionResult:
         """Return what was found. Never raises for a bad model: reports ``unavailable``."""
+
+    def inspect(self, image: Image.Image) -> Inspection:
+        """``detect`` plus person boxes. Detectors that cannot see people report none."""
+        return Inspection(self.detect(image))

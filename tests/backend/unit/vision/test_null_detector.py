@@ -1,7 +1,7 @@
 """NullDetector, detector settings and the detector factory (architecture section 8.6)."""
 
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 from PIL import Image
@@ -174,15 +174,19 @@ def test_a_missing_model_uses_the_null_detector(tmp_path: Path, name: str) -> No
 
 
 @pytest.mark.usefixtures("emulator_env")
-def test_a_model_file_is_never_loaded_in_v1(tmp_path: Path) -> None:
-    """V1 has no runtime: even a present file gives no detections (V2 adds verification)."""
+def test_a_model_whose_checksum_does_not_match_is_never_loaded(tmp_path: Path) -> None:
+    """V2: the file is hashed first; a mismatch never reaches the loader."""
     model = tmp_path / "model.onnx"
     model.write_bytes(b"not a model")
     configured = settings(
         detector_enabled=True, detector_model_path=str(model), detector_model_sha256=SHA
     )
-    detector = build_detector(configured)
-    assert _reason(detector) is NullReason.RUNTIME_NOT_BUILT
+
+    def never(_data: bytes) -> NoReturn:
+        raise AssertionError("an unverified model was loaded")
+
+    detector = build_detector(configured, loader=never)
+    assert _reason(detector) is NullReason.CHECKSUM_MISMATCH
     assert detector.detect(image()) is UNAVAILABLE
     assert model.read_bytes() == b"not a model"
 

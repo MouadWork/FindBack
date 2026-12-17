@@ -14,7 +14,9 @@ class NullReason(StrEnum):
 
     DISABLED = "disabled"
     MODEL_MISSING = "model_missing"
-    RUNTIME_NOT_BUILT = "runtime_not_built"  # V1: the model runtime arrives in V2
+    MODEL_UNREADABLE = "model_unreadable"  # could not be read, or far too large
+    CHECKSUM_MISMATCH = "checksum_mismatch"  # never loaded: not the pinned file
+    LOAD_FAILED = "load_failed"  # OpenCV DNN could not load it
 
 
 @final

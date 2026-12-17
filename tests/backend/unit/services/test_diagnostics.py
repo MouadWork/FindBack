@@ -122,7 +122,7 @@ def test_detection_is_unavailable_until_the_runtime_exists(tmp_path: Path) -> No
     config = settings(
         detector_enabled=True, detector_model_path=str(model), detector_model_sha256=SHA
     )
-    assert detector_status(config) is DetectorStatus.UNAVAILABLE  # V1: always a NullDetector
+    assert detector_status(config) is DetectorStatus.UNAVAILABLE  # checksum does not match
 
 
 class _RealDetector(ObjectDetector):
