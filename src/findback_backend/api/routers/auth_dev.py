@@ -15,6 +15,11 @@ the fixed frontend URL.
   page therefore sets ``<meta name="referrer" content="same-origin">`` for itself only,
   so the browser sends the backend's real origin. Cross-origin requests from the page
   still carry no referrer, and the header and the guard are unchanged.
+* Redirect: the page's CSP allows ``form-action`` to the backend itself and to the
+  configured frontend origin. Browsers apply ``form-action`` to the redirect that
+  follows a form post too, so ``'self'`` alone would block the 303 back to Streamlit
+  (found in a real Chrome run on 2026-12-17: the session was set, but the tab stayed
+  on this page). The frontend origin is validated as ``scheme://host[:port]``.
 * A refused sign-in redirects to ``<frontend>/?signin=failed`` (P6-8); an Auth outage
   is ``503 temporarily_unavailable`` (P6-9). No Firebase detail reaches the browser.
 * The form body is parsed by hand (``application/x-www-form-urlencoded``, exactly the
@@ -48,10 +53,15 @@ router = APIRouter(prefix="/auth/dev", tags=["auth-dev"], route_class=ApiRoute)
 
 FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
 FORM_FIELDS = frozenset({"email", "display_name"})
-PAGE_CSP = (
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
-    "frame-ancestors 'none'; base-uri 'none'"
-)
+
+
+def page_csp(frontend_origin: str) -> str:
+    """The form page's CSP: the post goes to 'self', its 303 to the frontend origin."""
+    return (
+        f"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' {frontend_origin}; "
+        "frame-ancestors 'none'; base-uri 'none'"
+    )
+
 
 _PAGE = """<!DOCTYPE html>
 <html lang="en">
@@ -103,7 +113,8 @@ def _page(
         name=html.escape(name, quote=True),
         email=html.escape(email, quote=True),
     )
-    return HTMLResponse(body, status_code=status, headers={"Content-Security-Policy": PAGE_CSP})
+    csp = page_csp(_settings(request).effective_frontend_origin)
+    return HTMLResponse(body, status_code=status, headers={"Content-Security-Policy": csp})
 
 
 def _form_fields(request_body: bytes) -> dict[str, str] | None:

@@ -81,7 +81,7 @@ def test_login_page_is_a_locked_down_form(client: TestClient) -> None:
     assert response.headers["content-type"].startswith("text/html")
     csp = response.headers["content-security-policy"]
     assert "default-src 'none'" in csp
-    assert "form-action 'self'" in csp
+    assert f"form-action 'self' {FRONTEND};" in csp
     assert "frame-ancestors 'none'" in csp
     assert "script-src" not in csp
     assert response.headers["cache-control"] == "no-store"
@@ -91,6 +91,29 @@ def test_login_page_is_a_locked_down_form(client: TestClient) -> None:
     assert 'name="display_name"' in page
     assert 'name="email"' in page
     assert "<script" not in page
+
+
+def test_the_page_lets_the_sign_in_redirect_reach_the_frontend_and_nothing_else(
+    client: TestClient,
+) -> None:
+    """Regression (real Chrome, 2026-12-17): ``form-action 'self'`` blocked the 303.
+
+    Browsers check ``form-action`` against the redirect that follows the post, so the
+    frontend origin must be listed. No wildcard and no other origin may be.
+    """
+    csp = client.get(LOGIN).headers["content-security-policy"]
+    (directive,) = [part.strip() for part in csp.split(";") if "form-action" in part]
+    assert directive.split() == ["form-action", "'self'", FRONTEND]
+    redirect = post(client, Origin=BACKEND)
+    assert redirect.status_code == 303
+    assert redirect.headers["location"].startswith(FRONTEND + "/")
+
+
+def test_an_invalid_form_page_keeps_the_same_policy(client: TestClient) -> None:
+    response = post(client, {"display_name": "", "email": "not-an-email"}, Origin=BACKEND)
+    assert response.status_code == 400
+    csp = response.headers["content-security-policy"]
+    assert f"form-action 'self' {FRONTEND};" in csp
 
 
 def test_login_page_lets_the_browser_send_its_own_origin(client: TestClient) -> None:
