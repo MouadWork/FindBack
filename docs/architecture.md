@@ -129,7 +129,7 @@ flowchart LR
 
 ```
 FindBack-Python/
-├── pyproject.toml              # one project; extras: [ml]; tools: ruff, mypy, pytest
+├── pyproject.toml              # one project; tools: ruff, mypy, pytest (extra [ml]: planned, not created)
 ├── uv.lock
 ├── README.md
 ├── .env.example                # variable names only
@@ -143,7 +143,8 @@ FindBack-Python/
 │   ├── findback_contracts/                 # shared Pydantic schemas + enums, no logic
 │   │   ├── enums.py  limits.py  errors.py  common.py
 │   │   ├── items.py  secrets.py  search.py  photos.py  ai.py
-│   │   └── matches.py  claims.py  chats.py  reports.py  notifications.py  auth.py
+│   │   ├── matches.py  claims.py  chats.py  reports.py  notifications.py  auth.py
+│   │   └── ops.py (diagnostics, D9)  detections.py (§8.6, V1)
 │   │
 │   ├── findback_backend/
 │   │   ├── main.py                         # create_app(settings); routers mounted per env
@@ -155,12 +156,14 @@ FindBack-Python/
 │   │   │   ├── responses.py                # idempotent results → HTTP (Phase 5)
 │   │   │   ├── middleware.py               # origin/CSRF, body limits, request ID
 │   │   │   ├── rate_limit.py
+│   │   │   ├── registry.py                 # routers and the environments they mount in
+│   │   │   ├── uploads.py                  # multipart photo uploads, read in memory
 │   │   │   ├── errors.py                   # domain error → HTTP + error code
 │   │   │   └── routers/
 │   │   │       ├── auth.py  auth_dev.py    # auth_dev mounted only in dev/test
 │   │   │       ├── me.py  items.py  search.py  photos.py  ai.py  matches.py
 │   │   │       └── claims.py  chats.py  reports.py  notifications.py
-│   │   │           ops.py  diagnostics.py  # diagnostics mounted only in dev
+│   │   │           ops.py  diagnostics.py  # diagnostics mounted only in dev and test
 │   │   ├── auth/
 │   │   │   ├── google_oauth.py             # state, nonce, PKCE
 │   │   │   ├── firebase_identity.py        # signInWithIdp (REST)
@@ -181,16 +184,17 @@ FindBack-Python/
 │   │   ├── search/   basic_intent.py  filters.py
 │   │   ├── imaging/  decode.py  detectors.py  redact.py  export.py
 │   │   ├── vision/   base.py  null.py  factory.py  labels.py   # §8.6, V1 only (no model)
-│   │   ├── security/ tokens.py  hashing.py  # Origin/Referer check: api/middleware.py
+│   │   ├── security/ tokens.py  hashing.py  photo_tokens.py  ollama_url.py
+│   │   │             # Origin/Referer check: api/middleware.py
 │   │   ├── ai/
 │   │   │   ├── modes.py  sensitivity.py  privacy_guard.py  router.py
-│   │   │   ├── results.py  untrusted.py  parsers.py
+│   │   │   ├── results.py  untrusted.py  parsers.py  limits.py
 │   │   │   ├── providers/  base.py  ollama.py  gemini.py
 │   │   │   └── tasks/  sensitive_check.py  describe_photo.py  ownership_questions.py
-│   │   │               search_intent.py  match_rank.py  scam_check.py
-│   │   ├── ml/                             # [optional extra "ml"], loaded only if enabled
-│   │   │   ├── features.py  text_embed.py  image_embed.py  ranker.py  explain.py
-│   │   └── safety/   static_tips.py  scam_rules.py
+│   │   │               search_intent.py  match_rank.py  scam_check.py  common.py
+│   │   ├── ml/                             # planned (M1 to M4, not approved), not created
+│   │   │   ├── features.py  text_embed.py  image_embed.py  ranker.py  explain.py  (planned)
+│   │   └── safety/   static_tips.py
 │   │
 │   └── findback_frontend/                  # as built (Phases 10 and 11, parity R3 to R6)
 │       ├── streamlit_app.py                # st.navigation, sidebar, account box
@@ -203,20 +207,26 @@ FindBack-Python/
 │       │            matches.py claims.py chats.py notifications.py privacy.py
 │       │            diagnostics.py
 │       └── ui/      components.py (cards, sign-in button)  icons.py  theme.py
-├── scripts/   measure_python_share.py  seed_emulator.py  run_dev.py
-├── docs/      architecture.md  api.md  security.md  privacy.md  known_issues.md
-│              live_verification.md
+├── scripts/   measure_python_share.py  seed_demo_data.py
+│              run_backend.ps1  run_frontend.ps1      # local demo (docs/demo.md)
+├── docs/      architecture.md  known_issues.md  live_verification.md  demo.md
+│              api.md  security.md  privacy.md         # Phase 13, not written yet
 ├── tests_live/                 # opt-in live checks (Phase 6B-1), never in the normal run
 └── tests/
     ├── conftest.py                 # network guard, env=test, demo project
-    ├── fakes/   ollama.py gemini.py google_oauth.py api_client.py clock.py
+    ├── _factories.py  _network_guard.py  _rule_ids.py  test_network_guard.py
+    ├── fakes/   actors.py ai.py clock.py firebase.py gemini.py google_cloud.py
+    │            google_oauth.py images.py live_rehearsal.py
     ├── architecture/               # import boundaries, route inventory, env mounting
+    ├── unit/auth/                  # prod session cookie signature
     ├── backend/unit/
     ├── backend/api/                # TestClient + overrides
-    ├── backend/integration/        # TestClient + emulators
+    ├── backend/integration/        # TestClient + emulators, including the cross-layer
+    │                               # e2e: AppTest → api_client → TestClient(app) → emulators
+    │                               # (test_cross_layer_e2e.py)
     ├── frontend/                   # Streamlit AppTest + fake client
-    ├── e2e/                        # AppTest → api_client → TestClient(app) → emulators
-    └── ml/                         # opt-in marker, offline
+    └── scripts/                    # measure_python_share.py, seed_demo_data.py
+                                    # (an opt-in tests/ml/ suite is planned, not created)
 ```
 
 **Dependency boundaries** (checked by automated tests):
@@ -650,11 +660,11 @@ M0–M4 and B1 above are unchanged by amendment Y1; M5 is added after them, not 
 | `backend/api` | Status and error codes, 404 for private resources, consent 409, `matching_unavailable` 503, CSRF/Origin checks, rate limits; fake services | none |
 | `backend/integration` | **Emulators:** the 6 original rules tests rewritten as HTTP attacks with three users; the original e2e flow over HTTP; idempotency (replay returns the same body, different body gives 422, parallel duplicates give exactly one write); `new_message` uniqueness under parallel sends; notification privacy (no private fields); auth spike 6A scenarios | localhost emulators only |
 | `frontend/` | Streamlit AppTest with a fake client: sign-in gate, navigation, forms, consent, ID/card blocked state, idempotency key reused across reruns, escaped rendering, polling stops when the chat isn't open | none |
-| `e2e/` | AppTest driving the real `api_client`, backed by `TestClient(app)` and the emulators: post → claim → accept → chat → return → logout | localhost emulators |
-| `ml/` | Opt-in; models available offline | none |
+| `backend/integration/test_cross_layer_e2e.py` (planned as `e2e/`; *as built*, it lives with the other emulator tests) | AppTest driving the real `api_client`, backed by `TestClient(app)` and the emulators: post → claim → accept → chat → return → logout; every page rendered for three users; Diagnostics; Phase 10 parity (consent refusal, own blur areas through `/photos/redact`, describe without AI) | localhost emulators |
+| `ml/` (planned, not created) | Opt-in; models available offline. The `ml` marker is defined in `pyproject.toml`; no test uses it yet | none |
 | `tests_live/` (separate suite, Phase 6B-1) | Live checks L1 to L9 (§5.6). Own configuration and explicit opt-ins; a normal run never collects it | real Google, and the Firebase verification project only |
 
-Ollama, Gemini, Google OAuth and Hugging Face are **always** fakes or offline in tests; the only exception is the opt-in `tests_live/` suite, for Google and Firebase. Coverage target: ≥90% on `policies`, `services`, `api`, `auth`, `security`, `ai/router`, `ai/privacy_guard` and `imaging`.
+Ollama, Gemini and Google OAuth are **always** fakes or offline in tests (Hugging Face models are planned for M1/M2, not implemented; they would be offline too); the only exception is the opt-in `tests_live/` suite, for Google and Firebase. Coverage target: ≥90% on `policies`, `services`, `api`, `auth`, `security`, `ai/router`, `ai/privacy_guard` and `imaging`.
 
 ---
 
@@ -696,7 +706,7 @@ Every phase ends with: all tests passing, `ruff` and `mypy` clean, measured Pyth
 | 8 | AI providers, routing, privacy guard | Six tasks + endpoints with parity behaviour; LOCAL_ONLY proven never to touch the cloud; PRIVATE parts refused; consent rule; `matching_unavailable`; Ollama loopback rule |
 | 9 | Notifications | Deterministic IDs; transactional uniqueness under parallel sends; tests proving no private fields |
 | 10 | Streamlit frontend + API client | Typed client; navigation and sign-in bootstrap; Home, Browse (smart search + consent), Item detail, My posts, Post wizard with the simplest working redaction editor (D2: regions suggested by OpenCV plus number inputs and a live preview; a third-party component only if this proves unusable), Privacy (new wording), notification badge; AppTest suites. *As built (parity tasks R3 to R6):* Browse smart search with a per-search cloud-consent box and the `consent_required` explanation; "Suggest details from the photo" (`/photos/describe`) fills only empty fields; own blur areas by number inputs with add/remove and a browser-drawn live preview (no preview image kept); production shows "Sign in with Google" and no Diagnostics page. See `docs/known_issues.md` |
-| 11 | Claims, chats, full workflow | Claims page, chats (polling section, block, report, return, scam check), Diagnostics (dev only); **cross-layer e2e** post → claim → accept → chat → return → logout passing. *Result:* claims and chats pages done; Diagnostics page and `GET /diagnostics` done (dev/test only, sign-in, labels only); the cross-layer test (`tests/backend/integration/test_cross_layer_e2e.py`, in place of the planned `tests/e2e/`) drives the frontend client through the whole workflow against the real app on the emulators and renders all 11 pages as guest, finder and claimant. The production cookie-name mismatch found in the Phase 11 audit is fixed. Open: the manual browser check for U2/U4 has not been run yet |
+| 11 | Claims, chats, full workflow | Claims page, chats (polling section, block, report, return, scam check), Diagnostics (dev/test only); **cross-layer e2e** post → claim → accept → chat → return → logout passing. *Result:* claims and chats pages done; Diagnostics page and `GET /diagnostics` done (dev/test only, sign-in, labels only); the cross-layer test (`tests/backend/integration/test_cross_layer_e2e.py`, in place of the planned `tests/e2e/`) drives the frontend client through the whole workflow against the real app on the emulators and renders all 11 pages as guest, finder and claimant. The production cookie-name mismatch found in the Phase 11 audit is fixed. Open: the manual browser check for U2/U4 has not been run yet |
 | 12 | Matching | **M0 parity** done and tested. M1–M4 and B1 only if each is approved later; never prerequisites. |
 | 13 | Hardening, docs, measurement | Security review checklist (OWASP-style); privacy wording audit (no "on your device" claims); `api.md`, `security.md`, `privacy.md`, `known_issues.md`, README; **final measured** Python share, both figures |
 
@@ -721,7 +731,24 @@ The table above is the **original roadmap** and is unchanged. Amendment Y1 (§0,
 | 8.5 | Ollama provider | Done |
 | 8.6 | Gemini provider | Done: `google-genai` 3.9.0 installed; off until a key is set. Never called live. |
 | 8.7 | Local object detection (YOLOX-Tiny), amendment Y1 | In progress: V1 (foundation, `NullDetector` only) built; V2 onwards not started |
-| 8.8 | Final infrastructure check | Not started. Was "8.7 Final check" in the Phase 8 plan; renumbered by Y1 because it had not started. |
+| 8.8 | Final infrastructure check | Done 2026-12-16 (criteria and evidence below). Was "8.7 Final check" in the Phase 8 plan; renumbered by Y1 because it had not started. |
+
+**Phase 8.8 acceptance criteria and evidence** (scope approved 2026-12-16). Phase 8.8 adds no infrastructure: it checks that what exists does what this document says. Every check runs offline; the emulator suite uses loopback and a `demo-` project only. The live rehearsal (`tests/architecture/test_live_rehearsal.py`) and the live checks were **not** run.
+
+| # | Criterion | Evidence (tests) | Result |
+|---|---|---|---|
+| I1 | Installed packages match `uv.lock` exactly; the lock agrees with `pyproject.toml`; no dependency changed in Phase 8.8 | `tests/architecture/test_locked_dependencies.py` (3); `uv lock --check --offline` (91 packages, file unchanged); `uv.lock` and `pyproject.toml` last changed in `5a5ceee` | Pass |
+| I2 | No telemetry: no OpenTelemetry SDK or exporter, the app switches every signal off, Streamlit sends no usage statistics | `test_no_telemetry.py` (6); `test_infrastructure.py`: `gatherUsageStats = false` | Pass |
+| I3 | Network guard: tests reach loopback only, external DNS is blocked, sensitive variables are removed for every test; the emulators, Streamlit and the local backend listen on loopback; the backend ignores forwarded headers | `tests/test_network_guard.py` (7); `tests/conftest.py`; `test_infrastructure.py`: `firebase.json` on 127.0.0.1 with the emulator UI off, Streamlit on `localhost` with XSRF protection, `run_backend.ps1` with `--host 127.0.0.1 --no-proxy-headers` | Pass |
+| I4 | Settings refuse unsafe configurations in dev, test and prod; `.env.example` stays loadable | `tests/backend/unit/test_settings.py` (104) | Pass |
+| I5 | Route inventory: every route public by declaration or signed-in; writes never public; dev login and Diagnostics absent in prod; AI routes rate limited; auth before body | `test_routes.py` (39), `test_api_boundaries.py` (6) | Pass |
+| I6 | Package boundaries: frontend, backend and contracts imports; AI providers only through the router and container; vision local only; repositories and services layered | `test_import_boundaries.py` (15), `test_ai_boundaries.py` (25), `test_vision_boundaries.py` (13), `test_persistence_boundaries.py` (30) | Pass |
+| I7 | Live suites are opt-in: a normal run never collects `tests_live/`; its guards refuse unsafe configurations; failed live requests are not repeated | `test_live_suite.py` (37), `test_live_guards.py` (146), `test_live_retries.py` (105) | Pass |
+| I8 | No secret, model or log file is tracked; `.gitignore` ignores environment files, Streamlit secrets, keys, service-account files, models, coverage reports and logs | `test_infrastructure.py` (14 `git check-ignore` cases, tracked-file scan); manual secret-pattern scan of the working tree | Pass |
+| I9 | One Python version (3.13) everywhere; the Streamlit upload limit equals the backend's photo limit (10 MB); pytest keeps warnings as errors, strict markers and the loopback-only host list | `test_infrastructure.py` | Pass |
+| I10 | Quality gates and full suites | `ruff check .`, `ruff format --check .` (315 files), strict `mypy` (297 files): clean. Offline suite without the live rehearsal: 3,217 passed, 0 skipped. Emulator integration suite: 242 passed, including the deny-all rules (6) | Pass |
+
+*Known limits of Phase 8.8:* the live rehearsal (`tests/architecture/test_live_rehearsal.py`, offline, about 55 minutes) is collected by a plain `pytest` run, because `testpaths` is `tests`; every check above excludes it explicitly. Coverage is measured in Phase 13, not here. Nothing here checks real Google or Firebase (6B-2, L9).
 
 ---
 

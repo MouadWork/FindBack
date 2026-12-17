@@ -133,7 +133,9 @@ own HTTP code (Ollama, Google sign-in, the Streamlit client) still uses `httpx` 
 ### Object detection is not built yet (amendment Y1, Phase 8.7)
 Local object detection with YOLOX-Tiny was approved on 2026-12-15 as a planned feature
 (architecture section 8.6). Only the V1 foundation exists: detection is always
-`unavailable`, nothing uses it, and no model has been downloaded. When it is built, these
+`unavailable` and no model has been downloaded. The only code that uses it is the
+development Diagnostics check (`GET /diagnostics`, D9), which reads the detector's status
+and never runs it; no photo, item or match uses detection. When it is built, these
 limits will apply:
 - Its 80 COCO classes miss many belongings: keys, wallets, ID cards, earbuds, glasses,
   chargers and jewellery, and every piece of clothing except ties.
@@ -414,6 +416,14 @@ value or error message, and logs only an exception's type. Each call costs one F
 read; it is not rate limited.
 
 ## Tooling
+
+### A plain `pytest` run includes the hour-long live rehearsal (Phase 8.8)
+`tests/architecture/test_live_rehearsal.py` rehearses the live checks offline against a
+local stand-in (no network). It takes about 55 minutes and lives under `tests/`, so a
+plain `pytest` collects it. For everyday runs, exclude it:
+`pytest --ignore=tests/architecture/test_live_rehearsal.py`. It was not changed or skipped
+in Phase 8.8: making it opt-in would change which tests run by default and needs a
+decision.
 
 ### Java version
 The architecture documents Java 21 for the emulators. This computer has Java 23,

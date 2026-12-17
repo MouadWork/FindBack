@@ -19,12 +19,13 @@ The approved design is in [docs/architecture.md](docs/architecture.md). Work pro
 | 7 | Photo privacy pipeline | Done |
 | 8.1 to 8.5 | AI infrastructure (no AI provider connected) | Done |
 | 8.6 | Gemini provider | Done: `google-genai` 3.9.0 installed, tested against the real SDK offline; off until `FINDBACK_GEMINI_API_KEY` is set. Never called live |
-| 8.7 | Local object detection with YOLOX-Tiny (amendment Y1, approved 2026-12-15; see architecture section 8.6) | In progress: V1 foundation only (no model, detection always unavailable) |
-| 8.8 | Final infrastructure check | Not started |
+| 8.7 | Local object detection with YOLOX-Tiny (amendment Y1, approved 2026-12-15; see architecture section 8.6) | In progress: V1 foundation only (no model, detection always unavailable; read only by the dev Diagnostics status). V0 (licences, model download) and V2 to V6 not started |
+| 8.8 | Final infrastructure check | Done: lock, telemetry, network guard, settings, routes, boundaries, live-suite opt-ins, ignored secrets, versions and full suites (criteria I1 to I10 in architecture section 11). The live rehearsal was not run |
 | 9 | Notifications: in-app notices for claims, decisions, messages, blocked chats and returns; unread badge and notifications page | Done |
-| 10 (MVP) | Streamlit demo frontend: dashboard, browse, item details, report with photo, matches, privacy | Demo MVP, local emulators only. Parity tasks R3 to R6 done and tested offline: smart search with per-search cloud consent, "Suggest details from the photo" (fills only empty fields), own blur areas with a live preview, development links hidden in production. Not started: the detection display (V4) |
+| 10 (MVP) | Streamlit demo frontend: dashboard, browse, item details, report with photo, matches, privacy | Demo MVP, local emulators only. Parity tasks R3 to R6 done, tested with AppTest and against the real backend on the emulators: smart search with per-search cloud consent, "Suggest details from the photo" (fills only empty fields), own blur areas with a live preview, development links hidden in production. Open: the manual browser check of the blur preview. Not started: the detection display (V4) |
 | 11 | Claims, chats, Diagnostics, full workflow | Done: claims and chats pages; dev-only Diagnostics page (sign-in required, status labels only, absent in production); the cross-layer end-to-end test (`tests/backend/integration/test_cross_layer_e2e.py`) passes on the emulators. Open: the manual browser check of the session cookie and sign-in link (U2/U4, see [docs/live_verification.md](docs/live_verification.md)) |
-| 12, 13 | Full matching, hardening | Not started |
+| 12 | Matching | M0 (parity) done: at most 20 active items of the other type, AI ranking, invented IDs dropped, strong → possible → weak, `503 matching_unavailable` without AI; tested with fakes and the Matches page. Never run against a live AI (none is connected). Not started: M5 (detection signal, V5). M1 to M4 and B1 are not approved |
+| 13 | Hardening, docs, measurement | Not started |
 
 **Production sign-in is not fully verified**: no real user has signed in through Google yet. See [docs/live_verification.md](docs/live_verification.md). Other limits are in [docs/known_issues.md](docs/known_issues.md).
 
