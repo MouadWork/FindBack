@@ -36,7 +36,12 @@ Nothing here has been run against a real host.
 - **API docs**: `/docs` and the OpenAPI schema are off in production (`api_docs_enabled`).
 - **Probes**: `GET /api/v1/health` is liveness, with no details. `GET /api/v1/ready` makes one short Firestore read; on failure it answers 503 with `Retry-After` and reveals nothing. Both are public.
 - **Startup and shutdown**: settings are validated before the app is built, so a bad production configuration stops the start. On shutdown, the lifespan closes the Firestore and Auth clients that the app created.
-- **Logging**: the app does not configure logging. uvicorn's default configuration handles its own loggers, and the access-log filter removes query strings. The app's own warnings and errors (`findback_backend.*`) reach stderr only through Python's last-resort handler, without a timestamp. A deployment should set a log configuration (`uvicorn --log-config`), see D-10.
+- **Logging**: the app does not configure logging itself. With uvicorn's default configuration, the app's own warnings and errors (`findback_backend.*`) reach stderr only through Python's last-resort handler, without a timestamp. `deploy/uvicorn-logging.json` (added 2026-12-17) fixes that when passed as `--log-config`:
+  - The app's loggers get a handler at WARNING, with timestamps.
+  - Everything goes to stderr or stdout for the host to collect, never to a file.
+  - The access-log filter still removes query strings, because the app adds it after uvicorn has applied the file.
+
+  Tests: `tests/backend/unit/test_deploy_logging.py`.
 
 ## 2. What a deployment must provide
 
@@ -51,7 +56,29 @@ Nothing here has been run against a real host.
 | D-7 | Deploy `firestore.rules` and `firestore.indexes.json` to the real project with `firebase deploy --only firestore`. | Deny-all rules and the query indexes | `firebase.json` |
 | D-8 | **Retention:** Firestore TTL policies, once the owner decides the periods (B6, privacy Q1). | No period may be invented. | `docs/privacy.md` Q1 |
 | D-9 | A shared rate limiter, before running more than one worker. | RL-4 | `docs/security.md` RL-4 |
-| D-10 | Log handling: the access log keeps paths and client addresses (LG-4). Decide where logs go and how long they are kept, and pass a `uvicorn --log-config` file that gives the `findback_backend` loggers a handler at WARNING. | Privacy | `docs/privacy.md` section 7 |
+| D-10 | Log handling: the access log keeps paths and client addresses (LG-4). Start uvicorn with `--log-config deploy/uvicorn-logging.json` (provided). Where the host keeps the logs, and for how long, is still the owner's decision (B6). | Privacy | `docs/privacy.md` section 7; `deploy/uvicorn-logging.json` |
+
+### Start commands (from the project root, with the production environment set)
+
+Check the configuration without starting a server. It exits with the list of problems if production settings are unsafe:
+
+```
+python -c "from findback_backend.settings import load_settings; load_settings()"
+```
+
+The backend, with the flags required by D-2 and D-10. The port is an example; only the proxy may reach it:
+
+```
+python -m uvicorn findback_backend.main:create_app --factory --host 127.0.0.1 --port 8000 --no-proxy-headers --workers 1 --log-config deploy/uvicorn-logging.json
+```
+
+Streamlit, reached only through the proxy (D-4):
+
+```
+python -m streamlit run src/findback_frontend/streamlit_app.py
+```
+
+Both commands need `PYTHONPATH=src` and the same `FINDBACK_ENV=prod`. These commands are taken from `scripts/run_backend.ps1` and `scripts/run_frontend.ps1`. They have not been run against a real host.
 
 ## 3. Production sign-in audit (code review, 2026-12-17)
 
