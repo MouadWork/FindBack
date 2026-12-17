@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from findback_backend.ai.modes import AIMode
+from findback_backend.ai.parsers import MATCH_TEXT_MAX
 from findback_backend.ai.providers.base import AIUnavailableError
 from findback_backend.ai.router import AIRouters
 from findback_backend.ai.sensitivity import AIRequest, ImagePart, Sensitivity, TextPart
@@ -23,6 +24,7 @@ from findback_backend.ai.tasks import (
 from findback_backend.domain.models import Item
 from findback_backend.safety.static_tips import STATIC_CHAT_SAFETY_TIPS
 from findback_contracts.enums import InferenceSource, ItemCategory, MatchTier, RiskLevel
+from findback_contracts.limits import MATCH_CANDIDATES_MAX
 from tests.backend.unit.policies._samples import found_item, lost_item
 from tests.fakes.ai import DOWN, LOCAL_MODEL, FakeCloud, FakeLocal, routers, text_of
 
@@ -337,6 +339,26 @@ def test_invented_and_repeated_ids_are_dropped() -> None:
         ("b", MatchTier.POSSIBLE),
     ]
     assert result[0].reason == "best"
+
+
+def test_the_match_schema_bounds_every_reason_and_the_list() -> None:
+    """Phase 12: unbounded, qwen2.5:1.5b repeated one phrase in a reason until its output cap,
+    so the answer never completed and every ranking failed. Ollama enforces these bounds."""
+    local = FakeLocal(MATCHES)
+    match_rank.rank_matches(routers(local), found_item(), [lost_item()])
+    matches = local.requests[0].schema["properties"]["matches"]
+    assert matches["maxItems"] == MATCH_CANDIDATES_MAX
+    entry = matches["items"]["properties"]
+    short = {"type": "string", "maxLength": MATCH_TEXT_MAX}
+    assert (entry["reason"], entry["differences"]) == (short, short)
+    assert MATCH_TEXT_MAX == 260
+
+
+def test_a_reason_longer_than_the_schema_allows_is_still_cut() -> None:
+    """Gemini ignores maxLength, so the parser keeps the same bound for every provider."""
+    match = {"itemId": "lost1", "tier": "weak", "reason": "r" * 999, "differences": "d" * 999}
+    (result,) = ranked([lost_item()], [match])
+    assert (result.reason, result.differences) == ("r" * MATCH_TEXT_MAX, "d" * MATCH_TEXT_MAX)
 
 
 @pytest.mark.parametrize("filler", ["x", "<", "\u200b", '"', "\u0639", "\n"])

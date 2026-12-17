@@ -42,6 +42,8 @@ DEFAULT_COLOR: Final = "unspecified"
 DEFAULT_DESCRIPTION: Final = "Item shown in photo."
 DEFAULT_MATCH_REASON: Final = "Similar item attributes."
 DEFAULT_MATCH_DIFFERENCES: Final = "Verify ownership details before confirming."
+# A match reason or difference is cut to this; the match schema asks the model for no more.
+MATCH_TEXT_MAX: Final = 260
 
 _VALID_CATEGORIES: Final = frozenset(c.value for c in ItemCategory)
 _TIER_ORDER: Final = {MatchTier.STRONG: 0, MatchTier.POSSIBLE: 1, MatchTier.WEAK: 2}
@@ -221,8 +223,8 @@ def parse_match_ranking(
             RankedMatch(
                 item_id=item_id,
                 tier=_choice(MatchTier, entry.get("tier")) or MatchTier.WEAK,
-                reason=_text(entry.get("reason"), max_len=260) or DEFAULT_MATCH_REASON,
-                differences=_text(entry.get("differences"), max_len=260)
+                reason=_text(entry.get("reason"), max_len=MATCH_TEXT_MAX) or DEFAULT_MATCH_REASON,
+                differences=_text(entry.get("differences"), max_len=MATCH_TEXT_MAX)
                 or DEFAULT_MATCH_DIFFERENCES,
             )
         )

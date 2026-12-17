@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from typing import Any, Final
 
 from findback_backend.ai.modes import AIMode
-from findback_backend.ai.parsers import parse_match_ranking
+from findback_backend.ai.parsers import MATCH_TEXT_MAX, parse_match_ranking
 from findback_backend.ai.router import AIReply, AIRouters
 from findback_backend.ai.sensitivity import AIRequest, Sensitivity, TextPart
 from findback_backend.ai.tasks.common import DATA_RULE, TEXT, ask, json_object
@@ -44,10 +44,16 @@ INSTRUCTIONS: Final = (
     "hints that may be wrong or missing, never proof." + DATA_RULE
 )
 _TIER: Final = {"type": "string", "enum": list(MatchTier)}
+# Bounded text and list: without them a small local model can repeat one phrase in a reason
+# until the output cap, so the answer never completes (seen with qwen2.5:1.5b, Phase 12).
+# Ollama enforces both bounds while generating. Gemini ignores maxLength; the parser still
+# cuts every text to MATCH_TEXT_MAX, whatever the provider.
+_SHORT_TEXT: Final = {"type": "string", "maxLength": MATCH_TEXT_MAX}
 SCHEMA: Final = json_object(
     matches={
         "type": "array",
-        "items": json_object(itemId=TEXT, tier=_TIER, reason=TEXT, differences=TEXT),
+        "maxItems": MATCH_CANDIDATES_MAX,
+        "items": json_object(itemId=TEXT, tier=_TIER, reason=_SHORT_TEXT, differences=_SHORT_TEXT),
     }
 )
 REQUIRED: Final = {"matches": list}
