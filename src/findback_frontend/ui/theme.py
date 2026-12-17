@@ -93,15 +93,15 @@ header[data-testid="stHeader"] {{ background: transparent; height: 2.6rem; }}
 }}
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover {{
   background: rgba(255,255,255,.07); }}
-[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"] {{
+[data-testid="stSidebar"] .st-key-fb-nav-current [data-testid="stPageLink-NavLink"] {{
   background: rgba(255,255,255,.12); box-shadow: inset 3px 0 0 #7aa2ff; }}
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] p,
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] span {{
   color: #c3cee3; font-weight: 500; font-size: .92rem; }}
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover p,
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover span,
-[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"] p,
-[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"] span {{
+[data-testid="stSidebar"] .st-key-fb-nav-current [data-testid="stPageLink-NavLink"] p,
+[data-testid="stSidebar"] .st-key-fb-nav-current [data-testid="stPageLink-NavLink"] span {{
   color: #fff; }}
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{ color: #93a3c0; }}
 [data-testid="stSidebar"] [data-testid="stText"] {{ color: #fff; font-weight: 600; }}

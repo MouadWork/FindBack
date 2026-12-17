@@ -15,7 +15,7 @@ from findback_contracts.detections import DetectionResult
 from findback_contracts.enums import DetectionStatus
 from findback_contracts.items import ItemPublic
 from findback_frontend import routes
-from findback_frontend.streamlit_app import NAV_GROUPS, SIDEBAR_PAGES
+from findback_frontend.streamlit_app import CURRENT_NAV_KEY, NAV_GROUPS, SIDEBAR_PAGES
 from findback_frontend.ui.components import (
     FOOTER,
     crumbs,
@@ -231,6 +231,22 @@ def test_navigation_groups_list_each_page_once() -> None:
     assert [group for group, _ in NAV_GROUPS] == ["Discover", "My activity", "Trust & safety"]
     assert len(SIDEBAR_PAGES) == len(set(SIDEBAR_PAGES))
     assert routes.NOTIFICATIONS not in SIDEBAR_PAGES  # reached from the account box badge
+
+
+@pytest.mark.usefixtures("backend")
+def test_only_the_current_page_link_is_marked_as_current() -> None:
+    at = ok(AppTest.from_file(str(APP), default_timeout=TIMEOUT).run())
+    blocks = at.sidebar.children.values()
+    marked = [block for block in blocks if getattr(block, "key", None) == CURRENT_NAV_KEY]
+    assert len(marked) == 1
+    assert [link.proto.label for link in marked[0].get("page_link")] == ["Dashboard"]
+    assert len(at.sidebar.get("page_link")) == len(SIDEBAR_PAGES)  # every link still shown
+
+
+def test_the_current_page_style_targets_the_marked_link() -> None:
+    """Streamlit sets no aria-current on page links (seen in Chrome, 2026-12-17)."""
+    assert "aria-current" not in _CSS
+    assert f'.st-key-{CURRENT_NAV_KEY} [data-testid="stPageLink-NavLink"] {{' in _CSS
 
 
 @pytest.mark.usefixtures("backend")

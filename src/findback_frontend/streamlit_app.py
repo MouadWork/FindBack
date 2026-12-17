@@ -22,6 +22,9 @@ NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 SIDEBAR_PAGES = tuple(name for _, names in NAV_GROUPS for name in names)
 LOGOUT_TICKET_STATE = "logout-ticket"
+# Streamlit marks the current page link only with a generated class, so the theme finds it
+# through this container key instead.
+CURRENT_NAV_KEY = "fb-nav-current"
 
 
 BRAND = (
@@ -86,7 +89,11 @@ def main() -> None:
             if present:
                 side_label(group)
             for name in present:
-                st.page_link(pages[name])
+                if pages[name] is navigation:  # st.navigation returns the page it runs
+                    with st.container(key=CURRENT_NAV_KEY):
+                        st.page_link(pages[name])
+                else:
+                    st.page_link(pages[name])
         account_box()
     if st.query_params.get("signin") == "failed":
         st.error("Sign-in failed. Please try again.")
