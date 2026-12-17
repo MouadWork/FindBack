@@ -50,6 +50,10 @@ GEMINI_MODEL_DEFAULT = "gemini-3.5-flash-lite"
 GEMINI_MODEL_PATTERN = r"[a-z0-9][a-z0-9.\-]{0,63}"
 # Local object detection (architecture section 8.6, amendment Y1).
 DETECTOR_MIN_CONFIDENCE_DEFAULT = 0.35
+# The square size the model was exported for: 416 for YOLOX-Tiny, 640 for YOLOX-S.
+DETECTOR_INPUT_SIZE_DEFAULT = 416
+DETECTOR_INPUT_SIZE_MIN = 320
+DETECTOR_INPUT_SIZE_MAX = 1280
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 # P6-4 / D7-1: the HMAC master key for signed tokens (OAuth state, logout tickets).
 TOKEN_SIGNING_KEY_MIN_BYTES = 32  # counted as UTF-8 bytes
@@ -141,7 +145,8 @@ class Settings(BaseSettings):
     ollama_text_model: str | None = None
     ollama_vision_model: str | None = None
     # Local object detection (section 8.6). Off by default. The model is a local file whose
-    # SHA-256 must be pinned here; nothing is ever downloaded. No model is approved yet.
+    # SHA-256 must be pinned here; the app never downloads it (scripts/fetch_detector_model.py
+    # is a separate, manual setup step).
     detector_enabled: bool = False
     detector_model_path: Path | None = None
     detector_model_sha256: str | None = None
@@ -149,6 +154,12 @@ class Settings(BaseSettings):
         default=DETECTOR_MIN_CONFIDENCE_DEFAULT, gt=0.0, le=1.0, allow_inf_nan=False
     )
     detector_max_detections: int = Field(default=DETECTIONS_MAX, ge=1, le=DETECTIONS_MAX)
+    detector_input_size: int = Field(
+        default=DETECTOR_INPUT_SIZE_DEFAULT,
+        ge=DETECTOR_INPUT_SIZE_MIN,
+        le=DETECTOR_INPUT_SIZE_MAX,
+        multiple_of=32,
+    )
     # Dev/test only, when no key is configured: lives as long as this Settings object
     # (one per process), so tokens signed before a restart are refused afterwards.
     _process_signing_key: bytes = PrivateAttr(

@@ -19,12 +19,13 @@ import numpy as np
 from findback_backend.settings import Settings
 from findback_backend.vision.base import ObjectDetector
 from findback_backend.vision.null import NullDetector, NullReason
-from findback_backend.vision.onnx_yolox import Net, OnnxYoloDetector
+from findback_backend.vision.onnx_yolox import YOLOX_TINY_INPUT, Net, OnnxYoloDetector
 from findback_contracts.limits import DETECTION_MODEL_NAME_MAX
 
 logger = logging.getLogger(__name__)
 
-# YOLOX-Tiny is about 20 MB; a far larger file is not the model that was approved.
+# YOLOX-Tiny is about 20 MB and YOLOX-S about 36 MB; a far larger file is not a model
+# that was approved.
 MODEL_MAX_BYTES: Final = 256 * 1024 * 1024
 
 NetLoader = Callable[[bytes], Net]
@@ -50,6 +51,7 @@ def build_detector(settings: Settings, *, loader: NetLoader = load_onnx) -> Obje
         settings.detector_model_sha256,
         min_confidence=settings.detector_min_confidence,
         max_detections=settings.detector_max_detections,
+        input_size=settings.detector_input_size,
         loader=loader,
     )
 
@@ -60,6 +62,7 @@ def detector_from_file(
     *,
     min_confidence: float,
     max_detections: int,
+    input_size: int = YOLOX_TINY_INPUT,
     loader: NetLoader = load_onnx,
 ) -> ObjectDetector:
     """The detector for one model file, verified against its pinned SHA-256 first."""
@@ -86,4 +89,5 @@ def detector_from_file(
         model_sha256=digest,
         min_confidence=min_confidence,
         max_detections=max_detections,
+        input_size=input_size,
     )

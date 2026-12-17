@@ -11,6 +11,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -31,7 +32,14 @@ from findback_backend.vision.evaluation import (
 )
 from findback_contracts.detections import UNAVAILABLE, DetectionBox
 from findback_contracts.enums import ItemCategory
-from tests.backend.unit.vision.test_onnx_yolox import BACKPACK, SIZE, FakeNet, blank, put
+from tests.backend.unit.vision.test_onnx_yolox import (
+    BACKPACK,
+    FIELDS,
+    SIZE,
+    FakeNet,
+    blank,
+    put,
+)
 from tests.fakes.detectors import FOUND, ScriptedDetector
 
 
@@ -323,8 +331,33 @@ def test_the_tool_reports_what_it_measured(workspace: dict[str, Path]) -> None:
     assert results["categoryAccuracy"] == 1.0
     assert report["model"] == {"file": "yolox_tiny.onnx", "sha256": argv(workspace)[3].lower()}
     assert len(report["dataset"]["sha256"]) == 64
-    assert report["settings"] == {"minConfidence": 0.35, "maxDetections": 10, "iouThreshold": 0.5}
+    assert report["settings"] == {
+        "minConfidence": 0.35,
+        "maxDetections": 10,
+        "inputSize": 416,
+        "iouThreshold": 0.5,
+    }
     assert set(report["environment"]) == {"python", "opencv", "machine"}
+
+
+def test_the_input_size_is_used_and_reported(workspace: dict[str, Path]) -> None:
+    net = FakeNet(np.zeros((1, 8400, FIELDS), dtype=np.float32))
+    report = evaluate_detector.evaluate(
+        [*argv(workspace), "--input-size", "640"], loader=lambda _: net
+    )
+    assert report["settings"]["inputSize"] == 640
+    assert net.inputs[0].shape == (1, 3, 640, 640)
+
+
+@pytest.mark.parametrize("size", ["0", "600", "-32", "large"])
+def test_an_unusable_input_size_is_refused(
+    workspace: dict[str, Path], size: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        evaluate_detector.evaluate([*argv(workspace), "--input-size", size], loader=backpack_net)
+    assert stopped.value.code == 2
+    assert "--input-size" in capsys.readouterr().err
+    assert not workspace["out"].exists()
 
 
 def test_the_dataset_digest_changes_with_any_photo(workspace: dict[str, Path]) -> None:

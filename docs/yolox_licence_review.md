@@ -2,7 +2,7 @@
 
 Architecture §8.6, amendment Y1, milestone V0. Researched on 2026-12-17 from the primary sources below, read as text pages only.
 
-**No weights were downloaded.** This review is the "established and reported" step that has to come before any download. The download itself still needs the owner's explicit decision (section 5).
+**Outcome (2026-12-17):** the owner chose a fifth option, E: the OpenCV Zoo export of YOLOX-S, whose publisher states Apache 2.0 for the file (section 6). The official YOLOX-Tiny file below was **not** downloaded. Sections 1 to 5 are kept as the record of why.
 
 > This is a technical summary of what the sources say. It is not legal advice and makes no legal decision.
 
@@ -73,10 +73,32 @@ Choose an option from section 3. For option B, the approval would read:
 
 > Download `yolox_tiny.onnx` (release 0.1.1rc0, 20,219,662 bytes) once from the URL above, keep it outside the repository and never redistribute it, and use it only locally to evaluate the detector. Detection stays off in any deployment until the weights' licence is clarified.
 
+## 6. Decision: option E, the OpenCV Zoo YOLOX-S export (2026-12-17)
+
+Researched from the publisher's pages on 2026-12-17, then chosen by the owner.
+
+| Subject | Source | What it says |
+|---|---|---|
+| File | `huggingface.co/opencv/object_detection_yolox` (the OpenCV Zoo) | `object_detection_yolox_2022nov.onnx`, 35,858,002 bytes, published SHA-256 `c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063`. YOLOX-S, 640 × 640 input. |
+| Licence statement | The same model card | "All files in this directory are licensed under Apache 2.0 License." The `LICENSE` file is the Apache License 2.0, "Copyright (c) 2021-2022 Megvii Inc." |
+| Origin | The same model card | Contributed by Sri Siddarth Chakaravarthy (GSoC 2022, OpenCV); weights credited to the Megvii YOLOX repository. |
+| Publisher's accuracy | The same model card | AP 0.405, AP50 0.593 on COCO val2017 (their figure). |
+
+**Why this is clearer than option B.** Unlike the official 0.1.1rc0 release, this file comes with an explicit licence statement from its publisher and a published checksum.
+
+**What remains open.** The OpenCV Zoo's statement is the only licence statement for these weights. Megvii itself has still not stated a weights licence (issues #1865 and #1915), and the COCO image-terms question in section 1 is unchanged. FindBack relies on the publisher's statement; this is a summary of the sources, not legal advice.
+
+**What was done**
+1. Downloaded once over HTTPS to `D:\dev-tmp\findback-python\models\`, outside the repository. Size and SHA-256 match the published values.
+2. Compatibility check: the file has raw grid outputs, 8,400 rows at 640 × 640, so the existing decoder works without changes. `FINDBACK_DETECTOR_INPUT_SIZE` (default 416) now selects 640. Results are in `docs/model_card.md`, section 6a.
+3. `scripts/fetch_detector_model.py` repeats step 1 on another machine and verifies the file. The app never downloads it.
+4. Detection stays off by default. It is turned on only by setting the variables locally.
+
 ## Sources
 
 - [YOLOX LICENSE](https://raw.githubusercontent.com/Megvii-BaseDetection/YOLOX/main/LICENSE)
 - [YOLOX README](https://github.com/Megvii-BaseDetection/YOLOX)
 - [YOLOX ONNXRuntime demo](https://github.com/Megvii-BaseDetection/YOLOX/tree/main/demo/ONNXRuntime)
 - [Release 0.1.1rc0](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0) and its [API entry](https://api.github.com/repos/Megvii-BaseDetection/YOLOX/releases/tags/0.1.1rc0)
+- [OpenCV Zoo YOLOX model card](https://huggingface.co/opencv/object_detection_yolox)
 - [COCO terms of use (source)](https://raw.githubusercontent.com/cocodataset/cocodataset.github.io/master/dataset/termsofuse.htm)

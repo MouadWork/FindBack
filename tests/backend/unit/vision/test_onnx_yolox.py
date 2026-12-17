@@ -411,6 +411,21 @@ def test_a_verified_model_is_loaded_from_the_hashed_bytes(tmp_path: Path) -> Non
 
 
 @pytest.mark.usefixtures("emulator_env")
+@pytest.mark.parametrize(("size", "rows"), [(416, ROWS), (640, 8400)])
+def test_the_configured_input_size_reaches_the_detector(
+    tmp_path: Path, size: int, rows: int
+) -> None:
+    # YOLOX-S from the OpenCV Zoo is exported for 640x640: 80x80 + 40x40 + 20x20 cells.
+    net = FakeNet(np.zeros((1, rows, FIELDS), dtype=np.float32))
+    built = build_detector(
+        enabled(_model(tmp_path), detector_input_size=size), loader=lambda _d: net
+    )
+    assert isinstance(built, OnnxYoloDetector)
+    assert built.detect(square()).status is DetectionStatus.OK
+    assert net.inputs[0].shape == (1, 3, size, size)
+
+
+@pytest.mark.usefixtures("emulator_env")
 def test_the_pinned_checksum_is_compared_case_insensitively(tmp_path: Path) -> None:
     built = build_detector(
         enabled(_model(tmp_path), sha=MODEL_SHA.upper()), loader=lambda _d: FakeNet()

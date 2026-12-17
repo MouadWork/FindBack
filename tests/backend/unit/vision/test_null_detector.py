@@ -73,6 +73,7 @@ def test_detection_is_off_by_default() -> None:
     assert configured.detector_model_sha256 is None
     assert configured.detector_min_confidence == 0.35
     assert configured.detector_max_detections == 10
+    assert configured.detector_input_size == 416
 
 
 @pytest.mark.usefixtures("emulator_env")
@@ -112,6 +113,10 @@ def test_enabling_detection_requires_a_pinned_model(missing: dict[str, str]) -> 
         {"detector_min_confidence": float("nan")},
         {"detector_max_detections": 0},
         {"detector_max_detections": 11},
+        {"detector_input_size": 0},
+        {"detector_input_size": 288},
+        {"detector_input_size": 600},
+        {"detector_input_size": 1312},
     ],
 )
 def test_threshold_and_maximum_limits(values: dict[str, float]) -> None:
@@ -137,11 +142,13 @@ def test_settings_read_detector_variables(
     monkeypatch.setenv("FINDBACK_DETECTOR_MODEL_SHA256", SHA)
     monkeypatch.setenv("FINDBACK_DETECTOR_MIN_CONFIDENCE", "0.5")
     monkeypatch.setenv("FINDBACK_DETECTOR_MAX_DETECTIONS", "5")
+    monkeypatch.setenv("FINDBACK_DETECTOR_INPUT_SIZE", "640")
     configured = Settings()
     assert configured.detector_enabled is True
     assert configured.detector_model_path == tmp_path / "model.onnx"
     assert configured.detector_model_sha256 == SHA
     assert (configured.detector_min_confidence, configured.detector_max_detections) == (0.5, 5)
+    assert configured.detector_input_size == 640
 
 
 # --- Factory -----------------------------------------------------------------------

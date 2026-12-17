@@ -35,9 +35,17 @@ from findback_backend.vision.evaluation import (
 )
 from findback_backend.vision.factory import NetLoader, detector_from_file, load_onnx
 from findback_backend.vision.null import NullDetector
+from findback_backend.vision.onnx_yolox import YOLOX_TINY_INPUT
 from findback_contracts.limits import DETECTIONS_MAX
 
 DEFAULT_MIN_CONFIDENCE = 0.35  # the app's default (settings: detector_min_confidence)
+
+
+def _input_size(text: str) -> int:
+    size = int(text)
+    if size <= 0 or size % 32:
+        raise argparse.ArgumentTypeError("the input size must be a positive multiple of 32")
+    return size
 
 
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -49,6 +57,9 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--out", type=Path, required=True, help="where to write the report")
     parser.add_argument("--min-confidence", type=float, default=DEFAULT_MIN_CONFIDENCE)
     parser.add_argument("--max-detections", type=int, default=DETECTIONS_MAX)
+    parser.add_argument(
+        "--input-size", type=_input_size, default=YOLOX_TINY_INPUT, help="416 (Tiny), 640 (S)"
+    )
     parser.add_argument("--iou", type=float, default=DEFAULT_IOU)
     return parser.parse_args(argv)
 
@@ -70,6 +81,7 @@ def evaluate(argv: Sequence[str] | None = None, *, loader: NetLoader = load_onnx
         args.sha256.strip().lower(),
         min_confidence=args.min_confidence,
         max_detections=args.max_detections,
+        input_size=args.input_size,
         loader=loader,
     )
     if isinstance(detector, NullDetector):
@@ -88,6 +100,7 @@ def evaluate(argv: Sequence[str] | None = None, *, loader: NetLoader = load_onnx
         "settings": {
             "minConfidence": args.min_confidence,
             "maxDetections": args.max_detections,
+            "inputSize": args.input_size,
             "iouThreshold": args.iou,
         },
         "environment": {

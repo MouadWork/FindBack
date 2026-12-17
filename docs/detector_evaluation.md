@@ -1,12 +1,12 @@
 # Reproducing the detector evaluation (V6)
 
-This guide covers how to measure the local YOLOX detector, how to reproduce the measurement and how to record it in `docs/model_card.md`. **No evaluation has been run yet.** It needs an approved model (blocker B1) and a labelled set of photos (blocker B2).
+This guide covers how to measure the local YOLOX detector, how to reproduce the measurement and how to record it in `docs/model_card.md`. **No evaluation has been run yet.** The model is chosen and verified (OpenCV Zoo YOLOX-S, `docs/model_card.md`); a labelled set of photos is still missing (blocker B2).
 
 ## 1. Prerequisites
 
 - **Model**
-  - One ONNX file whose licence and download were approved (B1).
-  - Record its SHA-256, for example with `certutil -hashfile model.onnx SHA256` or `sha256sum`.
+  - The approved ONNX file, installed with `python scripts/fetch_detector_model.py <folder>`, which verifies it and prints its SHA-256.
+  - For another file, record its SHA-256, for example with `certutil -hashfile model.onnx SHA256` or `sha256sum`.
   - Never commit the file: `tests/architecture/test_vision_boundaries.py::test_no_model_file_is_in_the_repository` fails if a model file is added.
 - **Photos**
   - A folder of JPEG or PNG photos, taken with the photographers' consent.
@@ -49,8 +49,8 @@ Write a manifest (JSON):
 
 ```powershell
 python -m uv run --no-sync python -m findback_backend.tools.evaluate_detector `
-  --model D:\models\yolox_tiny.onnx --sha256 <pinned SHA-256> `
-  --manifest D:\eval\labels.json --photos D:\eval\photos --out D:\eval\report.json
+  --model D:\models\object_detection_yolox_2022nov.onnx --sha256 <pinned SHA-256> `
+  --input-size 640 --manifest D:\eval\labels.json --photos D:\eval\photos --out D:\eval\report.json
 ```
 
 **Options** (defaults match the app):
@@ -59,6 +59,7 @@ python -m uv run --no-sync python -m findback_backend.tools.evaluate_detector `
 |---|---|
 | `--min-confidence` | 0.35 |
 | `--max-detections` | 10 |
+| `--input-size` | 416 (YOLOX-Tiny). Use 640 for the approved YOLOX-S. It must be a multiple of 32. |
 | `--iou` | 0.5 |
 
 **The tool refuses to report when:**
