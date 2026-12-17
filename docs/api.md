@@ -1,0 +1,432 @@
+# FindBack-Python: HTTP API reference
+
+Reference for the FastAPI backend as implemented. Written for Phase 13 (item A6), 2026-12-17,
+against branch `phase-11` at commit `203dc2f`. Everything here is read from the code; planned
+endpoints are not listed.
+
+`tests/architecture/test_api_docs.py` checks the route inventory in section 2 against the app's
+registered routes in every environment. It checks the method, path, environments, sign-in,
+rate limit, `Idempotency-Key` and success status.
+
+Sources:
+- the app: `src/findback_backend/main.py` (`create_app`)
+- routers and environments: `src/findback_backend/api/registry.py` (`ROUTER_SPECS`)
+- the routes: `src/findback_backend/api/routers/`
+- the JSON shapes: `src/findback_contracts/`
+
+## 1. Conventions
+
+### 1.1 Base path, environments and format
+
+- Every API route is under **`/api/v1`**.
+- The environments are `dev`, `test` and `prod` (`FINDBACK_ENV`).
+  - The Diagnostics router and the development login exist in `dev` and `test` only. In `prod`
+    they are not mounted, so their paths answer `404`.
+  - The interactive documentation, `/api/docs` and `/api/openapi.json`, exists in `dev` and
+    `test` only (`Settings.api_docs_enabled`).
+- Bodies are JSON with **camelCase** field names, except two kinds of request: photo uploads
+  (`multipart/form-data`) and the dev login form (`application/x-www-form-urlencoded`).
+- A request body may not contain unknown fields (`extra="forbid"`): any unknown field gives
+  `422 validation_failed`.
+- Field lengths and list sizes are defined once in `src/findback_contracts/limits.py`.
+- Times (`createdAt`, `updatedAt`) are milliseconds since the Unix epoch. Item `date` is
+  `YYYY-MM-DD`.
+- CORS is not configured, so browsers on other sites cannot call the API.
+
+### 1.2 Headers
+
+| Header | Direction | Rule |
+|---|---|---|
+| `Authorization: Bearer <token>` | Request | The only way to sign in to the API. The token is a Firebase session cookie value, at most 4,096 characters. In `test` only, a raw Firebase ID token is also accepted against the emulator. Cookies are never used for API authentication. |
+| `X-FindBack-Client: streamlit` | Request | Required on every POST, PUT, PATCH or DELETE that carries `Authorization`; otherwise `403 client_header_required`. |
+| `Origin`, `Referer` | Request | On POST, PUT, PATCH and DELETE, and on `GET /auth/logout/complete`, each one present must be on the allowlist (the frontend origin); otherwise `403 origin_rejected`. `Origin: null` is refused. |
+| `Idempotency-Key` | Request | Required on the routes marked "key" in section 2. A missing or invalid key gives `400 idempotency_key_required`. A key reused for a different request gives `422 idempotency_key_reused`. A retry with the same key and body within 24 hours gets the stored response. |
+| `X-Request-ID` | Response | A new random ID for every response. Any ID the client sends is ignored. |
+| `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer` | Response | On every response. The dev login page relaxes the referrer policy so the browser sends its origin. |
+| `Retry-After` | Response | On `429` and on `503 temporarily_unavailable`. |
+| `WWW-Authenticate: Bearer` | Response | On `401`. |
+
+### 1.3 Errors
+
+Every error has the same body, with exactly three fields (`src/findback_contracts/errors.py`):
+
+```json
+{"code": "not_found", "message": "Not found.", "requestId": "…"}
+```
+
+- The message is fixed for each code. Input is never echoed, and internal rule IDs are never
+  sent.
+- An unexpected error is `500 internal_error`, with its details in the server log only.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_request` | The request does not fit the stored data, or a `Content-Length` is malformed |
+| 400 | `idempotency_key_required` | Missing or invalid `Idempotency-Key` on a route that needs one |
+| 401 | `unauthenticated` | No valid bearer token on a signed-in route. Checked **before** the body is read. |
+| 403 | `forbidden` | Signed in, but not allowed (for example, not the owner) |
+| 403 | `origin_rejected` | An `Origin` or `Referer` not on the allowlist |
+| 403 | `client_header_required` | A signed-in write without `X-FindBack-Client: streamlit` |
+| 404 | `not_found` | Missing, **or private and the caller is not a member** (section 1.5) |
+| 405 | `method_not_allowed` | The path exists, but not with this method |
+| 409 | `invalid_state` | The resource's state does not allow this, such as deciding a claim twice |
+| 409 | `claim_exists` | The caller has already claimed this item |
+| 409 | `conflict` | The resource already exists |
+| 409 | `consent_required` | A search in Arabic script without cloud consent |
+| 413 | `payload_too_large` | The body is over the route's limit (section 1.4) |
+| 422 | `validation_failed` | The body or the query does not match the contract |
+| 422 | `idempotency_key_reused` | The key was used before for a different request |
+| 422 | `invalid_image`, `photo_check_invalid`, `id_or_card_blocked`, `thumbnail_too_large`, `thumbnail_not_approved` | Photo pipeline refusals (section 3.7) |
+| 429 | `rate_limited` | Over an AI rate limit (section 1.4) |
+| 500 | `internal_error` | An unexpected error |
+| 503 | `temporarily_unavailable` | Firestore or Firebase Auth cannot answer, or transaction contention. Comes with `Retry-After`. |
+| 503 | `oauth_unavailable` | Google sign-in is not configured (dev) |
+| 503 | `matching_unavailable` | No AI provider could rank matches |
+| — | `recent_login_required` | Defined in the contracts but **never sent** by any route. A sign-in older than 5 minutes redirects to `?signin=failed` instead (architecture D7-3). |
+
+Mappings: `src/findback_backend/api/errors.py` (`BY_REASON`, `BY_CODE`, `BY_STATUS`). Tests:
+`tests/backend/api/test_errors.py`.
+
+### 1.4 Limits
+
+- **Body size** (`src/findback_backend/api/middleware.py`, `BodyLimitMiddleware`):
+
+  | Route | Limit |
+  |---|---|
+  | Default | 64 KB |
+  | `POST /items`, `PUT /items/{item_id}` | 448 KB |
+  | `POST /photos/describe` | 512 KB |
+  | `POST /photos/check`, `POST /photos/redact` | 10 MB + 64 KB |
+
+  The photo file itself may be at most 10 MB.
+- **AI rate limits** (`src/findback_backend/api/rate_limit.py`): the routes marked "yes" in the
+  rate-limit column of section 2 share one limit.
+  - A signed-in user gets 10 requests a minute in total.
+  - A signed-out caller gets 5 a minute per network address. Forwarded headers are ignored.
+  - Over the limit: `429 rate_limited` with `Retry-After`.
+  - Counts live in one process.
+- **Lists:** `GET /items` returns at most the 100 newest items. `GET /chats/{chat_id}/messages`
+  pages with `after` and `limit` (at most 200). Other lists return all of the caller's own
+  records.
+
+### 1.5 Privacy rules that shape the API
+
+- Private resources (item secrets, claims, chats, messages, notifications) answer
+  **`404 not_found`** to anyone who is not a member, so their existence is not revealed.
+- Public item views never include the owner's account ID or private details.
+- Display names never contain an email address.
+- Photos: only a reviewed, approved thumbnail can be stored. Originals are never stored.
+- AI: private content never goes to a cloud provider, and a search goes to the cloud only with
+  `cloudConsent: true`.
+
+Details are in `docs/privacy.md` and `docs/security.md`.
+
+## 2. Route inventory
+
+Columns:
+- **Env:** `all`, or `dev, test` for routes absent in production.
+- **Access:** `public` (no sign-in needed) or `sign-in` (`401` without a valid bearer token).
+- **Rate limit:** whether the AI rate limit applies.
+- **Key:** whether the route takes `Idempotency-Key`.
+- **Success:** the status code of a successful answer.
+
+<!-- route-inventory:start -->
+| Method | Path | Env | Access | Rate limit | Key | Success |
+|---|---|---|---|---|---|---|
+| GET | `/api/v1/health` | all | public | no | no | 200 |
+| GET | `/api/v1/ready` | all | public | no | no | 200 |
+| GET | `/api/v1/me` | all | sign-in | no | no | 200 |
+| GET | `/api/v1/me/items` | all | sign-in | no | no | 200 |
+| GET | `/api/v1/items` | all | public | no | no | 200 |
+| POST | `/api/v1/items` | all | sign-in | no | yes | 201 |
+| GET | `/api/v1/items/{item_id}` | all | public | no | no | 200 |
+| PUT | `/api/v1/items/{item_id}` | all | sign-in | no | no | 200 |
+| DELETE | `/api/v1/items/{item_id}` | all | sign-in | no | no | 204 |
+| GET | `/api/v1/items/{item_id}/secret` | all | sign-in | no | no | 200 |
+| PUT | `/api/v1/items/{item_id}/secret` | all | sign-in | no | no | 200 |
+| POST | `/api/v1/items/{item_id}/claims` | all | sign-in | no | yes | 201 |
+| POST | `/api/v1/items/{item_id}/matches` | all | public | yes | no | 200 |
+| GET | `/api/v1/claims` | all | sign-in | no | no | 200 |
+| GET | `/api/v1/claims/{claim_id}` | all | sign-in | no | no | 200 |
+| POST | `/api/v1/claims/{claim_id}/decision` | all | sign-in | no | yes | 200 |
+| GET | `/api/v1/chats` | all | sign-in | no | no | 200 |
+| GET | `/api/v1/chats/{chat_id}` | all | sign-in | no | no | 200 |
+| GET | `/api/v1/chats/{chat_id}/messages` | all | sign-in | no | no | 200 |
+| POST | `/api/v1/chats/{chat_id}/messages` | all | sign-in | no | yes | 201 |
+| POST | `/api/v1/chats/{chat_id}/scam-check` | all | sign-in | yes | no | 200 |
+| POST | `/api/v1/chats/{chat_id}/block` | all | sign-in | no | yes | 200 |
+| POST | `/api/v1/chats/{chat_id}/return` | all | sign-in | no | yes | 200 |
+| GET | `/api/v1/notifications` | all | sign-in | no | no | 200 |
+| GET | `/api/v1/notifications/unread-count` | all | sign-in | no | no | 200 |
+| POST | `/api/v1/notifications/read-all` | all | sign-in | no | no | 200 |
+| POST | `/api/v1/notifications/{notification_id}/read` | all | sign-in | no | no | 200 |
+| POST | `/api/v1/photos/check` | all | sign-in | yes | no | 200 |
+| POST | `/api/v1/photos/redact` | all | sign-in | no | no | 200 |
+| POST | `/api/v1/photos/describe` | all | sign-in | yes | no | 200 |
+| POST | `/api/v1/search/intent` | all | public | yes | no | 200 |
+| POST | `/api/v1/ai/ownership-questions` | all | sign-in | yes | no | 200 |
+| POST | `/api/v1/reports` | all | sign-in | no | yes | 201 |
+| GET | `/api/v1/auth/google/start` | all | public | no | no | 303 |
+| GET | `/api/v1/auth/google/callback` | all | public | no | no | 303 |
+| POST | `/api/v1/auth/logout` | all | sign-in | no | no | 200 |
+| GET | `/api/v1/auth/logout/complete` | all | public | no | no | 303 |
+| GET | `/api/v1/auth/dev/login` | dev, test | public | no | no | 200 |
+| POST | `/api/v1/auth/dev/login` | dev, test | public | no | no | 303 |
+| GET | `/api/v1/diagnostics` | dev, test | sign-in | no | no | 200 |
+<!-- route-inventory:end -->
+
+That is 40 routes in `dev` and `test`, and 37 in `prod`.
+
+## 3. Routes in detail
+
+The error lists below name the route-specific errors only. The common errors of section 1.3
+apply everywhere:
+- `401` on signed-in routes
+- `403 origin_rejected` and `403 client_header_required` on writes
+- `413`, `422 validation_failed` and `503 temporarily_unavailable`
+
+### 3.1 Operations
+
+| Route | Request | Response | Notes |
+|---|---|---|---|
+| `GET /health` | — | `{"status": "ok"}` | Liveness. Reveals no configuration. |
+| `GET /ready` | — | `{"status": "ok"}` | One short Firestore read. `503 temporarily_unavailable` if it fails. |
+
+### 3.2 The signed-in user
+
+| Route | Response | Notes |
+|---|---|---|
+| `GET /me` | `{uid, displayName}` | The display name is cleaned so it never contains an email address. |
+| `GET /me/items` | `{items: ItemPublic[]}` | The caller's own items |
+
+### 3.3 Items and item secrets
+
+`src/findback_backend/api/routers/items.py`; contracts in `src/findback_contracts/items.py` and
+`src/findback_contracts/secrets.py`.
+
+**`GET /items`**
+- Public. Returns at most the 100 newest items, filtered.
+- Optional query fields: `queryText`, `keywords`, `type` (`lost`, `found`), `category`, `color`,
+  `campusArea`, `dateFrom`, `dateTo`, `status` (`active`, `returned`).
+- Response: `{items: ItemPublic[]}`.
+
+**`ItemPublic`** fields:
+- `id`, `ownerName`, `type`, `title`, `category`, `color`, `description`, `campusArea`, `date`,
+  `status`, `questions`, `thumbnailDataUrl`, `createdAt`, `updatedAt`.
+- Never `ownerUid`, and never the private details.
+- Categories: `electronics`, `keys`, `bags`, `clothing`, `books`, `accessories`, `sports`,
+  `other`.
+
+**`GET /items/{item_id}`**
+- Public. Returns `ItemPublic`.
+- `404 not_found` if the item is missing.
+
+**`POST /items`** (key required)
+- Body (`ItemCreateRequest`): `type`, `title`, `category`, `color`, `description`, `campusArea`,
+  `date`, plus optional `questions` (at most 5), `thumbnailDataUrl` with `approvalToken`, and
+  `expectedDetails`.
+- Response: `201 {id}`.
+- A found item, or any item with non-empty `expectedDetails`, also gets a private secret.
+- Errors:
+  - `422 thumbnail_not_approved`: the thumbnail has no valid approval token from
+    `/photos/redact`.
+  - `400 invalid_request`: for example, a new item that is not active.
+
+**`PUT /items/{item_id}`**
+- Owner only. Replaces the whole item; the body is `ItemUpdateRequest`, which has `status`
+  instead of `type`.
+- Response: `ItemPublic`.
+- A body without a thumbnail keeps the stored one. A new thumbnail needs its approval token.
+- Errors:
+  - `404` if the item is missing
+  - `403 forbidden` for anyone but the owner, or for a change to a field that cannot change
+  - `409 invalid_state` once the item is `returned`
+  - `422 thumbnail_not_approved`
+
+**`DELETE /items/{item_id}`**
+- Owner only. Returns `204`.
+- Deletes the item and its secret together. Claims and chats about the item stay (known issue
+  "Deleting an item leaves its claims and chats").
+- Errors: `404`; `403 forbidden` for anyone else.
+
+**`GET /items/{item_id}/secret`** and **`PUT /items/{item_id}/secret`**
+- Owner only. Body `{expectedDetails}`; response `{itemId, expectedDetails, updatedAt}`.
+- **Anyone else gets `404 not_found`, for reading and writing.**
+
+### 3.4 Claims
+
+`src/findback_backend/api/routers/claims.py`; contracts in `src/findback_contracts/claims.py`.
+
+**`POST /items/{item_id}/claims`** (key required)
+- Body: `{answers: string[]}`, one answer per verification question. Response: `201 {id}`.
+- Errors:
+  - `404` if the item is missing
+  - `409 claim_exists` if the caller has claimed it already
+  - `409 invalid_state` if the item is not a found item, or is no longer active
+  - `403 forbidden` for a claim on the caller's own item
+  - `400 invalid_request` if the answers do not match the item's questions
+
+**`GET /claims?role=claimant|finder`**
+- `role` is required; without it the answer is `422`.
+- `claimant` lists the caller's claims as `ClaimView`.
+- `finder` lists claims on the caller's items as `FinderClaimView`. This is a `ClaimView` plus
+  the item's `expectedDetails`, so the finder can compare.
+
+**`ClaimView`** fields: `id`, `itemId`, `itemTitle`, `claimantName`, `answers`, `status`
+(`pending`, `accepted`, `rejected`), `createdAt`, `updatedAt`.
+
+**`GET /claims/{claim_id}`**
+- For the claimant and the finder only. **Anyone else gets `404`.**
+
+**`POST /claims/{claim_id}/decision`** (key required)
+- Body: `{decision: "accepted" | "rejected"}`. Response: `ClaimView`.
+- Errors:
+  - `404` for anyone but the claimant and the finder
+  - `403 forbidden` for the claimant
+  - `409 invalid_state` if the claim is already decided
+- Accepting a claim opens the chat between finder and claimant.
+
+### 3.5 Chats and messages
+
+`src/findback_backend/api/routers/chats.py`; contracts in `src/findback_contracts/chats.py`.
+
+All chat routes are for the two participants only. **Anyone else gets `404`.**
+
+| Route | Request | Response | Notes |
+|---|---|---|---|
+| `GET /chats` | — | `{chats: ChatView[]}` | The caller's chats |
+| `GET /chats/{chat_id}` | — | `ChatView` | `id`, `claimId`, `itemId`, `itemTitle`, `participants`, `finderUid`, `claimantUid`, `status` (`open`, `blocked`, `closed`), `blockedBy`, `createdAt`, `updatedAt` |
+| `GET /chats/{chat_id}/messages?after=&limit=` | Query: `after` (the previous `nextCursor`), `limit` (at most 200) | `{messages, nextCursor, overlapTruncated}` | Polling contract: known issue "Message polling: cursor, overlap and their limits". A bad cursor or limit is refused. |
+| `POST /chats/{chat_id}/messages` (key) | `{text}` | `201 MessageView` (`id`, `senderUid`, `text`, `createdAt`) | `409 invalid_state` if the chat is not open |
+| `POST /chats/{chat_id}/scam-check` (rate limited) | — | `ScamCheckResponse` | The server loads the other person's latest 10 messages itself; the client sends none. A local AI is needed. `riskLevel` is `null` when nothing was checked. |
+| `POST /chats/{chat_id}/block` (key) | — | `ChatView` | Either participant, while the chat is open (otherwise `409 invalid_state`). Stops further messages. |
+| `POST /chats/{chat_id}/return` (key) | — | `ChatView` | The finder only, while the chat is open (otherwise `403 forbidden` or `409 invalid_state`). Marks the item returned and closes the chat. |
+
+### 3.6 Notifications
+
+`src/findback_backend/api/routers/notifications.py`. These are in-app only.
+
+- Notifications never contain claim answers, private details or message text.
+- Marking is naturally idempotent, so no key is needed.
+
+| Route | Response | Notes |
+|---|---|---|
+| `GET /notifications` | `{notifications: NotificationView[]}` | `id`, `type`, `refType` (`claim`, `chat`), `refId`, `itemTitle`, `createdAt`, `updatedAt`, `read` |
+| `GET /notifications/unread-count` | `{count}` | |
+| `POST /notifications/read-all` | `{count}` | |
+| `POST /notifications/{notification_id}/read` | `NotificationView` | For the recipient only; anyone else gets `404` |
+
+### 3.7 Photos
+
+`src/findback_backend/api/routers/photos.py`; architecture section 8.4; contracts in
+`src/findback_contracts/photos.py` and `src/findback_contracts/ai.py`.
+
+- At most 2 image jobs run at once.
+- The original photo is read in memory and never stored.
+
+**`POST /photos/check`** (rate limited)
+- Multipart: one file, `photo` (JPEG, PNG or WebP, at most 10 MB and 50 million pixels).
+- Response: `{result, checkToken, width, height, suggestedRegions, detectedItems, advice,
+  source, model, latencyMs}`.
+- **In this version `result` is always `unavailable`, because no local AI is connected.** The
+  user must review the photo. The token is valid for 15 minutes.
+- Errors: `422 invalid_image`.
+
+**`POST /photos/redact`** (not rate limited)
+- Multipart: `photo` (the same original), plus the text fields `checkToken`, `regions` (a JSON
+  array of `{x, y, width, height}`, at most 50) and `reviewed` (must be `true`).
+- Response: `{thumbnailDataUrl, approvalToken}`: a JPEG of at most 220 KB without metadata,
+  with the chosen areas blurred. The approval is valid for 30 minutes.
+- Errors:
+  - `422 photo_check_invalid`: the token is wrong, expired, or for another user or photo
+  - `422 id_or_card_blocked`
+  - `422 thumbnail_too_large`
+  - `422 validation_failed`, for example for an area entirely outside the image
+
+**`POST /photos/describe`** (rate limited)
+- Body: `{thumbnailDataUrl, approvalToken}`. Only the caller's approved thumbnail is accepted.
+- Response: suggested `title`, `category`, `color` and `description`, with `source`, `model`
+  and `latencyMs`.
+- Errors:
+  - `422 thumbnail_not_approved`
+  - `503 temporarily_unavailable` without an AI answer
+- May use Gemini when it is switched on (`docs/privacy.md` section 5).
+
+### 3.8 Search, matching and writing help (AI)
+
+**`POST /search/intent`** (public, rate limited)
+- Body: `{query, cloudConsent?}`.
+- Response: `{keywords, type, category, color, campusArea, source, model, latencyMs}`.
+- Without `cloudConsent: true` the query never goes to the cloud. The keyword parser answers,
+  or a local AI once one is connected.
+- Errors: `409 consent_required` for Arabic script without consent.
+- POST keeps the query out of URLs and logs. Nothing is stored.
+
+**`POST /items/{item_id}/matches`** (public, rate limited)
+- Response: `{matches, source, model, latencyMs}`.
+- Ranks up to 20 active items of the other type, using public fields only. Changes nothing.
+- Errors:
+  - `404` if the item is missing
+  - `503 matching_unavailable` when no AI provider answers
+- With no candidate, the answer is an empty list and no AI is called.
+
+**`POST /ai/ownership-questions`** (sign-in, rate limited)
+- Body: `{title, description?}`. Response: `{questions, source, model, latencyMs}`.
+- Local AI only. Without one, static templates are returned.
+
+### 3.9 Reports
+
+**`POST /reports`** (key required)
+- Body: `{targetType: "item" | "chat", targetId, reason}`. Response: `201 {id}`.
+- There is no route to read reports (`GET /reports` gives `405`).
+
+### 3.10 Sign-in and logout
+
+`src/findback_backend/api/routers/auth.py`; architecture sections 5.1 and 5.4. These are browser
+navigations, not JSON calls, except `POST /auth/logout`.
+
+**`GET /auth/google/start`**
+- Sets the signed `findback_oauth` cookie (state, nonce and PKCE verifier, valid 10 minutes)
+  and redirects (`303`) to Google.
+
+**`GET /auth/google/callback?code=&state=`**
+- Verifies everything, sets the session cookie and redirects (`303`) to the frontend.
+- Any refusal redirects to `<frontend>/?signin=failed`.
+- An outage gives `503 temporarily_unavailable`.
+- Without a configured Google client (dev), both Google routes answer `503 oauth_unavailable`.
+
+**`POST /auth/logout`** (sign-in)
+- First revokes every session of the user on every device.
+- Response: `{ticket}`, a single-use ticket valid for 60 seconds.
+- Errors: `503` if Firebase cannot answer; no ticket is issued then.
+
+**`GET /auth/logout/complete?ticket=`**
+- The `Origin` and `Referer` checks apply.
+- A valid, unused ticket clears the session cookie and redirects (`303`) to the frontend.
+- Any refused ticket redirects to `?signout=failed`.
+- uvicorn's default access log records the ticket (known issue "The server's access log shows
+  query strings").
+
+**`GET /auth/dev/login`** and **`POST /auth/dev/login`** (`dev` and `test` only)
+- GET returns a minimal HTML form. POST takes a form with `display_name` and `email`, signs in
+  through the Auth emulator and redirects (`303`).
+- The backend's own origin is also allowed on this one path.
+- If the emulator variable is missing at request time, the routes answer `404`.
+
+### 3.11 Diagnostics (`dev` and `test` only)
+
+**`GET /diagnostics`** (sign-in)
+- Response: `{backend, firestore, localAi, cloudAi, detection}`.
+- Status labels only (`reachable` or `unreachable`; `off`, `available` or `unavailable`).
+- No keys, addresses or model output, and "available" is not a live test (known issue
+  "Diagnostics are labels only, and "available" is not a live test").
+
+## 4. Not in the API
+
+These do not exist; the route inventory test would fail if one were documented in section 2
+without being implemented:
+- deleting claims, chats, messages, notifications, reports or the user's account
+- data export
+- reading reports
+- object detection results (YOLOX, architecture section 8.6, planned)
+- an admin or moderation API
+- WebSockets or push notifications (messages are polled)

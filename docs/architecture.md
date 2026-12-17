@@ -210,7 +210,7 @@ FindBack-Python/
 ├── scripts/   measure_python_share.py  seed_demo_data.py
 │              run_backend.ps1  run_frontend.ps1      # local demo (docs/demo.md)
 ├── docs/      architecture.md  known_issues.md  live_verification.md  demo.md
-│              api.md  security.md  privacy.md         # Phase 13, not written yet
+│              security.md  privacy.md  api.md     # Phase 13: security checklist, privacy, API
 ├── tests_live/                 # opt-in live checks (Phase 6B-1), never in the normal run
 └── tests/
     ├── conftest.py                 # network guard, env=test, demo project
@@ -313,7 +313,7 @@ Startup checks in `settings.py` refuse any mixed configuration, for example emul
 *As built (Phase 6, P6-5 and D8-1 to D8-8):*
 - Revocation happens **before** the ticket is issued; if Firebase cannot answer, the answer is `503 temporarily_unavailable` and no ticket is issued. A user deleted in between counts as signed out (D8-4).
 - The ticket is a `TokenSigner` token for the logout purpose, valid 60 s, carrying only `{uid}` plus the token's random ID; `complete` does not look at the browser's cookie (D8-8).
-- Single use is enforced by a create-only Firestore record `authTickets/{sha256(token ID)}` (`uid`, `expiresAt`, `consumedAt`), written with no retry and a 10 s timeout (D8-7). The raw token ID is never stored or logged.
+- Single use is enforced by a create-only Firestore record `authTickets/{sha256(token ID)}` (`uid`, `expiresAt`, `consumedAt`), written with no retry and a 10 s timeout (D8-7). The application never stores or logs the raw token ID. *Correction (Phase 13, A5):* uvicorn's default access log prints the request line with its query string, so the ticket itself appears there when `GET /auth/logout/complete?ticket=…` is called; see `docs/privacy.md` section 7.
 - A refused ticket (missing, invalid, expired or already used) redirects (303) to `<frontend>/?signout=failed` and leaves the cookie alone (D8-2).
 
 ### 5.5 Development sign-in (emulator only)
@@ -589,6 +589,8 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 *Planned (amendment Y1, not implemented):* local object detection joins steps 1 and 3 as described in §8.6. It changes none of the limits, tokens or results above, and it does not close the ID/card gap.
 
 **Privacy wording:** *"Your photo is uploaded to the FindBack server for checking and blurring. The original is held in memory only and never stored. Only the blurred, metadata-free version you approve is published."*
+
+*As built (Phase 13 wording audit, A5):* "blurred" means the areas the user keeps. A photo approved with no areas is published unblurred, though still without metadata. Until a local AI is connected, nothing is detected or blocked automatically. See `docs/privacy.md` section 4.
 
 ### 8.5 Matching
 

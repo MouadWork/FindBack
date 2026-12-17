@@ -37,9 +37,8 @@ A replay record stores the full response of the request it protects. For sending
 message this includes the message text; for submitting a claim it includes the
 claimant's answers. The record stays in Firestore until its key is reused after
 expiry, or until a Firestore TTL policy on `expiresAt` deletes it. That TTL policy
-is a deployment task and is not configured yet. How long such data may be kept must
-be decided in a future privacy document; no retention period or automatic cleanup is
-defined here.
+is a deployment task and is not configured yet. No retention period or automatic
+cleanup is defined. `docs/privacy.md` (section 6, question Q1) lists this as undecided.
 
 ### A secret owned by another user is not deleted (parity)
 When an item is deleted, its secret is deleted only if it belongs to the same owner.
@@ -266,6 +265,16 @@ every matching document, as in the original. A user with very many documents mak
 each such request read all of them, which costs Firestore reads and response time.
 No paging or rate limit is added in Phase 4; this is left for an approved later
 change.
+
+### The server's access log shows query strings (Phase 13, A5)
+uvicorn writes an access log line for every request by default, and
+`scripts/run_backend.ps1` keeps it on. The line holds the client address and the path
+with its query string. It therefore shows the logout ticket of
+`GET /auth/logout/complete?ticket=...`, Google's `code` and `state` on the sign-in
+callback, and item, claim and chat IDs. The application's own logs hold none of these.
+A ticket is single-use and expires after 60 seconds, and in the local demo the log
+goes only to the console. Switching the access log off or filtering it is a
+configuration change that has not been approved (see `docs/privacy.md`, Q6).
 
 ### Rate limiting is per process (architecture section 7.3)
 The backend runs as one worker until a shared rate limiter comes with the
