@@ -2,9 +2,9 @@
 
 Detection is local only: the vision package imports no network or AI code. Outside it,
 only the photo check, the item service (approved thumbnails), the service container
-(which builds the one detector) and the dev diagnostics use it; matching, AI, the API
-routers and the frontend do not. Clients can never send a detection, and no model file is
-part of the repository.
+(which builds the one detector), the dev diagnostics and the offline evaluation tool (V6)
+use it; matching, AI, the API routers and the frontend do not. Clients can never send a
+detection, and no model file is part of the repository.
 """
 
 import ast
@@ -105,6 +105,7 @@ VISION_USERS = frozenset(
         "findback_backend/services/diagnostics.py",  # asks which detector, never runs it
         "findback_backend/services/items.py",  # detects on the approved thumbnail only
         "findback_backend/services/photos.py",  # transient detection in the photo check
+        "findback_backend/tools/evaluate_detector.py",  # V6: offline evaluation, never the app
     }
 )
 
@@ -124,6 +125,18 @@ def test_only_the_approved_modules_use_detection() -> None:
                 for m in _imports(path))
     }  # fmt: skip
     assert users == VISION_USERS
+
+
+def test_the_web_app_never_imports_the_offline_tools() -> None:
+    """The evaluation tool is run by a developer; no app module may import it."""
+    tools = SRC / "findback_backend" / "tools"
+    importers = {
+        _name(path)
+        for path in sorted(SRC.rglob("*.py"))
+        if not path.is_relative_to(tools)
+        and any(m.startswith("findback_backend.tools") for m in _imports(path))
+    }
+    assert importers == set()
 
 
 def test_services_never_build_or_load_a_detector_themselves() -> None:
