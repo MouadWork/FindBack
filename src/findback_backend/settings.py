@@ -99,6 +99,8 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="forbid",
         frozen=True,
+        # A refusal is printed at startup: name the problems, never the values (secrets).
+        hide_input_in_errors=True,
     )
 
     env: Environment

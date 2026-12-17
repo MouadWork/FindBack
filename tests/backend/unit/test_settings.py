@@ -116,6 +116,26 @@ def test_secrets_are_not_shown_in_repr() -> None:
     assert "web-api-key-value" not in text
 
 
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"frontend_origin": "http://findback.example.edu"},  # the startup check refuses
+        {"session_ttl_seconds": "not-a-number"},  # a field fails on its own
+        {"unknown_setting": "x"},  # extra="forbid"
+    ],
+)
+def test_a_refused_configuration_never_shows_secret_values(broken: dict[str, Any]) -> None:
+    """The refusal is printed at startup, so it must name problems, never input values."""
+    secrets = {"gemini_api_key": "gemini-secret-value"}
+    with pytest.raises(ValidationError) as refused:
+        prod_settings(**(secrets | broken))
+    text = str(refused.value)  # what the traceback prints when the backend refuses to start
+    for value in ("gemini-secret-value", "client-secret-value", "web-api-key-value"):
+        assert value not in text
+    assert "test-signing-key" not in text
+    assert "input_value" not in text
+
+
 # --- Development / test refusals -----------------------------------------------------
 
 
