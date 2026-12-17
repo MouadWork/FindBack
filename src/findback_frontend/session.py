@@ -10,11 +10,17 @@ it: the backend verifies every call. ``session_state`` is never used for authori
 """
 
 from collections.abc import Callable
+from typing import Final
+from urllib.parse import urlsplit
 
+import httpx
 import streamlit as st
 
 from findback_frontend.api_client import FindBackApi
 from findback_frontend.config import FrontendConfig, load_config
+
+LOCALHOST: Final = "localhost"
+IPV4_LOOPBACK: Final = "127.0.0.1"
 
 
 def session_token() -> str | None:
@@ -22,8 +28,24 @@ def session_token() -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def server_transport(api_url: str) -> httpx.HTTPTransport | None:
+    """An IPv4 loopback transport when the backend is addressed as ``localhost``.
+
+    The local demo must use ``localhost`` (the browser follows the sign-in link there,
+    and the cookie must reach Streamlit on the same host), but uvicorn listens on
+    127.0.0.1 only. Where ``localhost`` resolves to ``::1`` first, every new connection
+    tried IPv6 before IPv4: about 2.3 s per client on Windows (measured 2026-12-17),
+    several times per page. Binding the client's side to 127.0.0.1 skips the IPv6
+    attempt. Only Streamlit's own server-side calls use it; any other host (production
+    is https and never loopback) keeps the default transport.
+    """
+    if urlsplit(api_url).hostname == LOCALHOST:
+        return httpx.HTTPTransport(local_address=IPV4_LOOPBACK)
+    return None
+
+
 def _default_factory(config: FrontendConfig, token: str | None) -> FindBackApi:
-    return FindBackApi(config.api_url, token)
+    return FindBackApi(config.api_url, token, transport=server_transport(config.api_url))
 
 
 # Tests replace this to use a mocked transport; the app never does.

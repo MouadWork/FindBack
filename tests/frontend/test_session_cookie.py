@@ -6,6 +6,7 @@ production; the frontend must read exactly that one name and never the other.
 
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 import findback_frontend.session as session
@@ -100,3 +101,45 @@ def test_an_empty_cookie_is_no_session(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(ENV_VAR, raising=False)
     _browser_sends(monkeypatch, {SESSION_COOKIE: ""})
     assert session.session_token() is None
+
+
+# --- the server-side connection to the backend --------------------------------------------
+
+
+def test_localhost_is_reached_over_ipv4_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression (Chrome run, 2026-12-17): each client to ``localhost`` waited ~2.3 s.
+
+    uvicorn listens on 127.0.0.1; ``localhost`` resolved to ``::1`` first.
+    """
+    made: list[dict[str, object]] = []
+    real = httpx.HTTPTransport
+
+    def transport(**options: object) -> httpx.HTTPTransport:
+        made.append(options)
+        return real()
+
+    monkeypatch.setattr(httpx, "HTTPTransport", transport)
+    assert isinstance(session.server_transport("http://localhost:8000"), real)
+    assert made == [{"local_address": "127.0.0.1"}]
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://findback.example.edu", "http://127.0.0.1:8000", "https://localhost.example.edu"],
+)
+def test_other_backends_keep_the_default_transport(url: str) -> None:
+    assert session.server_transport(url) is None
+
+
+def test_the_default_client_uses_the_loopback_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
+
+    class Recorder:
+        def __init__(self, api_url: str, token: str | None, *, transport: object) -> None:
+            seen.append((api_url, token, transport))
+
+    monkeypatch.setattr(session, "FindBackApi", Recorder)
+    monkeypatch.setattr(session, "server_transport", lambda url: f"transport for {url}")
+    config = FrontendConfig(api_url="http://localhost:8000")
+    session._default_factory(config, "token-1")
+    assert seen == [("http://localhost:8000", "token-1", "transport for http://localhost:8000")]
