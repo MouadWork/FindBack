@@ -8,6 +8,12 @@ Thumbnails (architecture section 8.4): create and replace accept one only with t
 approval token issued for exactly that image and user, otherwise they refuse with
 ``thumbnail_not_approved``. A replace without a thumbnail keeps the stored one, as in
 the original.
+
+Object detection (architecture section 8.6, V3): when a request carries a thumbnail
+whose approval token is valid, the server detects objects on exactly that approved
+image and stores the result with the item (people are never part of it). Nothing a
+client sends is used as a detection. A replace without a thumbnail keeps the stored
+detection; a new thumbnail replaces it. Detection never changes any field the user set.
 """
 
 from dataclasses import replace
@@ -18,6 +24,7 @@ from google.cloud.firestore_v1.transaction import Transaction
 from findback_backend.domain.actor import Actor
 from findback_backend.domain.clock import Clock
 from findback_backend.domain.models import Item, ItemSecret
+from findback_backend.imaging.decode import InvalidImageError, decode_photo
 from findback_backend.policies.decision import DenyReason
 from findback_backend.policies.items import (
     can_create_item,
@@ -40,8 +47,11 @@ from findback_backend.security.tokens import TokenSigner
 from findback_backend.services import idempotency
 from findback_backend.services.errors import ServiceError, check
 from findback_backend.services.idempotency import IdempotencyService, Idempotent
+from findback_backend.vision.base import ObjectDetector
+from findback_backend.vision.null import NullDetector, NullReason
 from findback_contracts.common import CreatedResponse
-from findback_contracts.enums import ItemCategory, ItemStatus, ItemType
+from findback_contracts.detections import DetectionResult
+from findback_contracts.enums import DetectionStatus, ItemCategory, ItemStatus, ItemType
 from findback_contracts.errors import ErrorCode
 from findback_contracts.items import (
     ItemCreateRequest,
@@ -69,16 +79,24 @@ def item_public(item: Item) -> ItemPublic:
         status=item.status,
         questions=list(item.questions),
         thumbnail_data_url=item.thumbnail_data_url,
+        detection=item.detection,
         created_at=item.created_at,
         updated_at=item.updated_at,
     )
 
 
 class ItemService:
-    def __init__(self, client: firestore.Client, clock: Clock, signer: TokenSigner) -> None:
+    def __init__(
+        self,
+        client: firestore.Client,
+        clock: Clock,
+        signer: TokenSigner,
+        detector: ObjectDetector | None = None,
+    ) -> None:
         self._client = client
         self._clock = clock
         self._signer = signer
+        self._detector = detector or NullDetector(NullReason.DISABLED)
         self._items = ItemRepository(client)
         self._secrets = SecretRepository(client)
         self._idempotency = IdempotencyService(IdempotencyRepository(client))
@@ -96,6 +114,26 @@ class ItemService:
             raise ServiceError(
                 DenyReason.INVALID_REQUEST, rule, ErrorCode.THUMBNAIL_NOT_APPROVED
             ) from None
+
+    def _detect_approved(
+        self, actor: Actor, request: ItemCreateRequest | ItemUpdateRequest
+    ) -> DetectionResult | None:
+        """Objects on the approved thumbnail, or ``None``.
+
+        Runs only on an image whose approval token is valid now; an invalid one is left
+        to ``_check_thumbnail`` (which refuses it, or lets an idempotent replay through).
+        """
+        if request.thumbnail_data_url is None:
+            return None
+        try:
+            jpeg = verify_approval(
+                self._signer, request.approval_token, actor.uid, request.thumbnail_data_url
+            )
+            image = decode_photo(jpeg)
+        except (InvalidPhotoTokenError, InvalidImageError):
+            return None
+        result = self._detector.detect(image)
+        return result if result.status is DetectionStatus.OK else None
 
     def create(
         self, actor: Actor, request: ItemCreateRequest, idempotency_key: str | None
@@ -119,6 +157,7 @@ class ItemService:
             thumbnail_data_url=request.thumbnail_data_url,
             created_at=now,
             updated_at=now,
+            detection=self._detect_approved(actor, request),
         )
         secret = None
         if item.type is ItemType.FOUND or request.expected_details:
@@ -156,6 +195,7 @@ class ItemService:
     def replace(self, actor: Actor, item_id: str, request: ItemUpdateRequest) -> ItemPublic:
         """``PUT /items/{id}``: full replace of editable fields (original ``updateItemPost``)."""
         self._check_thumbnail(actor, request, "items.update.thumbnail_approved")
+        detection = self._detect_approved(actor, request)
         now = self._clock.now_ms()
 
         def work(tx: Transaction) -> Item:
@@ -172,6 +212,7 @@ class ItemService:
                 status=request.status,
                 questions=tuple(request.questions),
                 thumbnail_data_url=request.thumbnail_data_url or base.thumbnail_data_url,
+                detection=detection if request.thumbnail_data_url else base.detection,
                 updated_at=now,
             )
             check(can_update_item(actor, current, proposed))

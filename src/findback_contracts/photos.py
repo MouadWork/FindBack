@@ -12,6 +12,7 @@ from pydantic import Field, field_validator
 
 from findback_contracts.ai import AIResult
 from findback_contracts.common import ReadModel, WriteModel
+from findback_contracts.detections import UNAVAILABLE, DetectionResult
 from findback_contracts.enums import PhotoCheckResult
 from findback_contracts.limits import PHOTO_REGIONS_MAX
 
@@ -33,6 +34,10 @@ class PhotoCheckResponse(AIResult):
     """``POST /photos/check``. Suggested regions are advisory only.
 
     ``width`` and ``height`` are the size of the resized image the regions refer to.
+    ``detection`` is what local object detection found on this photo (section 8.6). It is
+    transient: nothing of it is stored, and only the approved thumbnail is detected again
+    when the item is saved. People are never listed; where a person was seen, the area is
+    added to ``suggested_regions`` as a blur suggestion.
     """
 
     result: PhotoCheckResult
@@ -42,6 +47,7 @@ class PhotoCheckResponse(AIResult):
     detected_items: list[str] = Field(default_factory=list)
     advice: str = ""
     suggested_regions: list[Region] = Field(default_factory=list)
+    detection: DetectionResult = UNAVAILABLE
 
 
 class PhotoRegion(WriteModel):

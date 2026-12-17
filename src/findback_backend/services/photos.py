@@ -7,6 +7,10 @@ cached, and image data never reaches a log or an error.
 The check uses local AI only. Without a complete, usable answer the result is
 ``unavailable``, never ``ok``: the user then has to review the photo alone, with the
 detected regions as advice only. A review is required in every case.
+
+Local object detection (section 8.6, V3) runs in the same image job. Its result is
+returned, never stored, and never changes the check result: detection is a hint, not a
+privacy check. Person boxes become advisory blur suggestions and are never listed.
 """
 
 import base64
@@ -37,9 +41,12 @@ from findback_backend.security.photo_tokens import (
 )
 from findback_backend.security.tokens import TokenSigner
 from findback_backend.services.errors import ServiceError
+from findback_backend.vision.base import Inspection, ObjectDetector
+from findback_backend.vision.null import NullDetector, NullReason
 from findback_contracts.ai import DescribePhotoRequest, DescribePhotoResponse
 from findback_contracts.enums import PhotoCheckResult
 from findback_contracts.errors import ErrorCode
+from findback_contracts.limits import PHOTO_REGIONS_MAX
 from findback_contracts.photos import (
     PhotoCheckResponse,
     PhotoRedactRequest,
@@ -65,6 +72,7 @@ class PreparedPhoto:
 
     image: Image.Image
     regions: list[Box]
+    inspection: Inspection
 
 
 def _refused(rule: str, code: ErrorCode) -> ServiceError:
@@ -78,6 +86,18 @@ def _decoded(photo: bytes, rule: str) -> Image.Image:
         raise _refused(rule, ErrorCode.INVALID_IMAGE) from None
 
 
+def person_regions(inspection: Inspection, width: int, height: int) -> list[Box]:
+    """Person boxes as pixel rectangles of the resized image, for blur suggestions."""
+    found: list[Box] = []
+    for box in inspection.people:
+        x, y = int(box.x * width), int(box.y * height)
+        right = min(width, max(x + 1, round((box.x + box.width) * width)))
+        bottom = min(height, max(y + 1, round((box.y + box.height) * height)))
+        if x < width and y < height:
+            found.append(Box(x, y, right - x, bottom - y))
+    return found
+
+
 def _boxes(regions: Sequence[PhotoRegion]) -> list[Box]:
     return [Box(r.x, r.y, r.width, r.height) for r in regions]
 
@@ -89,14 +109,23 @@ def _verdict(found: SensitiveCheckResult) -> PhotoCheckResult:
 
 
 class PhotoService:
-    def __init__(self, signer: TokenSigner, ai: AIRouters) -> None:
+    def __init__(
+        self,
+        signer: TokenSigner,
+        ai: AIRouters,
+        detector: ObjectDetector | None = None,
+    ) -> None:
         self._signer = signer
         self._ai = ai
+        self._detector = detector or NullDetector(NullReason.DISABLED)
 
     def prepare(self, photo: bytes) -> PreparedPhoto:
         """The CPU-bound part of ``check``, so that an image job never waits for an AI."""
         image = _decoded(photo, "photos.check.valid_image")
-        return PreparedPhoto(image, suggest_regions(image))
+        inspection = self._detector.inspect(image)
+        people = person_regions(inspection, image.width, image.height)
+        regions = people + suggest_regions(image)  # at most ten people come first
+        return PreparedPhoto(image, regions[:PHOTO_REGIONS_MAX], inspection)
 
     def check(self, actor: Actor, photo: bytes, prepared: PreparedPhoto) -> PhotoCheckResponse:
         """``POST /photos/check``. ``prepared`` is ``prepare(photo)``."""
@@ -120,6 +149,7 @@ class PhotoService:
             source=found.source if found else None,
             model=found.model if found else None,
             latency_ms=found.latency_ms if found else None,
+            detection=prepared.inspection.result,
         )
 
     def describe(self, actor: Actor, request: DescribePhotoRequest) -> DescribePhotoResponse:

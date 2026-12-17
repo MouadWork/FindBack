@@ -33,6 +33,8 @@ from findback_backend.services.reports import ReportService
 from findback_backend.services.safety import SafetyService
 from findback_backend.services.search import SearchService
 from findback_backend.settings import Settings
+from findback_backend.vision.base import ObjectDetector
+from findback_backend.vision.factory import build_detector
 
 READY_PROBE_COLLECTION = "items"
 READY_PROBE_TIMEOUT_SECONDS = 2.0
@@ -77,10 +79,15 @@ class Services(Protocol):
 
 class _Built:
     def __init__(
-        self, client: firestore.Client, clock: Clock, signer: TokenSigner, ai: AIRouters
+        self,
+        client: firestore.Client,
+        clock: Clock,
+        signer: TokenSigner,
+        ai: AIRouters,
+        detector: ObjectDetector,
     ) -> None:
         self.client = client
-        self.items = ItemService(client, clock, signer)
+        self.items = ItemService(client, clock, signer, detector)
         self.claims = ClaimService(client, clock)
         self.chats = ChatService(client, clock)
         self.reports = ReportService(client, clock)
@@ -106,8 +113,11 @@ class ServiceContainer:
         clock: Clock | None = None,
         token_signer: TokenSigner | None = None,
         ai_providers: AIProviders | None = None,
+        detector: ObjectDetector | None = None,
     ) -> None:
         self._settings = settings
+        # Built once: a model file is read, checksum-verified and loaded at most once.
+        self._detector = detector if detector is not None else build_detector(settings)
         self._client_factory = client_factory
         self._clock: Clock = clock if clock is not None else SystemClock()
         self._signer = token_signer or token_signer_for(settings, self._clock)
@@ -123,7 +133,7 @@ class ServiceContainer:
             cloud_ai_built=providers.cloud is not None,
             ping=self.ping,
         )
-        self._photos = PhotoService(self._signer, self._ai)
+        self._photos = PhotoService(self._signer, self._ai, self._detector)
         self._lock = threading.Lock()
         self._built: _Built | None = None
 
@@ -131,7 +141,11 @@ class ServiceContainer:
         with self._lock:
             if self._built is None:
                 self._built = _Built(
-                    self._client_factory(self._settings), self._clock, self._signer, self._ai
+                    self._client_factory(self._settings),
+                    self._clock,
+                    self._signer,
+                    self._ai,
+                    self._detector,
                 )
             return self._built
 

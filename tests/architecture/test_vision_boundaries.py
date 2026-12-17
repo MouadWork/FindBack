@@ -1,9 +1,10 @@
-"""Object detection architecture rules (architecture section 8.6, amendment Y1, V1).
+"""Object detection architecture rules (architecture section 8.6, amendment Y1, V1-V3).
 
-Detection is local only: the vision package imports no network or AI code, nothing
-outside it uses it yet except the dev diagnostics, which only report whether a detector
-could run (Phase 11; V3 onwards needs approval and must change this test), clients can
-never send a detection, and no model file is part of the repository.
+Detection is local only: the vision package imports no network or AI code. Outside it,
+only the photo check, the item service (approved thumbnails), the service container
+(which builds the one detector) and the dev diagnostics use it; matching, AI, the API
+routers and the frontend do not. Clients can never send a detection, and no model file is
+part of the repository.
 """
 
 import ast
@@ -97,13 +98,23 @@ def test_the_rule_catches_network_and_ai_imports(tmp_path: Path) -> None:
 DIAGNOSTICS = SRC / "findback_backend" / "services" / "diagnostics.py"
 
 
-def test_nothing_uses_detection_yet() -> None:
-    """V1 only: no endpoint, photo pipeline, matching, AI or frontend code uses it.
+# V3 (Phase 7 integration): exactly these modules use the vision package.
+VISION_USERS = frozenset(
+    {
+        "findback_backend/api/container.py",  # builds the one detector from the settings
+        "findback_backend/services/diagnostics.py",  # asks which detector, never runs it
+        "findback_backend/services/items.py",  # detects on the approved thumbnail only
+        "findback_backend/services/photos.py",  # transient detection in the photo check
+    }
+)
 
-    The one exception is the dev diagnostics service (approved for Phase 11), which
-    asks whether the configured detector is a real one and never runs it (next test).
-    Connecting detection (V3 Phase 7, V4 Streamlit, V5 M5) needs its own approval and
-    must change this test.
+
+def test_only_the_approved_modules_use_detection() -> None:
+    """No router, matching, AI, repository or frontend code uses the vision package.
+
+    V4 (Streamlit) shows what the API returns and never imports it; V5 (M5 matching)
+    reads the stored ``DetectionResult`` contract in ``ai/tasks/match_rank.py`` and never
+    the vision package, so it cannot run a detector.
     """
     users = {
         _name(path)
@@ -112,7 +123,20 @@ def test_nothing_uses_detection_yet() -> None:
         and any(m == "findback_backend.vision" or m.startswith("findback_backend.vision.")
                 for m in _imports(path))
     }  # fmt: skip
-    assert users == {"findback_backend/services/diagnostics.py"}
+    assert users == VISION_USERS
+
+
+def test_services_never_build_or_load_a_detector_themselves() -> None:
+    """Only the container builds the detector, so a model is verified and loaded once."""
+    for name in ("items.py", "photos.py"):
+        path = SRC / "findback_backend" / "services" / name
+        vision = {m for m in _imports(path) if m.startswith("findback_backend.vision")}
+        assert vision <= {"findback_backend.vision.base", "findback_backend.vision.null"}, name
+        source = path.read_text(encoding="utf-8")
+        assert "build_detector" not in source
+        assert "load_onnx" not in source
+    container = SRC / "findback_backend" / "api" / "container.py"
+    assert container.read_text(encoding="utf-8").count("build_detector(settings)") == 1
 
 
 def test_diagnostics_only_ask_which_detector_is_configured() -> None:

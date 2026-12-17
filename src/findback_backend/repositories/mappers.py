@@ -16,6 +16,8 @@ from collections.abc import Callable, Mapping
 from enum import StrEnum
 from typing import Any
 
+from pydantic import ValidationError
+
 from findback_backend.domain.models import (
     Chat,
     ChatMessage,
@@ -25,6 +27,7 @@ from findback_backend.domain.models import (
     Notification,
     Report,
 )
+from findback_contracts.detections import DetectionResult
 from findback_contracts.enums import (
     ChatStatus,
     ClaimStatus,
@@ -95,6 +98,17 @@ def _read[R](build: Callable[[Document], R], data: Document | None) -> R | None:
 # Items -------------------------------------------------------------------------
 
 
+def _detection(data: Document) -> DetectionResult | None:
+    """The stored detection, or ``None`` if absent or unreadable (the item stays usable)."""
+    value = data.get("detection")
+    if value is None:
+        return None
+    try:
+        return DetectionResult.model_validate(value)
+    except ValidationError:
+        return None
+
+
 def item_from_doc(doc_id: str, data: Document | None) -> Item | None:
     def build(d: Document) -> Item:
         return Item(
@@ -113,6 +127,7 @@ def item_from_doc(doc_id: str, data: Document | None) -> Item | None:
             created_at=_int(d, "createdAt"),
             updated_at=_int(d, "updatedAt"),
             thumbnail_data_url=_optional_str(d, "thumbnailDataUrl"),
+            detection=_detection(d),
         )
 
     return _read(build, data)
@@ -136,6 +151,8 @@ def item_to_doc(item: Item) -> dict[str, Any]:
     }
     if item.thumbnail_data_url:
         doc["thumbnailDataUrl"] = item.thumbnail_data_url
+    if item.detection is not None:
+        doc["detection"] = item.detection.model_dump(by_alias=True, mode="json")
     return doc
 
 

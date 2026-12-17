@@ -8,6 +8,7 @@ Timestamps are integer milliseconds.
 
 from dataclasses import dataclass
 
+from findback_contracts.detections import DetectionResult
 from findback_contracts.enums import (
     ChatStatus,
     ClaimStatus,
@@ -37,6 +38,8 @@ class Item:
     created_at: int
     updated_at: int
     thumbnail_data_url: str | None = None
+    # Objects found on the approved thumbnail by the server (section 8.6). Never people.
+    detection: DetectionResult | None = None
 
 
 @dataclass(frozen=True)

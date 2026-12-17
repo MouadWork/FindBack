@@ -17,6 +17,7 @@ from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 from findback_contracts import limits
 from findback_contracts.common import ReadModel, WriteModel
+from findback_contracts.detections import DetectionResult
 from findback_contracts.enums import ItemCategory, ItemStatus, ItemType
 
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -112,6 +113,9 @@ class ItemPublic(ReadModel):
     status: ItemStatus = ItemStatus.ACTIVE
     questions: list[str] = Field(default_factory=list)
     thumbnail_data_url: str | None = None
+    # Objects the server found on the approved thumbnail (section 8.6): hints only, never
+    # people, never proof of a match. ``None`` when there is no thumbnail or no detector.
+    detection: DetectionResult | None = None
     created_at: int = 0
     updated_at: int = 0
 
