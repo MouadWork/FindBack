@@ -9,7 +9,7 @@ from findback_frontend.api_client import ApiError
 from findback_frontend.presentation import error_text
 from findback_frontend.session import config, open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import footer, sign_in_button
+from findback_frontend.ui.components import auth_link, footer, sign_in_button
 from findback_frontend.ui.theme import apply_theme
 from findback_frontend.views.notifications import BADGE_SECONDS, sidebar_badge
 
@@ -65,7 +65,13 @@ def account_box() -> None:
                 st.caption(error_text(error))
     ticket = st.session_state.get(LOGOUT_TICKET_STATE)
     if isinstance(ticket, str):
-        st.link_button("Finish signing out", config().logout_complete_url(ticket), width="stretch")
+        auth_link(
+            "Finish signing out",
+            config().logout_complete_url(ticket),
+            icon=icons.LOGOUT,
+            primary=False,
+            width="stretch",
+        )
 
 
 def main() -> None:

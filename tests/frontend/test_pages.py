@@ -10,7 +10,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 import findback_frontend.session as session
-from tests.frontend.fake_backend import THUMB, FakeBackend, error, item
+from tests.frontend.fake_backend import THUMB, FakeBackend, auth_links, error, item
 
 APP = Path(__file__).resolve().parents[2] / "src" / "findback_frontend" / "streamlit_app.py"
 TIMEOUT = 30
@@ -136,7 +136,7 @@ def test_dashboard_buttons_open_the_other_pages() -> None:
     assert "item(s) found" in " ".join(c.value for c in no_exceptions(at).caption)
     at = app()
     button(at, "Report a lost or found item").click().run()
-    assert no_exceptions(at).get("link_button")
+    assert auth_links(no_exceptions(at))
     at = app()
     button(at, "View details").click().run()
     assert "Library" in texts(no_exceptions(at))
@@ -158,8 +158,10 @@ def test_the_sidebar_shows_the_signed_in_user_and_signs_out() -> None:
     at = no_exceptions(app())
     assert "Prof Demo" in texts(at)
     button(at, "Sign out").click().run()
-    links = [str(link.proto) for link in no_exceptions(at).get("link_button")]
+    links = auth_links(no_exceptions(at))
     assert any("logout/complete?ticket=ticket-1" in link for link in links)
+    assert any("Finish signing out" in link for link in links)
+    assert not at.get("link_button")  # a new tab would leave this one stale (U4)
 
 
 @pytest.mark.usefixtures("signed_in")
@@ -383,7 +385,7 @@ def publish(at: AppTest) -> AppTest:
 @pytest.mark.usefixtures("backend")
 def test_report_needs_sign_in() -> None:
     at = no_exceptions(view("report"))
-    links = [str(link.proto) for link in at.get("link_button")]
+    links = auth_links(at)
     assert any("/api/v1/auth/dev/login" in link for link in links)
     assert not [b for b in at.button if b.label == "Publish report"]
 
@@ -405,7 +407,7 @@ def test_report_with_an_expired_session_offers_sign_in(
 ) -> None:
     backend.user = None
     at = no_exceptions(view("report"))
-    assert at.get("link_button")
+    assert auth_links(at)
 
 
 @pytest.mark.usefixtures("signed_in")

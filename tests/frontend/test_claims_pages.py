@@ -17,7 +17,7 @@ from findback_frontend.presentation import (
     question_lines,
     returned_update,
 )
-from tests.frontend.fake_backend import FakeBackend, claim, error, item
+from tests.frontend.fake_backend import FakeBackend, auth_links, claim, error, item
 
 TIMEOUT = 30
 
@@ -251,7 +251,7 @@ def test_a_failed_eligibility_check_is_shown(backend: FakeBackend) -> None:
 def test_claims_page_asks_guests_to_sign_in() -> None:
     at = ok(view("claims"))
     assert "Sign in to see claims" in words(at)
-    assert at.get("link_button")
+    assert auth_links(at)
 
 
 @pytest.mark.usefixtures("signed_in")

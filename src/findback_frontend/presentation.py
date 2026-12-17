@@ -268,15 +268,27 @@ def suggestion_caption(result: OwnershipQuestionsResponse) -> str:
     return f"{INFERENCE_BADGE_LABELS[result.source]}. Check that each one fits your item."
 
 
+COLOUR_FILTER_NOTE: Final = (
+    "Colour filter: {} (only items recorded in this colour are shown; change the search "
+    "text or clear the filters to remove it)."
+)
+
+
 def smart_search_caption(intent: SearchIntentResponse) -> str:
     """Who read the search (approved badge wording) and the keywords it found.
 
     Plain text only: a model's keywords are never rendered as markup.
     """
     who = KEYWORD_PARSER_LABEL if intent.source is None else INFERENCE_BADGE_LABELS[intent.source]
-    if not intent.keywords:
-        return f"Smart search: {who}."
-    return f"Smart search: {who}. Matched keywords: {', '.join(intent.keywords)}"
+    caption = f"Smart search: {who}."
+    if intent.keywords:
+        caption = f"Smart search: {who}. Matched keywords: {', '.join(intent.keywords)}"
+    if intent.color:
+        # The colour filters the list but has no control of its own on the page (found in
+        # Chrome, 2026-12-17: "red keys" hid silver keys with a red keyring, unexplained).
+        separator = " " if caption.endswith(".") else ". "
+        caption += separator + COLOUR_FILTER_NOTE.format(intent.color)
+    return caption
 
 
 # --- describe approved photo (POST /photos/describe) --------------------------------------

@@ -353,6 +353,10 @@ def test_without_ai_the_user_fills_the_fields(backend: FakeBackend) -> None:
     at = press(approve(checked(backend)), DESCRIBE)
     assert [i.value for i in at.info] == [DESCRIBE_UNAVAILABLE]
     assert at.text_input(key=TITLE_KEY).value == ""
+    # Next to the button, inside the form (it was below "Publish report"), and only once.
+    (form,) = at.get("form")
+    assert [i.value for i in form.info] == [DESCRIBE_UNAVAILABLE]
+    assert not at.run().info
 
 
 @pytest.mark.usefixtures("uploaded")
@@ -360,6 +364,8 @@ def test_a_refused_thumbnail_is_explained(backend: FakeBackend) -> None:
     backend.fail["POST /photos/describe"] = error(422, "thumbnail_not_approved")
     at = press(approve(checked(backend)), DESCRIBE)
     assert [e.value for e in at.error] == ["The photo must be reviewed and approved again."]
+    (form,) = at.get("form")
+    assert [e.value for e in form.error] == ["The photo must be reviewed and approved again."]
 
 
 @pytest.mark.usefixtures("uploaded")

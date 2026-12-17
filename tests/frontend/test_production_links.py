@@ -25,7 +25,7 @@ from findback_frontend.ui.components import DEV_SIGN_IN_NOTE, GOOGLE_SIGN_IN_NOT
 from findback_frontend.views.browse import CONSENT_LABEL
 from findback_frontend.views.diagnostics import NOT_AVAILABLE
 from findback_frontend.views.privacy import AI_FEATURES, AI_STATUS, DEMO_LIMITS, PRODUCTION_LIMITS
-from tests.frontend.fake_backend import FakeBackend, item
+from tests.frontend.fake_backend import FakeBackend, auth_links, item
 
 APP = Path(__file__).resolve().parents[2] / "src" / "findback_frontend" / "streamlit_app.py"
 TIMEOUT = 30
@@ -82,7 +82,7 @@ def view(name: str, **query: str) -> AppTest:
 
 
 def links(at: AppTest) -> list[str]:
-    return [str(link.proto) for link in at.get("link_button")]
+    return auth_links(at) + [str(link.proto) for link in at.get("link_button")]
 
 
 def sidebar_pages(at: AppTest) -> list[str]:

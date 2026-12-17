@@ -42,6 +42,7 @@ from findback_frontend.ui.components import (
 from findback_frontend.views.claims import signed_in_user
 
 POLL_SECONDS: Final = 5
+CHAT_NOT_FOUND: Final = "This conversation does not exist or is not one of yours."
 MAX_PAGES: Final = 10  # per refresh; a longer chat continues on the next poll
 THREADS = "chat-threads"  # chat id -> Thread
 SEND_KEYS = "chat-send-keys"  # chat id -> (text, idempotency key)
@@ -378,6 +379,9 @@ def render() -> None:
                 chat = api.get_chat(selected)
                 people, claim = _claim_details(api, me, chat)
             except ApiError as error:
-                st.error(error_text(error))
+                # The backend answers not_found for someone else's chat too, so this says
+                # nothing about whether it exists; the shared text spoke of an "item".
+                missing = error.code == "not_found"
+                st.error(CHAT_NOT_FOUND if missing else error_text(error))
                 return
             chat_panel(api, chat, people, claim)

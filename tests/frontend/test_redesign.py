@@ -25,6 +25,7 @@ from findback_frontend.ui.components import (
     pill,
     timeline,
 )
+from findback_frontend.ui.theme import _CSS
 from findback_frontend.views.claims import CLAIM_STEPS, claim_timeline
 from tests.frontend.fake_backend import THUMB, FakeBackend, chat, claim, error, item, note
 
@@ -180,6 +181,50 @@ def test_outlines_can_be_hidden_and_failed_detection_draws_nothing() -> None:
 
 
 # --- shell -----------------------------------------------------------------------------
+
+
+def test_button_labels_take_their_buttons_colour() -> None:
+    """Regression (Chrome, 2026-12-17): the markdown text colour painted button labels.
+
+    Primary buttons showed dark text on blue and the sidebar's "Sign out" was invisible.
+    The label rule must come after the markdown rule so that it wins.
+    """
+    markdown = _CSS.index('[data-testid="stMarkdownContainer"] p, ')
+    labels = _CSS.index('[data-testid^="stBaseButton"] [data-testid="stMarkdownContainer"] p')
+    assert markdown < labels
+    rule = _CSS[labels : _CSS.index("}", labels)]
+    assert '[data-testid^="stBaseLinkButton"]' in rule
+    assert rule.rstrip().endswith("color: inherit;")
+
+
+def test_the_page_starts_below_the_collapsed_sidebar_button() -> None:
+    """Regression (Chrome, 2026-12-17): the expand button covered the breadcrumb.
+
+    The rule must come after the responsive paddings, which would otherwise win.
+    """
+    rule = '.stApp:has([data-testid="stExpandSidebarButton"]) [data-testid="stMainBlockContainer"]'
+    start = _CSS.index(rule)
+    assert start > _CSS.rindex("@media (max-width: 768px)")
+    body = _CSS[start : _CSS.index("}", start)]
+    assert "padding-top: 3.6rem;" in body
+
+
+def test_stat_labels_wrap_inside_their_card() -> None:
+    """Regression (Chrome, 2026-12-17): "UNREAD NOTIFICATIONS" ran past its card at 768 px."""
+    assert ".fb-stat > div:last-child { min-width: 0; }" in _CSS
+    label = _CSS[_CSS.index(".fb-stat .label {") :]
+    assert "overflow-wrap: anywhere;" in label[: label.index("}")]
+    narrow = _CSS[_CSS.index("@media (max-width: 1024px)") :]
+    assert ".fb-stat { flex-direction: column;" in narrow[: narrow.index("@media", 10)]
+
+
+def test_columns_stack_when_the_main_area_is_narrow() -> None:
+    """Regression (Chrome, 2026-12-17): with the sidebar open at 768 px, columns stayed
+    side by side in a 470 px main area and cut the filters."""
+    assert '[data-testid="stMain"] { container-type: inline-size; }' in _CSS
+    query = _CSS[_CSS.index("@container (max-width: 640px)") :]
+    rule = query[: query.index("}") + 1]
+    assert '[data-testid="stColumn"] { min-width: calc(100% - 1.5rem); }' in rule
 
 
 def test_navigation_groups_list_each_page_once() -> None:

@@ -114,6 +114,14 @@ ALERT: Final = _svg(
 CLOCK: Final = _svg("clock", '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>')
 HOME: Final = _svg("home", '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>')
 ARROW: Final = _svg("arrow", '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>')
+LOGIN: Final = _svg(
+    "login",
+    '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5M15 12H3"/>',
+)
+LOGOUT: Final = _svg(
+    "logout",
+    '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+)
 
 ICON_CSS: Final = "\n".join(
     f".fb-i-{name} {{ -webkit-mask-image: {_mask(paths)}; mask-image: {_mask(paths)}; }}"

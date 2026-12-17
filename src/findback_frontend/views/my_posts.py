@@ -171,15 +171,19 @@ def post_panel(api: FindBackApi, item: ItemPublic, waiting: int) -> None:
                 st.caption(f"Posted on {posted_on(item.created_at)}")
             if waiting:
                 note(f"{waiting} claim(s) waiting for your decision.", icons.HELP)
+            # wrap: in four columns Streamlit cut "Mark returned" at 1024 px and below
+            # (Chrome, 2026-12-17); a wrapped label stays readable.
             actions = st.columns(4)
-            if actions[0].button("View details", key=f"view-{item.id}"):
+            if actions[0].button("View details", key=f"view-{item.id}", wrap=True):
                 routes.go(routes.ITEM, item.id)
-            if waiting and actions[1].button("Review claims", key=f"claims-{item.id}"):
+            if waiting and actions[1].button("Review claims", key=f"claims-{item.id}", wrap=True):
                 routes.go(routes.CLAIMS)
             active = item.status is ItemStatus.ACTIVE
-            if active and actions[2].button("Mark returned", key=f"return-{item.id}"):
+            if active and actions[2].button("Mark returned", key=f"return-{item.id}", wrap=True):
                 st.session_state[CONFIRM] = ("return", item.id)
-            if actions[3].button("Delete", key=f"delete-{item.id}", icon=":material/delete:"):
+            if actions[3].button(
+                "Delete", key=f"delete-{item.id}", icon=":material/delete:", wrap=True
+            ):
                 st.session_state[CONFIRM] = ("delete", item.id)
         pending = st.session_state.get(CONFIRM)
         if isinstance(pending, tuple) and pending[1] == item.id:

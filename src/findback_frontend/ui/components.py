@@ -137,16 +137,36 @@ def sign_in_note() -> str:
     return DEV_SIGN_IN_NOTE if config().dev_tools else GOOGLE_SIGN_IN_NOTE
 
 
+def auth_link(
+    label: str,
+    url: str,
+    *,
+    icon: str,
+    primary: bool = True,
+    width: Literal["content", "stretch"] = "content",
+) -> None:
+    """A link that leaves Streamlit for a backend sign-in or sign-out page, in this tab.
+
+    Architecture U4: ``st.link_button`` always opens a new tab. In a real browser (Chrome,
+    2026-12-17) that left the original tab showing the old state: still a guest after
+    signing in, still "Signed in as" after signing out. A plain anchor navigates the
+    tab itself, so the backend's redirect brings the user back to a fresh app. ``url``
+    is built from the validated configuration; it is escaped all the same.
+    """
+    classes = " ".join(
+        ["fb-authlink", "primary" if primary else "secondary"]
+        + (["stretch"] if width == "stretch" else [])
+    )
+    st.html(
+        f'<a class="{classes}" href="{escape(url, quote=True)}">'
+        f"{icon}<span>{escape(label)}</span></a>"
+    )
+
+
 def sign_in_button(width: Literal["content", "stretch"] = "content") -> None:
     """The one sign-in link: Google in production, the local demo login otherwise."""
     settings = config()
-    st.link_button(
-        settings.sign_in_label,
-        settings.sign_in_url,
-        type="primary",
-        icon=":material/login:",
-        width=width,
-    )
+    auth_link(settings.sign_in_label, settings.sign_in_url, icon=icons.LOGIN, width=width)
 
 
 def empty_state(

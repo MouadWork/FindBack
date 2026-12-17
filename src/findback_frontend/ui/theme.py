@@ -67,6 +67,11 @@ header[data-testid="stHeader"] {{ background: transparent; height: 2.6rem; }}
   font-size: var(--fb-text-md); line-height: 1.6; }}
 [data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li {{
   line-height: 1.6; color: var(--fb-ink-2); }}
+/* A button's label is markdown, so the rule above would paint it dark on every button
+   (found in Chrome, 2026-12-17: dark text on the blue primary buttons, and an invisible
+   "Sign out" in the dark sidebar). Labels take the colour their button rule sets. */
+[data-testid^="stBaseButton"] [data-testid="stMarkdownContainer"] p,
+[data-testid^="stBaseLinkButton"] [data-testid="stMarkdownContainer"] p {{ color: inherit; }}
 [data-testid="stWidgetLabel"] p {{ font-weight: 600; color: var(--fb-ink-2);
   font-size: var(--fb-text-sm); }}
 [data-testid="stCaptionContainer"] {{ color: var(--fb-muted); font-size: var(--fb-text-sm); }}
@@ -171,6 +176,21 @@ header[data-testid="stHeader"] {{ background: transparent; height: 2.6rem; }}
   background: rgba(255,255,255,.06); color: #fff; border-color: rgba(255,255,255,.16);
   box-shadow: none;
 }}
+/* Same-tab sign-in and sign-out links (components.auth_link), drawn like the buttons. */
+a.fb-authlink {{ display: inline-flex; align-items: center; justify-content: center;
+  gap: .5rem; min-height: 2.5rem; padding: .45rem 1rem; border-radius: var(--fb-radius-sm);
+  font-weight: 600; text-decoration: none; border: 1px solid transparent; }}
+a.fb-authlink.stretch {{ display: flex; width: 100%; }}
+a.fb-authlink.primary {{ color: #fff; border-color: {PRIMARY_DARK};
+  background: linear-gradient(180deg, #3a66f0 0%, {PRIMARY} 55%, {PRIMARY_DARK} 100%);
+  box-shadow: 0 1px 0 rgba(255,255,255,.18) inset, 0 8px 18px -10px rgba(47,91,234,.8); }}
+a.fb-authlink.primary:hover {{ color: #fff; text-decoration: none; }}
+a.fb-authlink.secondary {{ color: var(--fb-ink-2); background: #fff;
+  border-color: var(--fb-line-2); }}
+a.fb-authlink.secondary:hover {{ color: var(--fb-primary); border-color: var(--fb-primary);
+  text-decoration: none; }}
+[data-testid="stSidebar"] a.fb-authlink.secondary {{ color: #fff;
+  background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.16); }}
 [data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div {{
   border-radius: var(--fb-radius-sm); }}
 [data-baseweb="input"]:focus-within, [data-baseweb="textarea"]:focus-within,
@@ -258,8 +278,11 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 }}
 .fb-stat .ico {{ width: 44px; height: 44px; border-radius: 12px; display: grid;
   place-items: center; font-size: 1.25rem; flex: none; }}
+/* min-width 0 and overflow-wrap: a long label ("UNREAD NOTIFICATIONS") ran past the card
+   edge at 768 px (Chrome, 2026-12-17); it now wraps inside the card. */
+.fb-stat > div:last-child {{ min-width: 0; }}
 .fb-stat .label {{ color: var(--fb-muted); font-size: var(--fb-text-xs); font-weight: 700;
-  text-transform: uppercase; letter-spacing: .05em; line-height: 1.3; }}
+  text-transform: uppercase; letter-spacing: .05em; line-height: 1.3; overflow-wrap: anywhere; }}
 .fb-stat .value {{ color: var(--fb-ink); font-size: 2.05rem; font-weight: 800; line-height: 1.1;
   margin: .2rem 0; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }}
 .fb-stat .hint {{ color: var(--fb-faint); font-size: .82rem; }}
@@ -451,6 +474,7 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 /* ===== responsive ===== */
 @media (max-width: 1024px) {{
   [data-testid="stMainBlockContainer"] {{ padding: 1.2rem 1.4rem 2.5rem; }}
+  .fb-stat {{ flex-direction: column; gap: .6rem; }}
   .fb-flow {{ grid-template-columns: 1fr 1fr; }}
   .fb-flow .stage::after {{ display: none; }}
 }}
@@ -473,6 +497,19 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
   .fb-howto div {{ font-size: .8rem; }}
   .fb-media, .fb-media img {{ height: 160px; }}
 }}
+/* Streamlit stacks columns when the *viewport* is under 640 px. With the sidebar open on
+   a tablet (768 to 1000 px) the main area itself is under 640 px, and the columns stayed
+   side by side: filters read "Lo" and "All c", and text spilled out of the Privacy panels
+   (Chrome, 2026-12-17). Stack them by the main area's own width, as on a phone. */
+[data-testid="stMain"] {{ container-type: inline-size; }}
+@container (max-width: 640px) {{
+  [data-testid="stColumn"] {{ min-width: calc(100% - 1.5rem); }}
+}}
+/* With the sidebar collapsed (always on phones), Streamlit's expand button sits at the
+   top left, 16 to 44 px down: it covered the breadcrumb and was almost invisible on the
+   dashboard's dark hero (Chrome, 2026-12-17). Start the page below it. */
+.stApp:has([data-testid="stExpandSidebarButton"]) [data-testid="stMainBlockContainer"] {{
+  padding-top: 3.6rem; }}
 @media (prefers-reduced-motion: reduce) {{
   * {{ transition: none !important; animation: none !important; }}
   [class*="st-key-fbcard"]:hover {{ transform: none; }}

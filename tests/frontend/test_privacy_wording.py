@@ -4,7 +4,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import findback_frontend.session as session
-from findback_frontend.views.privacy import AI_FEATURES, PHOTO_FLOW, SAFEGUARDS
+from findback_frontend.views.privacy import ACCOUNT_LIMITS, AI_FEATURES, PHOTO_FLOW, SAFEGUARDS
 from tests.frontend.fake_backend import FakeBackend
 
 
@@ -54,6 +54,16 @@ def test_object_detection_is_described_as_local_and_advisory() -> None:
     assert "**Object detection**" in AI_FEATURES
     assert "never in the cloud" in AI_FEATURES
     assert "people are never listed" in AI_FEATURES
+
+
+@pytest.mark.usefixtures("backend")
+def test_missing_account_deletion_and_export_are_stated_not_promised() -> None:
+    """Browser review (2026-12-17): the page was silent on it (owner decision Q2)."""
+    assert "Deleting your whole account or downloading a copy of your data is not available" in (
+        ACCOUNT_LIMITS
+    )
+    assert "delete your own posts" in ACCOUNT_LIMITS
+    assert ACCOUNT_LIMITS in page_text()
 
 
 @pytest.mark.usefixtures("backend")

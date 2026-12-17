@@ -448,7 +448,11 @@ def test_load_errors(backend: FakeBackend, failing: str) -> None:
 @pytest.mark.usefixtures("signed_in")
 @pytest.mark.usefixtures("backend")
 def test_a_chat_that_is_not_mine() -> None:
-    assert "does not exist or was removed" in words(ok(page(id="zzz")))
+    """Found in Chrome (2026-12-17): the page said "This item does not exist"."""
+    at = ok(page(id="zzz"))
+    assert [e.value for e in at.error] == [chats_view.CHAT_NOT_FOUND]
+    assert chats_view.CHAT_NOT_FOUND == "This conversation does not exist or is not one of yours."
+    assert "item does not exist" not in words(at)
 
 
 @pytest.mark.usefixtures("signed_in")

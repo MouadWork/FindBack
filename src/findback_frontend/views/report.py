@@ -85,6 +85,7 @@ SUGGESTED_STATE = "report-suggested"  # the last OwnershipQuestionsResponse
 PENDING_STATE = "report-questions-pending"  # merged questions, written before the box is drawn
 REGIONS_STATE = "report-photo-regions"  # the user's own blur areas (coordinates only)
 DESCRIBED_STATE = "report-described"  # the caption of the last photo description
+DESCRIBE_NOTICE_STATE = "report-describe-notice"  # (kind, text) shown once by the button
 DETAILS_PENDING_STATE = "report-details-pending"  # described fields, written before the form
 CATEGORY_KEY = "report-category"
 CATEGORY_PENDING_STATE = "report-category-pending"  # a detected category the user chose
@@ -245,11 +246,13 @@ def region_editor(digest: str, check: PhotoCheckResponse, suggested: int) -> lis
     if problem is not None:
         st.caption(problem)
     for index, region in enumerate(added):
-        label, action = st.columns([4, 1], vertical_alignment="center")
+        # [3, 1.5]: at [4, 1] the button was 52 px wide and showed "R…" (Chrome, 2026-12-17).
+        label, action = st.columns([3, 1.5], vertical_alignment="center")
         label.text(region_text(index + 1, region))
         action.button(
             REMOVE_REGION,
             key=f"report-remove-{tag}-{index}",
+            wrap=True,
             on_click=_remove_region,
             args=(digest, index),
         )
@@ -321,7 +324,10 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
             )
         chosen = [*(regions if blur else []), *region_editor(digest, check, len(regions) * blur)]
         show_detections(check)
-        reviewed = st.checkbox("I reviewed this photo: it shows no face, document or card number.")
+        # wrap: in a column Streamlit cuts long labels with an ellipsis (seen in Chrome).
+        reviewed = st.checkbox(
+            "I reviewed this photo: it shows no face, document or card number.", wrap=True
+        )
         approve = st.button(
             "Approve photo", disabled=not reviewed, type="primary", icon=":material/verified:"
         )
@@ -393,11 +399,13 @@ def describe_details(api: FindBackApi, photo: PhotoRedactResponse, current: dict
     try:
         suggestion = api.describe_photo(photo.thumbnail_data_url, photo.approval_token)
     except ApiError as error:
+        # Shown next to the button on the next run, not below "Publish report", where it
+        # was easy to miss (Chrome, 2026-12-17).
         if error.code == "temporarily_unavailable":
-            st.info(DESCRIBE_UNAVAILABLE)
+            st.session_state[DESCRIBE_NOTICE_STATE] = ("info", DESCRIBE_UNAVAILABLE)
         else:
-            st.error(error_text(error))
-        return
+            st.session_state[DESCRIBE_NOTICE_STATE] = ("error", error_text(error))
+        st.rerun()
     merged = fill_empty_fields(current, suggestion)
     st.session_state[DESCRIBED_STATE] = described_caption(suggestion, merged)
     st.session_state[DETAILS_PENDING_STATE] = merged.filled
@@ -435,6 +443,9 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
                 icon=":material/image_search:",
                 help="Only empty fields are filled. Nothing you wrote is replaced.",
             )
+            notice = st.session_state.pop(DESCRIBE_NOTICE_STATE, None)
+            if isinstance(notice, tuple):
+                (st.info if notice[0] == "info" else st.error)(notice[1])
         kind = st.radio(
             "What happened?",
             [ItemType.LOST, ItemType.FOUND],

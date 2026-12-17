@@ -276,5 +276,16 @@ def test_the_caption_says_who_read_the_search(
     assert caption == f"Smart search: {expected}. Matched keywords: a, b"
 
 
+@pytest.mark.parametrize(
+    ("keywords", "start"),
+    [(["red", "keys"], "Matched keywords: red, keys. "), ([], "(no AI). ")],
+)
+def test_the_caption_names_a_colour_filter(keywords: list[str], start: str) -> None:
+    """Regression (Chrome, 2026-12-17): the colour filtered the list without being shown."""
+    caption = smart_search_caption(SearchIntentResponse(keywords=keywords, color="red"))
+    assert start + "Colour filter: red (only items recorded in this colour" in caption
+    assert caption.endswith("clear the filters to remove it).")
+
+
 def test_the_caption_without_keywords() -> None:
     assert smart_search_caption(SearchIntentResponse()) == f"Smart search: {KEYWORD_PARSER_LABEL}."

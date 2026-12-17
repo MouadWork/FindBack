@@ -87,6 +87,11 @@ def note(note_id: str, kind: str, ref_id: str, **fields: Any) -> dict[str, Any]:
     return base | fields
 
 
+def auth_links(at: Any) -> list[str]:
+    """The same-tab sign-in and sign-out links (``components.auth_link``) on a page."""
+    return [str(e.proto) for e in at.get("html") if 'class="fb-authlink' in e.proto.body]
+
+
 def error(status: int, code: str, message: str = "Refused.") -> httpx.Response:
     return httpx.Response(status, json={"code": code, "message": message, "requestId": "r1"})
 

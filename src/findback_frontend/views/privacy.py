@@ -68,6 +68,13 @@ DEMO_LIMITS = (
     "computer and disappears when it stops. Sign-in uses the emulator's development "
     "accounts. Real Google sign-in and AI providers need separate approval."
 )
+# A fact about the app, not a promise: no account deletion or data export exists yet
+# (owner decision Q2, docs/pending_decisions.md). Shown in every environment.
+ACCOUNT_LIMITS = (
+    "You can edit or delete your own posts on My posts; claims and chats about a deleted "
+    "post stay with the people in them. Deleting your whole account or downloading a copy "
+    "of your data is not available in the app yet."
+)
 PRODUCTION_LIMITS = (
     "AI providers are switched on only with separate approval. Until then, each "
     "feature above works as described without them."
@@ -144,3 +151,4 @@ def render() -> None:
             "</div></div>"
         )
         note(DEMO_LIMITS if config().dev_tools else PRODUCTION_LIMITS)
+        note(ACCOUNT_LIMITS, icons.LOCK)
