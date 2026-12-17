@@ -1,8 +1,12 @@
 # FindBack local demo
 
 Everything runs on this computer: the Firebase emulators (a `demo-` project), the
-FastAPI backend and the Streamlit frontend. No production Firebase, no AI provider and
-no external service are used. Emulator data disappears when the backend stops.
+FastAPI backend and the Streamlit frontend. No production Firebase, no cloud AI and no
+external service are used. Emulator data disappears when the backend stops.
+
+By default local AI and object detection are off, and this guide describes that demo. Both
+are optional, free and local: `docs/local_setup.md` explains how to add them with
+`-OllamaTextModel` and `-DetectorModel`.
 
 ## Start
 
@@ -42,10 +46,10 @@ Stop with Ctrl+C in each window.
 | Photo | Real privacy pipeline: `/photos/check`, user review, `/photos/redact`, signed thumbnail |
 | Own blur areas | The user adds areas by position and size, removes them again, and sees a live preview drawn by the browser (nothing stored). The server blurs them into the published thumbnail |
 | Suggest details from the photo | Real endpoint (`POST /photos/describe`, approved thumbnail only). With no AI provider it answers "unavailable" and the page asks the user to fill in the details; it would only ever fill empty fields |
-| Automatic sensitive-photo check | Answers "unavailable": no AI provider is connected |
-| Matching | Real endpoint; says "unavailable" because no AI provider is connected |
+| Automatic sensitive-photo check | Answers "unavailable": it needs a local AI that reads photos, and none is set up |
+| Matching | "Compare details (no AI)": real deterministic comparison (`GET /items/{id}/matches/simple`) listing the details that agree. "Find possible matches": real AI endpoint; says "unavailable" when no AI is switched on, and nothing is shown in its place |
 | Demo items | Created by `scripts/seed_demo_data.py` through the API; badge "Demo data" |
-| Ownership questions | Real endpoint (`POST /ai/ownership-questions`); example questions because no AI provider is connected |
+| Ownership questions | Real endpoint (`POST /ai/ownership-questions`); example questions when no local AI is switched on |
 | Diagnostics (sidebar, signed in) | Real endpoint (`GET /diagnostics`, dev/test only): backend and Firestore reachable, AI off, detection unavailable. Labels only |
 
 ## Three-minute demonstration
@@ -57,18 +61,20 @@ Stop with Ctrl+C in each window.
    category and keywords and says it was not an AI. Filter by category "Keys". Set
    status to "Returned". Open an item's details: the public view has no owner account
    ID and no private details.
-3. **Matching (20 s).** On the item page, "Find possible matches": the app says plainly
-   that matching needs an AI provider that is not connected. Nothing is invented.
+3. **Matching (30 s).** Open the lost "Black wireless earbuds" and press "Compare details
+   (no AI)": the found earbuds are listed with the details that agree (category, words,
+   colour, area, date). Then "Find possible matches": without an AI the app says plainly
+   that AI ranking is unavailable. Nothing is invented.
 4. **Report (60 s).** "Sign in (local demo)", enter a name and any email, come back.
    Report a found item. Optional photo: "Check this photo" (automatic check unavailable,
    so the user must review). Add a blur area (for example left 0, top 0, width 100,
    height 100) and watch the preview, then remove it or keep it. Tick the review box,
    "Approve photo": only the blurred, server-signed thumbnail is published. "Suggest
-   details from the photo" explains that no AI provider is connected. Submit an empty
+   details from the photo" explains that no AI that reads photos is available. Submit an empty
    form once to show validation. Publish, then "View my report".
-5. **Privacy & AI (30 s).** What is protected, and that no AI provider is connected
-   unless Gemini is switched on by its key (it is not in this demo); Ollama is **not**
-   connected. Smart search reaches the cloud only with the consent box ticked.
+5. **Privacy & AI (30 s).** What is protected, where each kind of AI runs (local AI on
+   the server; Gemini only with a key, never with private content), and that smart search
+   reaches the cloud only with the consent box ticked.
 
 ## Troubleshooting
 
