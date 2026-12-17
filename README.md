@@ -40,9 +40,9 @@ Before a release:
 
 ## Measurements (2026-12-17, after the completion directive)
 
-These figures were re-measured on branch `phase-11` at commit `76358dd`, after the release-readiness pass
-(see [docs/implementation_progress.md](docs/implementation_progress.md), sections 3c and 3d). They replace the Phase 13
-figures (A7, A8), which were measured on `203dc2f`.
+These figures were re-measured on branch `phase-11` at commit `a3f6337`, after the product-completion pass
+(model, local AI, simple matching; see [docs/implementation_progress.md](docs/implementation_progress.md), section 3e).
+They replace the figures measured on `76358dd` (section 3d) and the Phase 13 figures (A7, A8) measured on `203dc2f`.
 
 ### Test coverage
 
@@ -53,11 +53,11 @@ Coverage uses the configuration in `pyproject.toml`:
 
 | Scope | Offline suite only | Offline + emulator suites |
 |---|---|---|
-| **Total** (8,246 statements, 1,712 branches) | **94.77%** | **99.64%** |
+| **Total** (8,536 statements, 1,786 branches) | **94.90%** | **99.63%** |
 | `src/findback_backend` | — | 99.95% |
-| `src/findback_frontend` | — | 99.64% |
+| `src/findback_frontend` | — | 99.65% |
 | `src/findback_contracts` | — | 100.00% |
-| `scripts/` | — | 94.42% |
+| `scripts/` | — | 95.16% |
 
 "—": the offline run was not broken down by package this time.
 
@@ -67,6 +67,7 @@ suites combined. `services` and `repositories` reach it only with the emulator t
 their tests run against Firestore on the emulators.
 
 **Files below 100% (combined):**
+- `scripts/fetch_detector_model.py` (98.10%: the `if __name__ == "__main__"` line)
 - `scripts/seed_demo_data.py` (93.01%)
 - `scripts/measure_python_share.py` (95.17%)
 - `src/findback_backend/api/access_log.py` (96.30%: a record whose arguments are neither a
@@ -80,11 +81,11 @@ their tests run against Firestore on the emulators.
 Commands (PowerShell; keep the data file outside the repository):
 
 ```powershell
-# 1. Offline suite (3,437 passed)
+# 1. Offline suite (3,525 passed)
 $env:COVERAGE_FILE = "<folder outside the repo>\coverage.offline"
 python -m uv run --no-sync pytest -q --cov --cov-report= tests --ignore=tests/architecture/test_live_rehearsal.py
 
-# 2. Emulator suite (254 passed), written to a second data file
+# 2. Emulator suite (255 passed), written to a second data file
 $env:COVERAGE_FILE = "<folder outside the repo>\coverage.integration"
 firebase emulators:exec --only firestore,auth --project demo-findback-test "python -m uv run --no-sync pytest -m integration tests/backend/integration --cov --cov-report="
 
@@ -110,17 +111,18 @@ architecture section 10 and was not changed.
 
 | Figure | Result |
 |---|---|
-| **Application source** (the figure for the >90% requirement and the 95% target) | **99.49%** (13,853 of 13,924 code lines) |
-| **Application + tests** | **99.81%** (38,047 of 38,118 code lines) |
+| **Application source** (the figure for the >90% requirement and the 95% target) | **99.29%** (14,248 of 14,350 code lines) |
+| **Application + tests** | **99.74%** (38,976 of 39,078 code lines) |
 
-- **Application source:** 178 Python files. The only other code is two PowerShell scripts
-  (61 lines) and `firestore.rules` (10 lines).
-- **Tests:** 150 Python files (24,194 lines).
+- **Application source:** 181 Python files. The only other code is two PowerShell scripts
+  (92 lines; `run_backend.ps1` grew with the optional local AI and detector switches) and
+  `firestore.rules` (10 lines).
+- **Tests:** 152 Python files (24,728 lines).
 
 **Limitations:**
 - **`tests_live/` is counted as application source.** The script treats only `tests/` as test
   code, so the 13 opt-in live-check files (1,484 lines, all Python) fall into the first figure.
-  Without them it would be 99.42%.
+  Without them it would be 99.21%.
 - **CSS and HTML inside Python strings count as Python.** The largest case is the theme's CSS
   in `src/findback_frontend/ui/theme.py`: about 435 non-blank lines inside triple-quoted
   strings since the Batch 6 redesign. Counted as CSS, the first figure would be about 96.33%,

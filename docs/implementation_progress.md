@@ -303,6 +303,25 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 | Proxy, HTTPS, `__Host-` cookie, HSTS | Requirements written | Cookie and headers in tests | No | B5 |
 | CI and regular scanning | Draft only | — | — | B7 |
 
+## 3e. Product-completion pass (2026-12-17, local commits, not pushed)
+
+**Owner decisions used.** Detector: OpenCV Zoo YOLOX-S (Apache 2.0 stated by the publisher; [yolox_licence_review.md](yolox_licence_review.md), section 6). Local AI: Ollama with the text model `qwen2.5:1.5b` only (Apache 2.0), on loopback; no vision model.
+
+**Commits:** `5cab2fc` (YOLOX-S support, input size setting, verified download script), `2084853` (Ollama connected through the container, readiness check), `b14db50` (B1 simple attribute match without AI), `39f0722` (optional local AI and detection in `run_backend.ps1`, [local_setup.md](local_setup.md)), `3e5d6bb` (docs), `a3f6337` (tests).
+
+**Live checks (loopback only, outside the test suites):**
+- API: Diagnostics showed local AI and detection available, cloud AI off. Smart search and ownership questions were answered by `qwen2.5:1.5b`. Its match rankings were often wrong (it missed an obvious pair and gave false reasons), which is why B1 was built.
+- Headless Chrome, 19 of 19 checks passed ([browser_test_plan.md](browser_test_plan.md), section 8): detection on a real photo (backpack found, the person turned into a blur suggestion, approval still needs review), the opt-in "Use detected category" hint, "Detected in photo" on item details, local AI labels, and both matching methods.
+- The detector's accuracy is **not measured** (B2). The model card's section 6a is a compatibility check on 10 public-domain photos, not an evaluation.
+
+**Final checks (at `a3f6337`):**
+- Offline suite: 3,525 passed (live rehearsal excluded).
+- Emulator suite: 255 passed.
+- Coverage: 94.90% offline, 99.63% combined (8,536 statements, 1,786 branches).
+- Python share: 99.29% of application code, 99.74% with tests.
+- `uv audit`: no known vulnerabilities in 90 packages; `uv.lock` and `pyproject.toml` unchanged.
+- Ruff, format and strict mypy (320 files) are clean, and so is `git diff --check`.
+
 ## 4. Remaining work (not blocked)
 
 None that can be done without one of the items in section 3. Minor known gaps are listed in
