@@ -98,10 +98,18 @@ the API can stop answering until Firestore is back. `GET /ready` is the exceptio
 it tries once with a 2 s deadline and answers 503 at once. Shorter deadlines for
 service calls would change Phase 4 behaviour and are left for an approved change.
 
-### No AI provider is active yet (Phase 8.1 to 8.6)
+### AI is off by default, and the approved local model is small (Phase 8.1 to 8.6, 2026-12-17)
 The AI code is complete and tested offline. Gemini is connected since Phase 8.6 (SDK
 `google-genai` 3.9.0 installed) but stays off while `FINDBACK_GEMINI_API_KEY` is empty.
-Ollama is not connected (that needs separate approval). Until one is active:
+Ollama is connected since 2026-12-17 but stays off until a local model is named
+(`docs/local_setup.md`). With the approved `qwen2.5:1.5b`, smart search, ownership
+questions, the scam check and AI match ranking run locally. Its quality is low: in a live
+check on 2026-12-17 it missed an obvious earbuds pair and gave weak matches with wrong
+reasons. Answers are labelled as AI and invented IDs are dropped, but wrong reasons are
+not detected. "Compare details (no AI)" is offered next to it. No vision model is approved,
+so the photo items below stay as they are even with Ollama on.
+
+With no AI switched on:
 - `POST /photos/check` always answers `unavailable`. IDs and bank cards are not blocked
   automatically: the user's own review is the only protection. The regions suggested by
   OpenCV are advice. They miss faces seen from the side, small or blurred codes and cards
@@ -110,13 +118,15 @@ Ollama is not connected (that needs separate approval). Until one is active:
 - Search uses the keyword parser, ownership questions are the static ones, and the scam
   check returns a tip with `riskLevel: null`.
 - `POST /photos/describe` and `POST /items/{id}/matches` (with candidates) answer 503.
+  `GET /items/{id}/matches/simple` always works without AI.
 
-No model was ever asked, so the quality of the prompts is unknown.
+Only `qwen2.5:1.5b` has been asked (live, loopback, 2026-12-17); no other model, and no
+cloud model, has answered a FindBack prompt.
 
 When Gemini is active, it serves only the cloud-allowed tasks: matching, photo
 descriptions (of the approved, blurred thumbnail) and search with consent. The photo
 check, ownership questions, the scam check and search without consent stay local-only, so
-they keep the fallbacks above until Ollama is connected. The default model name
+they keep the fallbacks above unless a local model is switched on. The default model name
 (`gemini-3.5-flash-lite`, from the original) was not checked against Google's model list,
 because no network access was approved; set `FINDBACK_GEMINI_MODEL` if it differs. The
 request is tested against the real SDK over an in-memory transport, but Google's server
@@ -294,8 +304,17 @@ bucket. Logout and marking notifications read are never limited, on purpose.
 
 ### Detection quality is unmeasured (architecture section 8.6, V6)
 The evaluation tool (`findback_backend.tools.evaluate_detector`) and the model card
-(`docs/model_card.md`) exist, but no model is installed (B1) and no labelled photos exist
-(B2), so every result in the card reads "Not measured".
+(`docs/model_card.md`) exist, and the approved YOLOX-S model runs locally (V0, 2026-12-17),
+but no labelled photos exist (B2), so every evaluation result in the card reads "Not
+measured". A compatibility check on ten public-domain photos (model card, section 6a)
+showed correct hints for phones, a backpack and umbrellas and wrong ones for headphones
+and a painting; it is not an evaluation.
+
+### "Use detected category" appears only when it would change something
+The report form is a Streamlit form, so choosing a category does not rerun the page. The
+button is offered after the photo is approved, when the detected category differs from the
+category the form had at that moment. With the default category (Electronics) and a
+detected phone, no button appears because nothing would change.
 
 ## Authentication (Phase 6)
 

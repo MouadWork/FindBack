@@ -17,25 +17,26 @@ The approved design is in [docs/architecture.md](docs/architecture.md). Work pro
 | 6B-1 | Limited checks against real Google and a Firebase verification project | L1 to L8 passed live; L9 offline only |
 | 6B-2 | Real Google sign-in in a browser | Not started |
 | 7 | Photo privacy pipeline | Done |
-| 8.1 to 8.5 | AI infrastructure (no AI provider connected) | Done |
+| 8.1 to 8.5 | AI infrastructure; Ollama connected on 2026-12-17 (off until a local model is named) | Done. Verified live on loopback with `qwen2.5:1.5b` ([docs/local_setup.md](docs/local_setup.md)) |
 | 8.6 | Gemini provider | Done: `google-genai` 3.9.0 installed, tested against the real SDK offline; off until `FINDBACK_GEMINI_API_KEY` is set. Never called live |
-| 8.7 | Local object detection with YOLOX-Tiny (amendment Y1, approved 2026-12-15; see architecture section 8.6) | V1 to V5 built and tested offline and on the emulators (OpenCV DNN detector, SHA-256-verified loading, photo check, item storage, Streamlit display, matching hint). **No model downloaded:** detection is unavailable everywhere until V0. The weights' licence is unresolved upstream (YOLOX issues #1865 and #1915), so the recommended release keeps detection off ([docs/yolox_licence_review.md](docs/yolox_licence_review.md), options A to D). V6: the evaluation tool (`python -m findback_backend.tools.evaluate_detector`) and the model card are built and tested with synthetic outputs ([docs/model_card.md](docs/model_card.md), [docs/detector_evaluation.md](docs/detector_evaluation.md)); every result reads "Not measured" until V0 and a labelled photo set exist |
+| 8.7 | Local object detection (amendment Y1, approved 2026-12-15; see architecture section 8.6) | V1 to V5 built and tested offline and on the emulators. **V0 done 2026-12-17:** the owner chose the OpenCV Zoo YOLOX-S export (Apache 2.0 stated by the publisher; [docs/yolox_licence_review.md](docs/yolox_licence_review.md), section 6). `scripts/fetch_detector_model.py` downloads and verifies it outside the repository; `run_backend.ps1 -DetectorModel` switches it on locally. Verified in Chrome with the real model. Off by default. V6: tooling and [model card](docs/model_card.md) built; accuracy is not measured (no labelled photos, B2) |
 | 8.8 | Final infrastructure check | Done: lock, telemetry, network guard, settings, routes, boundaries, live-suite opt-ins, ignored secrets, versions and full suites (criteria I1 to I10 in architecture section 11). The live rehearsal was not run |
 | 9 | Notifications: in-app notices for claims, decisions, messages, blocked chats and returns; unread badge and notifications page | Done |
 | 10 (MVP) | Streamlit demo frontend: dashboard, browse, item details, report with photo, matches, privacy | Demo MVP, local emulators only. Parity tasks R3 to R6 done, tested with AppTest and against the real backend on the emulators: smart search with per-search cloud consent, "Suggest details from the photo" (fills only empty fields), own blur areas with a live preview, development links hidden in production. The blur preview was checked in headless Chrome on 2026-12-17 (`docs/browser_test_plan.md`). Detection display (V4) built: detected objects, preview outlines, an opt-in "Use detected category" button and "Detected in photo" on item details |
 | 11 | Claims, chats, Diagnostics, full workflow | Done: claims and chats pages; dev-only Diagnostics page (sign-in required, status labels only, absent in production); the cross-layer end-to-end test (`tests/backend/integration/test_cross_layer_e2e.py`) passes on the emulators. The session cookie and sign-in link (U2/U4) passed locally in headless Chrome on 2026-12-17 ([docs/browser_test_plan.md](docs/browser_test_plan.md)). Production is not verified |
-| 12 | Matching | M0 (parity) done: at most 20 active items of the other type, AI ranking, invented IDs dropped, strong → possible → weak, `503 matching_unavailable` without AI; tested with fakes and the Matches page. Never run against a live AI (none is connected). M5 (detection labels as weak public hints, plus their overlap) built and tested with fakes. M1 to M4 and B1 are not approved |
+| 12 | Matching | M0 (parity) done: at most 20 active items of the other type, AI ranking, invented IDs dropped, strong → possible → weak, `503 matching_unavailable` without AI. Verified live with the local `qwen2.5:1.5b`, whose rankings are often wrong (known issues). **B1 built 2026-12-17:** "Compare details (no AI)", a deterministic comparison of public details with its own endpoint and label, never shown in place of the AI ranking. M5 (detection labels as weak public hints) built and tested with fakes. M1 to M4 are not approved |
 | 13 | Hardening, docs, measurement | Done: documentation drift fixes (A2); infrastructure check (A3, row 8.8); security checklist (A4, [docs/security.md](docs/security.md)); privacy document and wording audit (A5, [docs/privacy.md](docs/privacy.md)); API reference with a route-inventory test (A6, [docs/api.md](docs/api.md), `tests/architecture/test_api_docs.py`); coverage (A7) and Python share (A8), see [Measurements](#measurements-2026-12-17-after-the-completion-directive). Since then (completion directive, seven local commits on `phase-11`): the privacy-page wording fixes, API security headers, query strings out of the access log, a per-user write rate limit (RL-5) and the Streamlit design-system redesign; progress and blockers are in [docs/implementation_progress.md](docs/implementation_progress.md) |
 
 **Production sign-in is not fully verified**: no real user has signed in through Google yet. See [docs/live_verification.md](docs/live_verification.md). Other limits are in [docs/known_issues.md](docs/known_issues.md); the security controls and their evidence are in [docs/security.md](docs/security.md), and what happens to personal data is in [docs/privacy.md](docs/privacy.md).
 
-A local demonstration (Firebase emulators, FastAPI on uvicorn, Streamlit) is described in [docs/demo.md](docs/demo.md). No AI provider is connected.
+A local demonstration (Firebase emulators, FastAPI on uvicorn, Streamlit) is described in [docs/demo.md](docs/demo.md). Local AI (Ollama) and object detection are optional, free and local: [docs/local_setup.md](docs/local_setup.md).
 
 Before a release:
 - [docs/deployment_readiness.md](docs/deployment_readiness.md): what production enforces, what a deployment must add, and the production start commands (with `deploy/uvicorn-logging.json`). No deployment exists yet.
 - [docs/browser_test_plan.md](docs/browser_test_plan.md): the browser checks and the results of the Chrome run on 2026-12-17.
 - [docs/pending_decisions.md](docs/pending_decisions.md): the decisions only the owner can make.
-- [docs/yolox_licence_review.md](docs/yolox_licence_review.md): the YOLOX licence findings (V0).
+- [docs/yolox_licence_review.md](docs/yolox_licence_review.md): the YOLOX licence findings and the model decision (V0).
+- [docs/local_setup.md](docs/local_setup.md): optional local AI and detection, and the free-first service table.
 
 ## Measurements (2026-12-17, after the completion directive)
 
@@ -98,7 +99,7 @@ python -m uv run --no-sync coverage report --precision=2 --include="src/findback
 - Only `src/` and `scripts/` are measured; test code is not.
 - The live rehearsal (`tests/architecture/test_live_rehearsal.py`) and the opt-in
   `tests_live/` suite were not run.
-- Gemini, Ollama and Google are exercised only through fakes.
+- In the test suites, Gemini, Ollama and Google are exercised only through fakes. Ollama and the detector were also checked live, outside the suites ([docs/browser_test_plan.md](docs/browser_test_plan.md), section 8).
 - The frontend is measured through Streamlit's AppTest. The one real-browser run (headless Chrome, `docs/browser_test_plan.md`) is not part of the test suite.
 - Coverage shows which lines and branches ran, not whether the tests check the right thing.
 
@@ -177,4 +178,4 @@ firebase emulators:exec --only firestore,auth --project demo-findback-test "pyth
 
 The Streamlit frontend reads the same `FINDBACK_ENV` (default `dev`) to pick the session cookie's name: `findback_session` in dev and test, `__Host-findback_session` in production, where `FINDBACK_API_URL` must also use `https`. Start both sides with the same value. In production the backend and Streamlit must be served from **one host name** behind one reverse proxy, or Streamlit never receives the `__Host-` cookie (see [docs/known_issues.md](docs/known_issues.md)).
 
-The dev-only **Diagnostics** page (sidebar) shows whether the backend and Firestore are reachable and whether AI providers and object detection are switched on. It needs sign-in, shows status labels only, and never calls an AI provider. A production backend has no diagnostics route.
+The dev-only **Diagnostics** page (sidebar) shows whether the backend and Firestore are reachable and whether AI providers and object detection are switched on. It needs sign-in, shows status labels only, and never runs an AI model (for local AI it only asks Ollama which models it has). A production backend has no diagnostics route.

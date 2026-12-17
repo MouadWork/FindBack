@@ -39,7 +39,7 @@ Each statement has one of four labels:
 | Cloud Firestore (Google), or the emulator locally | The stored data listed in section 3 | Always |
 | Firebase Authentication and Google sign-in (Google) | The user's Google account sign-in | Production sign-in only. The local demo uses the Auth emulator. |
 | Google Gemini (cloud AI) | Only data marked public (section 5) | Only if an administrator sets a Gemini key. **Off by default.** |
-| Ollama (local AI) | Private data such as original photos and chat messages | **Not connected in this version** |
+| Ollama (local AI) | Private data such as chat messages and search text; original photos only with a vision model, which none is set up | Only if an administrator names a local model (`FINDBACK_OLLAMA_TEXT_MODEL`). **Off by default.** Runs on the same machine (loopback), or on a private-network address the administrator allows explicitly |
 
 ## 2. Data a user provides
 
@@ -101,10 +101,10 @@ publish with the item.
 | Original on the backend | Held in memory and never written to disk or Firestore. The upload parser never moves files to disk. | Never stored. The no-disk part is proven by the source only (`docs/security.md` MH-1). | `src/findback_backend/api/uploads.py` (`_InMemoryParser.spool_max_size = 0`); `docs/architecture.md` section 8.4 |
 | Original on the Streamlit server | The frontend's own session state never keeps the photo or its preview. Streamlit's upload widget holds the file while the page uses it. | Never stored in session state. Streamlit's internal handling is not verified. | `tests/frontend/test_photo_review.py::test_no_preview_or_photo_is_ever_kept_in_the_session`, `::test_saved_areas_are_coordinates_only` |
 | Metadata | The image is rebuilt from pixels, so EXIF, GPS, comments and colour profiles are dropped. | Never stored | `src/findback_backend/imaging/decode.py`; `src/findback_backend/imaging/export.py`; `tests/backend/unit/imaging/test_decode.py::test_no_metadata_survives_decoding`; `tests/backend/unit/imaging/test_redact_export.py::test_export_is_a_clean_jpeg` |
-| Automatic sensitive-photo check | Needs a local AI. **Ollama is not connected, so the check always answers `unavailable` and nothing is detected or blocked automatically.** The user must review the photo. | Current behaviour | `src/findback_backend/services/photos.py`; `tests/backend/api/test_photos.py::test_check_asks_for_a_manual_review`; `tests/architecture/test_ai_boundaries.py::test_ollama_is_not_connected_to_the_app`; known issue "No AI provider is active yet" |
+| Automatic sensitive-photo check | Needs a local AI that reads photos (`FINDBACK_OLLAMA_VISION_MODEL`). **No vision model is approved or set up, so the check answers `unavailable` and nothing is detected or blocked automatically**, even with the local text model on. The user must review the photo. | Current behaviour | `src/findback_backend/services/photos.py`; `tests/backend/api/test_photos.py::test_check_asks_for_a_manual_review`; `tests/backend/unit/ai/test_ollama.py::test_a_missing_model_is_unavailable_without_any_request` |
 | ID and bank-card blocking | Enforced only when a check returns `id_or_card`, which cannot happen until a local AI is connected. | Built, not active | `tests/backend/api/test_photos.py::test_ids_and_cards_are_blocked` (with a fake AI) |
 | Suggested areas | OpenCV suggests faces, QR codes, barcodes and card shapes. Advisory only: suggestions are never stored and never approve or block anything. | Never stored | `src/findback_backend/imaging/detectors.py`; `tests/backend/api/test_photos.py::test_check_returns_suggested_regions_inside_the_image` |
-| Object detection on the upload | Only when a checksum-verified model is configured (none is yet, so `status` is `unavailable`). Runs on the backend's CPU, never over the network. Objects are returned with the check; person boxes only become advisory blur suggestions and are never listed or kept. | Never stored | `src/findback_backend/services/photos.py`; `tests/backend/api/test_photo_detection.py::test_people_become_blur_suggestions_and_are_never_listed`, `::test_detections_are_returned_with_the_check_but_do_not_decide_it` |
+| Object detection on the upload | Only when a checksum-verified model is configured (off by default; the approved OpenCV Zoo YOLOX-S file can be set up locally, `docs/local_setup.md`). Runs on the backend's CPU, never over the network. Objects are returned with the check; person boxes only become advisory blur suggestions and are never listed or kept. | Never stored | `src/findback_backend/services/photos.py`; `tests/backend/api/test_photo_detection.py::test_people_become_blur_suggestions_and_are_never_listed`, `::test_detections_are_returned_with_the_check_but_do_not_decide_it` |
 | Review and blur | The user must confirm the review. Only the areas the user keeps are blurred; **a photo with no areas is published unblurred** (still without metadata). | Current behaviour | `tests/backend/api/test_photos.py::test_no_region_is_fine_after_a_review`, `::test_check_then_redact_gives_an_approved_clean_thumbnail` |
 | Blur preview | Drawn by the browser from area coordinates. No preview image is made or stored. | Never stored | Known issue "The blur-area preview is drawn by the browser"; `tests/frontend/test_photo_review.py::test_the_preview_markup_holds_numbers_only` |
 | Published thumbnail | A JPEG of at most 640 px and 220 KB, stored as a data URL inside the item. It is **public**, also to signed-out visitors. Only a thumbnail with a valid approval token is accepted. | Stored | `src/findback_backend/services/items.py` (`verify_approval`); `tests/backend/integration/test_items_persistence.py::test_create_stores_an_approved_thumbnail`, `::test_create_refuses_a_thumbnail_without_a_valid_approval` |
@@ -121,9 +121,13 @@ itself (`src/findback_backend/ai/privacy_guard.py`;
 **Current state:**
 - **Gemini** is used only if the server has a key. Without one, it is never built
   (`tests/backend/unit/ai/test_gemini.py::test_off_without_a_key_or_when_providers_are_disabled`).
-- **Ollama** is not connected to the app
-  (`tests/architecture/test_ai_boundaries.py::test_ollama_is_not_connected_to_the_app`).
-- **So by default no data goes to any AI service.**
+- **Ollama** is used only if the server names a local model. The container builds it from
+  the settings only (`tests/architecture/test_ai_boundaries.py::test_ollama_is_connected_through_the_container_only`),
+  and it accepts loopback addresses, or private ones explicitly allowed, only
+  (`tests/backend/unit/ai/test_ollama.py`). Its requests stay on the FindBack server's
+  machine in the default loopback setup.
+- **So by default no data goes to any AI service.** The simple attribute match
+  ("Compare details (no AI)") never uses an AI.
 
 ### 5.1 What each task may send
 
@@ -237,7 +241,8 @@ gained one sentence on object detection):
   edited or deleted, claims and chats about a deleted post stay, and account deletion and data
   export are not available. This matches section 6 and promises nothing (Q2).
 - Browse page and API client: "Without this box the text never leaves the FindBack server". This
-  is true while Ollama is not connected. If Ollama is later allowed on another machine in a
+  is true with no local AI or with Ollama on loopback (the default, and what
+  `scripts/run_backend.ps1 -OllamaTextModel` sets). If Ollama is allowed on another machine in a
   private network (architecture section 8.1), the text would leave the server for that machine.
 - Report page: "The original photo is never stored."
 - `docs/architecture.md` section 8.4, privacy wording, with the note above.

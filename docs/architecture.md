@@ -504,6 +504,11 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 *As built (Phase 8.1 to 8.5):*
 - **Ollama is not connected.** `OllamaProvider` exists and is tested with mocked HTTP only; the app never builds it. An architecture test enforces this.
 
+*As built (2026-12-17, owner approval: Ollama on loopback with `qwen2.5:1.5b`, Apache 2.0; no vision model):*
+- The container builds `OllamaProvider.from_settings(settings)`, which returns `None` unless AI providers are active and `FINDBACK_OLLAMA_TEXT_MODEL` or `FINDBACK_OLLAMA_VISION_MODEL` is set, and closes it on shutdown. The loopback guard and the other rules above are unchanged. `tests/architecture/test_ai_boundaries.py::test_ollama_is_connected_through_the_container_only` replaces the "not connected" test.
+- `LocalProvider.ready()` (Ollama: `GET /api/tags`, 3 s, no model run) tells Diagnostics whether the server answers and lists every configured model.
+- Verified live on loopback on 2026-12-17: smart search, ownership questions and the AI match ranking were answered by `qwen2.5:1.5b` and labelled as local. The photo check and photo description stay `unavailable` (no vision model).
+
 *As built (Phase 8.6):*
 - `GeminiProvider` (`ai/providers/gemini.py`) is the only `CloudProvider`. The container builds it with `GeminiProvider.from_settings`, which returns `None` (cloud AI off) unless AI providers are active, `FINDBACK_GEMINI_API_KEY` is set, the environment does not steer the SDK (below) and the SDK can be loaded. It is never built in the test profile.
 - SDK: `google-genai==3.9.0`, approved and installed 2026-12-15, with 6 more packages on Windows (`httpx2`, `httpcore2`, `truststore`, `tenacity`, `distro`, `sniffio`). Only it may be newer than the lock's resolution date (`exclude-newer-package`). The SDK is loaded with `importlib` (`google.genai.client`) when the provider is built, not imported by any module, so the app still starts without it.
@@ -604,12 +609,14 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 | M2 [FUTURE, optional] | OpenCLIP similarity on approved thumbnails | Feature flag; needs approval |
 | M3 [FUTURE, optional] | XGBoost ranker | **Trained only once meaningful labelled data exists** (D6). Synthetic data may only test that the pipeline runs and must not be used to claim quality. |
 | M4 [FUTURE, optional] | SHAP explanations for M3 | Depends on M3 |
-| B1 [FUTURE, separate feature] | Deterministic "simple attribute match", shown with its own label and never used silently as an AI fallback | Needs approval |
+| B1 [FUTURE, separate feature] | Deterministic "simple attribute match", shown with its own label and never used silently as an AI fallback | **Built 2026-12-17** (owner directive: "Provide deterministic non-AI fallbacks"). `GET /items/{id}/matches/simple`, `matching/simple.py`; own response type and the label "Compare details (no AI)"; `POST /items/{id}/matches` still answers `503 matching_unavailable` without an AI. |
 | M5 [amendment Y1] | Detection signal: labels detected on approved thumbnails (§8.6) added to the public fields given to AI ranking, plus an object-overlap score | **Built (2026-12-17), offline only.** `ai/tasks/match_rank.py` adds `detectedObjects` to items with a stored detection, and `sharedDetectedObjects` plus `detectedObjectOverlap` (Jaccard, 2 decimals) to candidates when the source has labels; the instructions call them weak hints. Items without a detection are sent exactly as before. Without an AI there is still no ranking (`503 matching_unavailable`): never a silent fallback, and not a basis for B1 (which stays unapproved and outside Y1). Tests: `tests/backend/unit/ai/test_match_detection.py`. No real model has produced a label yet (V0). |
 
 M0–M4 and B1 above are unchanged by amendment Y1; M5 is added after them, not in their place.
 
 ### 8.6 Local object detection (YOLOX-Tiny) [amendment Y1, approved 2026-12-15; V1 to V5 built, V6 tooling built, V0 and V6 results blocked]
+
+**Status update (2026-12-17, later):** V0 is resolved with the OpenCV Zoo YOLOX-S export (see "V0" in the as-built list below). Detection stays off by default and is switched on locally only; no deployment exists. V6 results still need labelled photos (B2).
 
 **Status (2026-12-17):** V1 to V5 are built and tested offline and on the emulators; **no model has been downloaded, so no deployment detects anything yet** (every configuration without a verified model file ends in `NullDetector`, status `unavailable`). V0 (licence confirmation and the weight download) is blocked on explicit approval. V6: the evaluation tool (`vision/evaluation.py`, `tools/evaluate_detector.py`) and the model card (`docs/model_card.md`) are built and tested with synthetic outputs; no result can be measured without a model and labelled photos. No new dependency was added: the runtime is OpenCV DNN (`cv2.dnn`, OpenCV 4.14), already installed.
 
@@ -618,6 +625,7 @@ M0–M4 and B1 above are unchanged by amendment Y1; M5 is added after them, not 
 - **V3** `services/photos.py` runs `inspect` in the image job of `/photos/check`; the result is returned as `detection` and never stored, and person boxes are added first to `suggestedRegions`. `services/items.py` detects on the thumbnail of `POST /items` and `PUT /items/{id}` only when its approval token verifies, stores `ok` results as `detection` in the item document, keeps it on a replace without a thumbnail and replaces it with a new one. `api/container.py` builds the one detector. Tests: `tests/backend/api/test_photo_detection.py`, `tests/backend/integration/test_items_detection.py`.
 - **V4** Streamlit: the report step lists detected objects with their scores, outlines them in the live preview, and offers "Use detected category" (never applied by itself, only after approval); item details show "Detected in photo". Tests: `tests/frontend/test_detection_review.py`.
 - **V5** M5 in §8.5.
+- **V0 (2026-12-17):** the owner chose the OpenCV Zoo export of YOLOX-S (`object_detection_yolox_2022nov.onnx`, Apache 2.0 stated by the publisher, 640 × 640). It runs through the unchanged decoder; `FINDBACK_DETECTOR_INPUT_SIZE` selects 640 (default 416). `scripts/fetch_detector_model.py` downloads and verifies it outside the repository; the app never downloads it. Verified in Chrome with the real model: hints listed, people never listed, nothing approved by detection.
 - `tests/architecture/test_vision_boundaries.py` now pins exactly four users of the vision package (container, diagnostics, items and photos services).
 
 **Architecture (planned):**
@@ -769,7 +777,7 @@ The table above is the **original roadmap** and is unchanged. Amendment Y1 (§0,
 | 8.4 | Endpoints | Done |
 | 8.5 | Ollama provider | Done |
 | 8.6 | Gemini provider | Done: `google-genai` 3.9.0 installed; off until a key is set. Never called live. |
-| 8.7 | Local object detection (YOLOX-Tiny), amendment Y1 | V1–V5 built and tested (2026-12-17); V6 tooling and model card built; V0 and every measured result blocked (B1, B2) |
+| 8.7 | Local object detection (YOLOX-Tiny), amendment Y1 | V1–V5 built and tested (2026-12-17); V6 tooling and model card built. V0 resolved 2026-12-17 with the OpenCV Zoo YOLOX-S export (`docs/yolox_licence_review.md`, section 6); measured results still blocked (B2) |
 | 8.8 | Final infrastructure check | Done 2026-12-16 (criteria and evidence below). Was "8.7 Final check" in the Phase 8 plan; renumbered by Y1 because it had not started. |
 
 **Phase 8.8 acceptance criteria and evidence** (scope approved 2026-12-16). Phase 8.8 adds no infrastructure: it checks that what exists does what this document says. Every check runs offline; the emulator suite uses loopback and a `demo-` project only. The live rehearsal (`tests/architecture/test_live_rehearsal.py`) and the live checks were **not** run.

@@ -16,10 +16,10 @@ nothing is called done, tested or verified without a run that shows it.
 | # | Batch | Status |
 |---|---|---|
 | 1 | Repository audit and architecture preparation | Done |
-| 2 | YOLOX licensing, model selection, ONNX detector (V0, V2) | V2 done. **V0 blocked** (section 3, B1). V6 tooling and model card done; results blocked (B1, B2) |
+| 2 | YOLOX licensing, model selection, ONNX detector (V0, V2) | V2 done. V0 done 2026-12-17: OpenCV Zoo YOLOX-S chosen by the owner, downloaded once outside the repo, checksum verified, real inference checked (section 3e). V6 tooling and model card done; evaluation results blocked (B2) |
 | 3 | Detection pipeline and backend integration (V3) | Done |
 | 4 | Detection review interface (V4) | Done |
-| 5 | Matching and AI integration (V5/M5) | M5 done. M1 to M4 and B1 stay unapproved; live Gemini and Ollama are blocked (B3) |
+| 5 | Matching and AI integration (V5/M5) | M5 done. Matching B1 (simple attribute match, no AI) built 2026-12-17. Ollama connected and verified live with `qwen2.5:1.5b` (section 3e). M1 to M4 stay unapproved; live Gemini is blocked (B3: no key) |
 | 6 | Professional Streamlit redesign | Done. AppTest plus one automated headless-Chrome run (section 3c). Other browsers and real devices are unchecked |
 | 7 | Claims, chat, notifications, authentication | Audited, with fixes (section 2). Google sign-in over HTTPS is blocked (B4); account deletion and export need a decision (privacy Q2) |
 | 8 | Security, privacy, production infrastructure | Done where no approval is needed: headers, access log, privacy wording, write rate limit (RL-5), Q8 answered. Retention (B6), scanner and CI (B7) and deployment (B5) are blocked |
@@ -173,8 +173,8 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 **Requires the owner's approval**
 | ID | Blocker | Effect |
 |---|---|---|
-| B1 | **YOLOX weights (V0).** *Licence review done on 2026-12-17* (`docs/yolox_licence_review.md`). The code is Apache-2.0. The weights' licence is **unresolved upstream**: issues #1865 and #1915 ask exactly this and have no maintainer answer. It is not assumed to follow the code's licence. The owner chooses option A (detection off, recommended for the release), B (one local download of `yolox_tiny.onnx`, 0.1.1rc0, 20,219,662 bytes, for evaluation only), C or D. No weights were downloaded. | Detection is `unavailable` everywhere; no model-card result can be measured; the opt-in `ml/` tests need a model. |
-| B3 | **Live AI.** Gemini or Ollama may be called only with approval (plus credentials, see below). | Photo check, describe, matching and scam check have never run against a real model. |
+| B1 | **Resolved 2026-12-17.** The owner chose the OpenCV Zoo YOLOX-S export (`docs/yolox_licence_review.md`, section 6). Whether to switch detection on for real users in a deployment stays open (it is off by default). | — |
+| B3 | **Live cloud AI and a vision model.** Gemini needs a key and approval. Ollama is approved with a text model only; a local vision model needs its own approval with a clear licence. | The photo check and "Suggest details" have never run against a real model; Gemini has never answered. |
 | B7 | **Regular scanning and CI (DS-4, DS-5).** `uv audit` (built in, no new dependency) found no known vulnerabilities on 2026-12-17. Running it regularly, and a CI workflow, is a GitHub change: see the draft in `docs/pending_decisions.md`. | Checks run only locally. |
 | Q2 | **Account deletion and export (privacy Q2).** A product decision. | No such feature exists. |
 | Q7 | **AI consent for matching and "Suggest details" when Gemini is on (privacy Q7).** A design decision. | The approved design sends public data to the cloud without a per-use consent. |
@@ -184,14 +184,14 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 | ID | Blocker | Effect |
 |---|---|---|
 | U2/U4 | Session cookie and sign-in link: checked locally in headless Chrome 158 on 2026-12-17 (section 3c). | Not checked by a person, in another browser, or in production. |
-| UI | The Batch 6 redesign: one automated Chrome run at five widths, 200 % zoom, keyboard only and reduced motion (section 3c). | Firefox, Safari, real phones, touch and screen readers are unchecked. Detection outlines need B1. |
+| UI | The Batch 6 redesign: one automated Chrome run at five widths, 200 % zoom, keyboard only and reduced motion (section 3c); detection, local AI and both matching methods in one more Chrome run (section 3e). | Firefox, Safari, real phones, touch and screen readers are unchecked. |
 
 **Requires external credentials or a deployment**
 | ID | Blocker | Effect |
 |---|---|---|
 | B4 | Production Google sign-in (6B-2, L9) over HTTPS. | Production sign-in is not verified. |
 | B5 | A real deployment (D7): one host for backend and Streamlit, HTTPS, a shared rate limiter. | HSTS, the proxy and Streamlit's own headers are untested; rate limits stay per process. |
-| B3 | Gemini key or a running Ollama (after approval). | See above. |
+| B3 | A Gemini key (after approval), or an approved local vision model. | See above. |
 | B6 | Retention periods (privacy Q1) and Firestore TTL policies, an owner or legal decision applied at deployment. | No retention is configured; none was invented. |
 
 **Requires labelled evaluation data**
@@ -286,11 +286,13 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 | Dev sign-in, sessions, logout | Yes | Yes (unit, emulator) | Yes | — |
 | Google sign-in over HTTPS | Yes | Partly (L1 to L8 live, emulator) | No | B4, B5 |
 | Browse, keyword smart search | Yes | Yes | Yes | — |
+| Smart search with local AI | Yes | Yes (fakes) | Yes, live `qwen2.5:1.5b` | — |
 | Smart search with cloud AI | Yes | Fakes only | Consent path only | B3 |
 | Lost and found reports, photo review, blur | Yes | Yes | Yes | — |
 | Automatic photo check, Suggest details | Yes | Fakes only | "Unavailable" path | B3 |
-| Object detection (YOLOX) | Yes, off by default | Synthetic outputs | "Off" path | B1 |
-| Matching | Yes | Fakes only | "Unavailable" path | B3 |
+| Object detection (YOLOX-S) | Yes, off by default | Synthetic outputs; real model in a compatibility check | Yes, with the real model (section 3e) | Accuracy: B2 |
+| Matching: compare details (no AI) | Yes | Yes (unit, emulator) | Yes | — |
+| Matching: AI ranking | Yes | Fakes | Yes, live local model; "unavailable" path | Quality of the 1.5B model is low (known issues) |
 | Claims, chats, hand-over, block | Yes | Yes | Yes | — |
 | Notifications | Yes | Yes | Yes | Retention: B6 |
 | My posts: edit, return, delete | Yes | Yes | Yes | — |
@@ -308,7 +310,7 @@ None that can be done without one of the items in section 3. Minor known gaps ar
 
 ## 5. Exact next task
 
-The owner decides B1 (`docs/yolox_licence_review.md`, section 5), so V0 and the V6 measurements can run. The other owner decisions are in `docs/pending_decisions.md`. The browser results, and what a person still has to repeat, are in `docs/browser_test_plan.md`, section 6.
+Collect a consented, labelled photo set (B2) so the V6 measurements can run with the approved YOLOX-S model. The other owner decisions are in `docs/pending_decisions.md`. The browser results, and what a person still has to repeat, are in `docs/browser_test_plan.md`, section 6.
 
 ## 6. Finalization audit (2026-12-17)
 

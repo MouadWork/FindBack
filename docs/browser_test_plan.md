@@ -54,9 +54,9 @@ Use two browser profiles (or one normal and one private window), each signed in 
 | W-1 | Sign-in and logout | Follow section 1, steps 1 to 5 | The sidebar changes between "Browsing as a guest" and "Signed in as", and back. |
 | W-2 | Browse and smart search | As a guest, search "earbuds", then type "red keys" and press "Smart search" | Keyword results appear. Smart search says the server's keyword parser read the search, not an AI, and names any colour filter it applied. Arabic text without the consent box is refused with an explanation. |
 | W-3 | Lost report | Owner: report a **lost** item without a photo | The item appears in Browse and in Owner's My posts. |
-| W-4 | Found report with photo | Finder: report a **found** item with a photo. "Check this photo", add a blur area, approve, then "Suggest details from the photo". Add ownership questions | The automatic check and "Suggest details" both say no AI provider is connected. Only the blurred thumbnail is published. Nothing in the form is filled in automatically. |
-| W-5 | Detection review | On the report page after approval, and on the item page | With detection off (the default), no outlines or chips and no "Use detected category" button appear, and nothing says detection ran. With detection on (only after decision B1), outlines are labelled "hints only" and the category changes only when the user presses the button. |
-| W-6 | Matching | Open Owner's lost item, press "Find possible matches" | The page says matching needs an AI provider that is not connected. No match is shown or invented. |
+| W-4 | Found report with photo | Finder: report a **found** item with a photo. "Check this photo", add a blur area, approve, then "Suggest details from the photo". Add ownership questions | The automatic check and "Suggest details" both say they are unavailable (they need an AI that reads photos). Only the blurred thumbnail is published. Nothing in the form is filled in automatically. |
+| W-5 | Detection review | On the report page after approval, and on the item page | With detection off (the default), no outlines or chips and no "Use detected category" button appear, and nothing says detection ran. With detection on (`run_backend.ps1 -DetectorModel`, section 8), outlines are labelled "hints only" and the category changes only when the user presses the button. |
+| W-6 | Matching | Open Owner's lost item, press "Compare details (no AI)", then "Find possible matches" | The simple match lists candidates with the details that agree and differ, under its own label. Without an AI, the AI ranking says it is unavailable and nothing is shown in its place. With local AI on (section 8), rankings name where they ran. |
 | W-7 | Claim | Owner: open Finder's item, answer the questions, send the claim. Finder: Claims, Accept | Owner sees "Your claim was sent". Finder sees the claim with Owner's answers. After Accept, both sides see a chat. |
 | W-8 | Chat and hand-over | Exchange messages in both windows. Finder: "Item handed over" | Messages arrive within the polling interval. After the hand-over, the item shows Returned and the chat timeline shows it. "Block chat" (on another chat) asks for confirmation and stops sending on both sides. |
 | W-9 | Notifications | Owner, after W-7 and W-8 | New notifications for the accepted claim and the messages. Opening one marks it read; "Mark all as read" clears the count. |
@@ -199,6 +199,31 @@ The whole journey was run again, in one script, against freshly started emulator
   - real phones and touch;
   - screen readers (Streamlit page links set no `aria-current`).
 - **Blocked:**
-  - detection on (B1);
+  - detection on (B1; done later in section 8);
   - every real AI provider path (B3);
   - production Google sign-in, the `__Host-` cookie, HSTS and proxy headers over HTTPS (B4, B5).
+
+## 8. Local AI and object detection in Chrome (2026-12-17)
+
+**Setup.** `run_backend.ps1 -OllamaTextModel qwen2.5:1.5b -DetectorModel <file>` (Ollama
+0.40.23 on 127.0.0.1:11434, the OpenCV Zoo YOLOX-S file), `run_frontend.ps1`, seeded demo
+data, headless Chrome 158 at 1280 × 900. Photos: two public-domain Wikimedia Commons images
+(a hiker with a backpack; two folding phones), kept outside the repository. One automated
+run, 19 checks, all PASS; no person repeated them.
+
+| # | Check | Result |
+|---|---|---|
+| L-1 | Diagnostics: "Local AI: Set up and ready", "A verified model is set up" | PASS |
+| L-2 | Hiker photo: "backpack (41%)" listed; the person is not listed and becomes a blur suggestion; the automatic privacy check says it is unavailable; "Approve photo" stays disabled until the review box is ticked; no "not connected" wording | PASS |
+| L-2 | After approval, "Use detected category: Bags" is offered and not applied; pressed, the report is published as Bags. "Suggest details" says no AI that reads photos is available | PASS |
+| L-2 | The stored detection comes from the approved, blurred thumbnail: the backpack was blurred together with the person, so the item page lists nothing (API: `status ok`, no objects) | PASS |
+| L-5 | Phones photo published without the suggested blur: the item page shows "Detected in photo" with "cell phone" as hints | PASS |
+| L-3 | Smart search "black earbuds lost in the library": "Processed on the FindBack server (local AI)", keywords and the colour filter shown | PASS |
+| L-4 | Lost "Black wireless earbuds": "Compare details (no AI)" lists "Wireless earbuds in a black case" with 5 matching details. "Find possible matches": "Ranked by qwen2.5:1.5b", labelled local AI with the warning that AI suggestions can be wrong | PASS |
+
+**Observed quality, not a pass criterion.** The 1.5B model's ranking for the earbuds item
+was a "weak match" for an unrelated post; over the loopback API it also missed the earbuds
+pair once and gave wrong reasons for a water bottle. See `docs/known_issues.md`.
+
+**Not covered:** a person repeating the run, other browsers, a local vision model (none is
+approved), Gemini (no key).

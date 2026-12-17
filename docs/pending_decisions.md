@@ -1,15 +1,15 @@
 # Decisions waiting for the owner
 
-Each entry is a decision that the code cannot make by itself. For each one, this document gives the facts, the options and a recommendation. Nothing here has been decided.
+Each entry is a decision that the code cannot make by itself. For each one, this document gives the facts, the options and a recommendation. Nothing here has been decided, except B1, which is marked as decided.
 
 **Date:** 2026-12-17.
 
-## B1: YOLOX weights (V0)
+## B1: YOLOX weights (V0) — decided 2026-12-17
 
 See `docs/yolox_licence_review.md`.
 
-- **Decision:** choose option A, B, C or D in `docs/yolox_licence_review.md`, section 3. The weights' licence is unresolved upstream: open issues #1865 and #1915 have no maintainer answer.
-- **Recommendation:** A (detection off) for the release. B (one local download, evaluation only, never redistributed) if real measurements are wanted.
+- **Decided:** the owner chose the OpenCV Zoo export of YOLOX-S (option E, section 6 of the review), whose publisher states Apache 2.0 for the file. The official YOLOX-Tiny weights (options A to D) were not downloaded.
+- **Still open for a deployment:** whether to switch detection on for real users. It stays off by default; Megvii itself has not stated a weights licence (issues #1865 and #1915), and FindBack relies on the OpenCV Zoo's statement.
 
 ## Q1 and B6: retention periods (privacy Q1)
 
