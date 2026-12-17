@@ -4,6 +4,11 @@ Architecture §8.6 (amendment Y1), milestone V6.
 
 **Status: no model is installed and nothing has been measured.** The weights have not been downloaded. The licence review is done (`docs/yolox_licence_review.md`), but the download decision is still open (blocker B1 in `docs/implementation_progress.md`). Every result field below says **Not measured**. Fill it in only from a report written by `findback_backend.tools.evaluate_detector` (see `docs/detector_evaluation.md`), and keep that report with the card.
 
+Detection is off by default (`FINDBACK_DETECTOR_ENABLED=false`). With it off, every workflow
+works: the browser run of 2026-12-17 (`docs/browser_test_plan.md`, W-4 and W-5) showed no
+outlines, no "Detected" text and no "Use detected category" button. Diagnostics reads "No
+verified detection model can run on this server".
+
 ## 1. Model details
 
 | Field | Value |

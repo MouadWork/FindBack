@@ -235,6 +235,15 @@ Nothing in this section is done. Each blocker is listed under what it needs.
     - narrow layouts: the collapsed-sidebar button covered the breadcrumb, stat labels ran out of their cards, and columns did not stack while the sidebar was open.
 
   Each fix has a regression test.
+- **Sidebar (D-14, `7dea1dc`):** the current-page style relied on `aria-current`, which Streamlit never sets. The current link is now marked through a keyed container, and the fix was rechecked in Chrome.
+- **Configuration (`89125b0`):** `FINDBACK_AI_PROVIDERS_ENABLED` was missing from `.env.example`. A test now requires every backend setting to be listed there.
+- **Documentation reconciled with the code:**
+  - `security.md`: SC-5 is now Partial, and the totals are updated.
+  - `privacy.md`: the new Privacy page sentence was checked.
+  - `model_card.md`: what users see with detection off.
+  - `known_issues.md`, `live_verification.md` and `README.md`: the browser results.
+  - Notification ownership: a stranger marking a notification read gets 404 (`tests/backend/integration/test_notifications.py`).
+  - Every write the frontend sends carries an `Idempotency-Key`. A double click on "Send my claim" created one claim in Chrome.
 
 ## 4. Remaining work (not blocked)
 

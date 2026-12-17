@@ -108,6 +108,7 @@ Each fix has a regression test, and each was confirmed in Chrome afterwards.
 | D-11 | At 768 px and below, the collapsed-sidebar button covered the breadcrumb, and it was nearly invisible on the dashboard hero (L-1). | The page starts below the button. | `e9938e8` |
 | D-12 | With the sidebar open at 768–1000 px, columns stayed side by side in a main area under 640 px wide. Filters read "Lo" and "All c", and text spilled out of the Privacy panels (L-1). | Columns stack by the main area's own width. | `e9938e8` |
 | D-13 | The "UNREAD NOTIFICATIONS" stat label ran past its card at 768 px (L-1). | Stat cards stack their icon on narrow screens, and labels wrap. | `e9938e8` |
+| D-14 | The designed current-page style (blue bar, white label) never applied. Its CSS waited for `aria-current="page"`, which Streamlit 1.68 does not set: the current link differs only by a generated class. The current page had only Streamlit's faint background (N-2). | The app wraps the current page's link in a container keyed `fb-nav-current`, and the theme styles that. Rechecked on Dashboard, Browse, Claims and Privacy. | `7dea1dc` |
 
 ### 6.3 Workflow results
 
@@ -128,7 +129,7 @@ Pages and navigation, from the same run:
 - **PASS:** N-1, N-3, P-1 to P-3, P-5, P-7 to P-10.
 - **P-4:** pass for the photo and the timeline (Reported, Open for claims, Returned). Detection on is blocked (B1).
 - **P-6:** pass. The pills and tabs were right. Edit saved a new campus area. "Mark returned" moved the post to Returned. "Delete" asked first, "Cancel" kept the post, and "Yes, delete it" removed it.
-- **N-2:** pass for the breadcrumb, the footer and the highlight. Streamlit's page links do not set `aria-current`, so screen readers are not told which page is current (section 6.5).
+- **N-2:** pass for the breadcrumb and the footer, and for the highlight after D-14. Streamlit's page links still do not set `aria-current`, so screen readers are not told which page is current (section 6.5).
 
 ### 6.4 Layout and accessibility results
 

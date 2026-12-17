@@ -233,6 +233,9 @@ gained one sentence on object detection):
 - Privacy page: "It is sent to the FindBack server only"; "Originals never stored"; "No account
   IDs in public"; "Private content … is never sent to a cloud AI"; the consent sentence; the demo
   limits.
+- Privacy page, `ACCOUNT_LIMITS` (added 2026-12-17 after the browser run): own posts can be
+  edited or deleted, claims and chats about a deleted post stay, and account deletion and data
+  export are not available. This matches section 6 and promises nothing (Q2).
 - Browse page and API client: "Without this box the text never leaves the FindBack server". This
   is true while Ollama is not connected. If Ollama is later allowed on another machine in a
   private network (architecture section 8.1), the text would leave the server for that machine.
