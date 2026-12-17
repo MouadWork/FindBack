@@ -362,24 +362,28 @@ process. A restart therefore breaks a sign-in in progress or an unused logout ti
 Its Content-Security-Policy allows `style-src 'unsafe-inline'` for its small built-in
 stylesheet. Scripts are not allowed at all. The page exists only in dev and test.
 
-### Streamlit questions U2 and U4 still need a manual browser check (D9-3, Phase 11)
-Whether Streamlit can read the HttpOnly session cookie in a real browser (U2) and
-whether its link button navigates correctly to the sign-in URL (U4) are not covered by
-automated tests: every frontend test replaces `session.session_token`, and no browser
-automation is installed (decision, Phase 11: no Playwright, no new dependency). What
-is proven: the `Set-Cookie` value works as a bearer token (Phase 6), the frontend reads
-the right cookie name for each environment (`tests/frontend/test_session_cookie.py`),
-and the whole workflow passes through the frontend client and all pages against the
-real backend (`tests/backend/integration/test_cross_layer_e2e.py`). The manual check
-is described in `docs/live_verification.md`.
+### Streamlit questions U2 and U4: checked locally in Chrome only (D9-3, 2026-12-17)
+On 2026-12-17 the local check in `docs/live_verification.md` was run in headless Chrome
+158 against the emulators (`docs/browser_test_plan.md`, section 6, W-1). Streamlit read
+the HttpOnly cookie (U2), and sign-in and sign-out navigate in the same tab (U4). The
+run found two defects, both now fixed: the dev form's CSP blocked the redirect back to
+Streamlit, and `st.link_button` opened a new tab, leaving the first tab stale. No
+automated browser test is in the repository (decision, Phase 11: no Playwright, no new
+dependency): the frontend tests replace `session.session_token`. Still unchecked: other
+browsers, a person repeating the check, and the production `__Host-` cookie over HTTPS
+(no deployment, D7).
 
-### The redesigned pages were checked by AppTest only (Batch 6, 2026-12-17)
+### The redesigned pages: AppTest plus one automated Chrome run (Batch 6, 2026-12-17)
 The design system v2 (`src/findback_frontend/ui/theme.py`,
 `src/findback_frontend/ui/components.py`), the grouped navigation, the
 breadcrumbs, timelines, status pills and the photo viewer with detection outlines are
 covered by Streamlit's AppTest (`tests/frontend/test_redesign.py` and the page tests).
 AppTest renders the element tree, not CSS: layout, colours, the responsive breakpoints and
-`prefers-reduced-motion` have not been looked at in a real browser. Streamlit's internal
+`prefers-reduced-motion`. One run in headless Chrome 158 covered them at five widths,
+200 % zoom, keyboard only and reduced motion. It found and fixed seven layout defects
+(`docs/browser_test_plan.md`, section 6). Firefox, Safari, real phones and screen
+readers have not been tried, and Streamlit's page links do not set `aria-current`.
+Streamlit's internal
 `data-testid` and `st-key-*` class names, which some rules target, may change between
 Streamlit releases.
 
@@ -409,6 +413,12 @@ Diagnostics page is not registered at all. This only tidies the interface: the b
 still refuses both dev routes on its own (404 in prod). The production Google sign-in
 itself is still unverified (6B-2). The Privacy page's "Current limitations" note
 describes the local emulator demonstration only outside production.
+
+### The keyword parser adds a colour filter (parity)
+A smart search such as "red keys" sets the colour filter to red, as the original app's
+`searchFilter.ts` does. Items recorded in another colour are then left out, even when
+the word "keys" matches. The page has no colour control, so the search caption names the
+filter and says how to remove it: change the search text or clear the filters.
 
 ### Cloud consent for smart search covers one search (R3)
 "Allow cloud AI help for this search" is unticked again as soon as a smart search has

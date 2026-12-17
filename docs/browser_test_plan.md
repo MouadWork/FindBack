@@ -1,8 +1,8 @@
-# Browser test plan (manual)
+# Browser test plan and results
 
-No automated browser test exists. Playwright is not installed, a Phase 11 decision, and adding it would be a new dependency. These checks need a person and an ordinary browser.
+The plan below lists the checks. Section 6 records the one run so far, on 2026-12-17, in a real Chrome browser driven by automation. A person has not yet repeated the checks by hand. Other browsers, real phones and screen readers are not covered (section 6.5).
 
-**Nothing in this plan has been carried out yet.**
+No automated browser test is part of the repository. Playwright is not installed: that was a Phase 11 decision, and adding it would be a new dependency. The run in section 6 used a scratch script kept outside the repository (section 6.1).
 
 Record for each run:
 - the date;
@@ -16,7 +16,7 @@ Never copy cookie values or tokens into the record.
 
 Start the Firebase emulators, the backend and Streamlit as in `docs/demo.md`. Optionally seed demo data with `scripts/seed_demo_data.py`. Open `http://localhost:8501`.
 
-**Launch smoke check (2026-12-17, no browser):** these commands were run unchanged. `run_backend.ps1` started the emulators and uvicorn. `GET /api/v1/health` and `GET /api/v1/ready` answered 200. The seed script created 12 demo items. `run_frontend.ps1` started Streamlit: `/` and `/_stcore/health` answered 200, and the dev login form answered 200. This shows only that the servers start and answer. It is not a browser test, and no step below has been carried out.
+**Launch smoke check (2026-12-17):** these commands were run unchanged. `run_backend.ps1` started the emulators and uvicorn. `GET /api/v1/health` and `GET /api/v1/ready` answered 200. The seed script created 12 demo items. `run_frontend.ps1` started Streamlit: `/` and `/_stcore/health` answered 200, and the dev login form answered 200.
 
 ## 1. Session and sign-in (U2, U4)
 
@@ -41,7 +41,7 @@ Follow `docs/live_verification.md`, section "Manual browser check for U2 and U4"
 | P-5 | Report | Upload a photo, review it, add a blur area, approve, fill the form, publish | The preview updates live. "Use detected category" appears only after approval and only when detection found something. Publishing once creates one item. |
 | P-6 | My posts | With one open and one returned post | The pills show the counts. The Open and Returned tabs list the right posts. Edit, Mark returned (with confirmation) and Delete (with confirmation) work. |
 | P-7 | Claims | As the finder: Accept one claim; Decline another, then press "Keep it pending" | The tabs show the counts. Each card has a timeline. Decline asks for confirmation, and "Keep it pending" changes nothing. |
-| P-8 | Chats | Send a message from two browsers (two accounts) | Messages appear within the polling interval. The status pill and the hand-over timeline update after Block or Mark returned. |
+| P-8 | Chats | Send a message from two browsers (two accounts) | Messages appear within the polling interval. The status pill and the hand-over timeline update after "Block chat" or "Item handed over". |
 | P-9 | Notifications | With new and read notifications | "New" and "Earlier" groups, a type label with a colour, a dot on unread items. Open and "Mark all as read" work. |
 | P-10 | Privacy and Diagnostics | Open them | The text matches what the app does. Diagnostics shows status labels only. |
 
@@ -52,21 +52,21 @@ Use two browser profiles (or one normal and one private window), each signed in 
 | # | Workflow | Steps | Expected |
 |---|---|---|---|
 | W-1 | Sign-in and logout | Follow section 1, steps 1 to 5 | The sidebar changes between "Browsing as a guest" and "Signed in as", and back. |
-| W-2 | Browse and smart search | As a guest, search "earbuds", then type "red keys" and press "Smart search" | Keyword results appear. Smart search says the server's keyword parser read the search, not an AI. Arabic text without the consent box is refused with an explanation. |
+| W-2 | Browse and smart search | As a guest, search "earbuds", then type "red keys" and press "Smart search" | Keyword results appear. Smart search says the server's keyword parser read the search, not an AI, and names any colour filter it applied. Arabic text without the consent box is refused with an explanation. |
 | W-3 | Lost report | Owner: report a **lost** item without a photo | The item appears in Browse and in Owner's My posts. |
 | W-4 | Found report with photo | Finder: report a **found** item with a photo. "Check this photo", add a blur area, approve, then "Suggest details from the photo". Add ownership questions | The automatic check and "Suggest details" both say no AI provider is connected. Only the blurred thumbnail is published. Nothing in the form is filled in automatically. |
 | W-5 | Detection review | On the report page after approval, and on the item page | With detection off (the default), no outlines or chips and no "Use detected category" button appear, and nothing says detection ran. With detection on (only after decision B1), outlines are labelled "hints only" and the category changes only when the user presses the button. |
 | W-6 | Matching | Open Owner's lost item, press "Find possible matches" | The page says matching needs an AI provider that is not connected. No match is shown or invented. |
 | W-7 | Claim | Owner: open Finder's item, answer the questions, send the claim. Finder: Claims, Accept | Owner sees "Your claim was sent". Finder sees the claim with Owner's answers. After Accept, both sides see a chat. |
-| W-8 | Chat and hand-over | Exchange messages in both windows. Finder: "Mark returned" | Messages arrive within the polling interval. After Mark returned, the item shows Returned and the chat timeline shows the hand-over. "Block chat" (on another chat) asks for confirmation and stops sending on both sides. |
+| W-8 | Chat and hand-over | Exchange messages in both windows. Finder: "Item handed over" | Messages arrive within the polling interval. After the hand-over, the item shows Returned and the chat timeline shows it. "Block chat" (on another chat) asks for confirmation and stops sending on both sides. |
 | W-9 | Notifications | Owner, after W-7 and W-8 | New notifications for the accepted claim and the messages. Opening one marks it read; "Mark all as read" clears the count. |
-| W-10 | Privacy and settings | Open the Privacy page | It states what is protected and that no AI provider is connected. FindBack has no separate settings page. Account deletion and export are not available (decision Q2). |
+| W-10 | Privacy and settings | Open the Privacy page | It states what is protected and that no AI provider is connected. FindBack has no separate settings page. The page says that account deletion and data export are not available (decision Q2). |
 
 ## 4. Layout and accessibility
 
 | # | Step | Expected |
 |---|---|---|
-| L-1 | Window widths 1280, 1024, 768, 480 and 375 px | No horizontal scrolling. Cards and columns stack, and buttons stay usable. |
+| L-1 | Window widths 1280, 1024, 768, 480 and 375 px, with the sidebar open and closed | No horizontal scrolling. Cards and columns stack, and buttons stay usable. |
 | L-2 | Zoom to 200 % | Text stays readable and nothing overlaps. |
 | L-3 | Keyboard only (Tab, Enter, Space) | Every control can be reached and has a visible focus ring. |
 | L-4 | Turn on the system "reduce motion" setting | No animations. |
@@ -77,3 +77,72 @@ Use two browser profiles (or one normal and one private window), each signed in 
 Repeat sections 1 to 4 on the HTTPS URL. Also:
 - check that the session cookie is `__Host-findback_session` with Secure and HttpOnly;
 - check the response headers (`docs/deployment_readiness.md`, D-3).
+
+## 6. Results of the run on 2026-12-17
+
+### 6.1 Environment and method
+
+- **Browser:** Google Chrome 158.0.8127.109, headless, with a new empty profile. Windows 11 Pro.
+- **Driver:** a scratch Python script outside the repository, using the Chrome DevTools protocol over `127.0.0.1:9222` and the `websockets` package already in the virtual environment. No new dependency. The script clicks with real mouse events, types with keyboard events and uploads through the file input.
+- **Accounts:** five isolated browser contexts, each with its own cookies: Guest, Finder ("Fiona Finder"), Owner ("Omar Owner"), Tess and Eve. All are development sign-ins on the Auth emulator.
+- **Servers:** `scripts/run_backend.ps1` (emulators, project `demo-findback-dev`, loopback only) and `scripts/run_frontend.ps1`, with the demo data seeded. No production service, AI provider or external network was used.
+- **Width:** 1280 × 900 px unless a step says otherwise.
+- **Evidence:** screenshots are kept locally in `D:\dev-tmp\findback-python\bt\shots\`. They contain only test data, and they are not committed.
+
+### 6.2 Defects found and fixed
+
+Each fix has a regression test, and each was confirmed in Chrome afterwards.
+
+| # | Defect (where found) | Fix | Commit |
+|---|---|---|---|
+| D-1 | After the dev sign-in, Chrome blocked the redirect back to Streamlit. The CSP was `form-action 'self'`, and that directive also governs the redirect after a form post. The session was set, but the tab stayed on the sign-in page (W-1). | The form page allows `'self'` and the frontend origin. | `9b7ba6b` |
+| D-2 | "Sign in" and "Finish signing out" opened a **new tab** (`st.link_button`), so the first tab stayed stale: still a guest after signing in, still "Signed in as" after signing out (W-1, architecture U4). | Same-tab links (`components.auth_link`). | `e9938e8` |
+| D-3 | Every new connection from Streamlit to `localhost` waited about 2.3 s for IPv6 before falling back to IPv4. Browse results appeared about 2 s late, with nothing shown meanwhile (W-2). | IPv4 loopback transport for a `localhost` backend. One request measured 2,363 ms before the fix and 3 ms after it. | `4aff3b8` |
+| D-4 | Button labels were painted with the text colour: dark text on blue primary buttons, and an unreadable "Sign out" in the sidebar (W-1). | Labels take their button's colour. | `e9938e8` |
+| D-5 | "red keys" found nothing, without saying why. The keyword parser had added a colour filter, and the page shows no colour control (W-2). | The smart-search caption names the colour filter and how to remove it. The filter itself matches the original app. | `e9938e8` |
+| D-6 | The photo review checkbox read "…shows no face, do…", and "Remove" showed as "R…". Long labels inside columns were cut off (W-4). | Labels wrap, and the column is wider. | `e9938e8` |
+| D-7 | The "Suggest details" notice appeared below "Publish report", away from its button (W-4). | Shown once, next to the button. | `e9938e8` |
+| D-8 | Opening another user's chat by URL said "This item does not exist" (W-8). | "This conversation does not exist or is not one of yours." It reveals nothing either way. | `e9938e8` |
+| D-9 | The Privacy page did not say that account deletion and data export are missing (W-10). | It now states this as a current limitation, without promising anything. | `e9938e8` |
+| D-10 | "Mark returned" was cut off on My posts at 1024 and 768 px (L-1). | Action labels wrap. | `e9938e8` |
+| D-11 | At 768 px and below, the collapsed-sidebar button covered the breadcrumb, and it was nearly invisible on the dashboard hero (L-1). | The page starts below the button. | `e9938e8` |
+| D-12 | With the sidebar open at 768–1000 px, columns stayed side by side in a main area under 640 px wide. Filters read "Lo" and "All c", and text spilled out of the Privacy panels (L-1). | Columns stack by the main area's own width. | `e9938e8` |
+| D-13 | The "UNREAD NOTIFICATIONS" stat label ran past its card at 768 px (L-1). | Stat cards stack their icon on narrow screens, and labels wrap. | `e9938e8` |
+
+### 6.3 Workflow results
+
+| # | Result | What was observed |
+|---|---|---|
+| W-1 | **PASS** (after D-1, D-2, D-4) | "Sign in (local demo)" opened the form in the same tab and came back to `http://localhost:8501/` with "Signed in as Tess Temp". The cookie `findback_session` was HttpOnly and SameSite=Lax, without Secure (local http). "Sign out" then "Finish signing out" returned the same tab to "Browsing as a guest" and removed the cookie. The Guest context stayed a guest throughout. No console errors. |
+| W-2 | **PASS** (after D-3, D-5) | "earbuds" found 2 items. "red keys" with Smart search set Category to Keys and showed "Read on the FindBack server by the keyword parser (no AI). Matched keywords: red, keys. Colour filter: red …". The result was 0 items, because the one keys item is recorded as Silver. Arabic text without consent showed the explanation. With consent it fell back to the keyword parser, and the box was unticked again. "Clear filters" restored every filter, Status "Returned" showed 2, and a nonsense search showed "No matching items" with the report button. More than 5 smart searches a minute from guests gave "Too many requests" (RL-4: all guests share one limit behind Streamlit). |
+| W-3 | **PASS** | An empty submit showed field messages (title, colour, description). The lost report was published, and "View my report" showed it without the private detail. My posts listed it. A guest found it in Browse and did not see the private detail. |
+| W-4 | **PASS** (after D-6, D-7) | "Check this photo" said the automatic check is unavailable. "Approve photo" stayed disabled until the review box was ticked. A blur area (20, 20, 200 × 70) appeared in the live preview over the label. The approved thumbnail was shown. "Suggest details" said an AI provider is needed and changed no field. The report was published, and the item page showed one image. |
+| W-5 | **PASS** for detection off; **BLOCKED** for detection on | With detection off, no outlines, no "Detected" text and no "Use detected category" button appeared, on the report page or on the item page. Diagnostics: "No verified detection model can run on this server." Detection on needs YOLOX weights (decision B1). |
+| W-6 | **PASS** | "Find possible matches" showed "Matching is unavailable: it needs an AI provider, and none is connected on this server yet. No result is guessed or invented." No match card appeared. A guest on Matches saw the sign-in prompt. |
+| W-7 | **PASS** | The finder sees "This is your own post." on their item. A guest sees a sign-in prompt instead of the form. Empty and missing answers were refused per question. A double click on "Send my claim" created **one** claim (finder's list: Omar once). A second claim, by Tess, was declined after "Keep it pending" (which changed nothing) and a confirmation. Omar's claim was accepted. On the Sent tab, Omar saw "Accepted … Arrange the hand-over in the chat" and Tess saw "Not accepted". Answers were visible only to the finder. |
+| W-8 | **PASS** (after D-8) | Messages went both ways. A message reached the other account 2.1 s after "Send", without a reload (polling every 5 s). A third user without chats who opened the chat URL saw "No chats yet". A user with chats saw the not-found text and none of the messages. "Item handed over" asked for confirmation, then showed "Marked as returned. Thank you!". Both sides lost the message box, the chat read "Closed: item returned", and the item showed Returned. On a second chat, "Block chat" asked for confirmation, then both sides showed "Blocked" without a message box. |
+| W-9 | **PASS** | The Owner had 3 new notifications: claim accepted, new message, returned. "Open" on the accepted claim went to that chat (`/chats?id=…`), and the count fell to 2. "Mark all as read" set it to 0 and hid itself. A guest saw the sign-in prompt. |
+| W-10 | **PASS** (after D-9) | The Privacy page text matches the behaviour seen in W-1 to W-9: HttpOnly sessions, server-side permissions, private details not shown, no account IDs, the photo steps, no AI provider. It now also states that account deletion and data export are missing. There is no settings page. |
+
+Pages and navigation, from the same run:
+- **PASS:** N-1, N-3, P-1 to P-3, P-5, P-7 to P-10.
+- **P-4:** pass for the photo and the timeline (Reported, Open for claims, Returned). Detection on is blocked (B1).
+- **P-6:** pass. The pills and tabs were right. Edit saved a new campus area. "Mark returned" moved the post to Returned. "Delete" asked first, "Cancel" kept the post, and "Yes, delete it" removed it.
+- **N-2:** pass for the breadcrumb, the footer and the highlight. Streamlit's page links do not set `aria-current`, so screen readers are not told which page is current (section 6.5).
+
+### 6.4 Layout and accessibility results
+
+| # | Result | What was observed |
+|---|---|---|
+| L-1 | **PASS** (after D-10 to D-13) | 11 pages at 1280, 1024, 900 and 768 px, with the sidebar open and closed: no horizontal scroll, no cut-off labels, no text outside its box and no app exception. The same held at 480 and 375 px (mobile emulation). One label is still cut short: a long item title on the chat-list button, where hovering shows the full title and the panel beside it shows it in full. |
+| L-2 | **PASS** | 200 % zoom, emulated as a 640 px viewport at scale 2, on Dashboard, Browse, Report and Claims: no overflow and no exception. |
+| L-3 | **PASS** | On Browse, Tab reached "Skip to main content", every sidebar link, Sign out, the search box, the consent box and its help, the type control, Category, Status, Campus area, "Clear filters" and every "View details", in that order. Every focused element showed a visible focus ring. Only "All" of the Lost/Found/All control took a Tab stop; the others are reached with the arrow keys (Streamlit's widget). |
+| L-4 | **PASS** | With `prefers-reduced-motion: reduce`, 0 elements had a transition or animation. Without it, 19 did. |
+| L-5 | **PASS** | No console error came from FindBack's markup. Seen and not counted: 404s for `/<page>/_stcore/health` and `/_stcore/host-config` (Streamlit's own client checking base paths on a deep link), and "connection refused" while the frontend was being restarted. |
+
+### 6.5 Not covered by this run
+
+- Firefox, Safari and Edge; real phones and touch; screen readers. Streamlit page links lack `aria-current`.
+- The production path over HTTPS: the `__Host-` cookie, HSTS, Google sign-in and the proxy headers (section 5). This needs a deployment.
+- Detection on (B1), and every AI provider path (B3).
+- A person repeating the checks by hand.

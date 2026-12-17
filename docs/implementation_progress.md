@@ -179,11 +179,11 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 | Q7 | **AI consent for matching and "Suggest details" when Gemini is on (privacy Q7).** A design decision. | The approved design sends public data to the cloud without a per-use consent. |
 | — | **Push and merge.** | PR #1 stays unmerged; `main` is unchanged. The section 3b commits are local only. |
 
-**Requires the owner's manual browser verification**
+**Requires a person, other browsers or real devices**
 | ID | Blocker | Effect |
 |---|---|---|
-| U2/U4 | Session cookie and sign-in link in a real browser (`docs/live_verification.md`). | Not verified. |
-| UI | The Batch 6 redesign: layout, colours, breakpoints (1024, 768, 480 px), reduced motion, the photo outlines. Only AppTest has checked the pages. | Visual quality is unverified. |
+| U2/U4 | Session cookie and sign-in link: checked locally in headless Chrome 158 on 2026-12-17 (section 3c). | Not checked by a person, in another browser, or in production. |
+| UI | The Batch 6 redesign: one automated Chrome run at five widths, 200 % zoom, keyboard only and reduced motion (section 3c). | Firefox, Safari, real phones, touch and screen readers are unchecked. Detection outlines need B1. |
 
 **Requires external credentials or a deployment**
 | ID | Blocker | Effect |
@@ -216,6 +216,26 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 - **Production readiness:** `docs/deployment_readiness.md` section 1 now covers CORS (off by design), the Origin guard, API docs off in production, the probes, startup validation, shutdown, and logging. Logging gap: the app's own warnings have no configured handler, so D-10 now asks for a `--log-config` file.
 - **Product audit:** account deletion and export (Q2), consent for cloud AI (Q7), retention (Q1/B6) and live AI (B3) stay owner decisions. Sign-in stays without a rate limit, for the reason given in `docs/security.md`. The notification lifecycle (create, list, mark read, mark all read) is complete except retention, which is B6.
 
+## 3c. Browser validation (2026-12-17)
+
+- **Push:** `bbf2b83..438ca20` was pushed to `origin/phase-11` as a fast-forward, after a fetch showed no divergence.
+- **Run:** W-1 to W-10, the page checks and L-1 to L-5 in headless Chrome 158, against the emulators. Five accounts each had their own browser context. Chrome was driven by a scratch script outside the repository; no new dependency.
+- **Results:** every workflow passed. W-5 passed with detection off; detection on is blocked by B1. Details are in `docs/browser_test_plan.md`, section 6.
+- **Defects fixed (D-1 to D-13 in that section):**
+  - The dev form's CSP blocked the sign-in redirect (`9b7ba6b`).
+  - Streamlit took about 2.3 s per request to reach `localhost` over IPv6 first (`4aff3b8`).
+  - The rest are in `e9938e8`:
+    - sign-in and sign-out opened a new tab;
+    - button labels were unreadable;
+    - the colour filter added by smart search was not explained;
+    - labels were cut off on the report and My posts pages;
+    - the "Suggest details" notice appeared away from its button;
+    - another user's chat said "item" instead of "conversation";
+    - the Privacy page did not state the missing account deletion and data export;
+    - narrow layouts: the collapsed-sidebar button covered the breadcrumb, stat labels ran out of their cards, and columns did not stack while the sidebar was open.
+
+  Each fix has a regression test.
+
 ## 4. Remaining work (not blocked)
 
 None that can be done without one of the items in section 3. Minor known gaps are listed in
@@ -223,7 +243,7 @@ None that can be done without one of the items in section 3. Minor known gaps ar
 
 ## 5. Exact next task
 
-The owner decides B1 (`docs/yolox_licence_review.md`, section 5), so V0 and the V6 measurements can run. The other owner decisions are in `docs/pending_decisions.md`. The manual browser checks are in `docs/browser_test_plan.md`.
+The owner decides B1 (`docs/yolox_licence_review.md`, section 5), so V0 and the V6 measurements can run. The other owner decisions are in `docs/pending_decisions.md`. The browser results, and what a person still has to repeat, are in `docs/browser_test_plan.md`, section 6.
 
 ## 6. Finalization audit (2026-12-17)
 

@@ -34,7 +34,7 @@ the uncommitted A2 and A3 documentation changes.
 | Area | Implemented | Partial | Open | N/A |
 |---|---|---|---|---|
 | 1. Authentication | 8 | 2 | 0 | 1 |
-| 2. Session cookies | 4 | 0 | 2 | 0 |
+| 2. Session cookies | 4 | 1 | 1 | 0 |
 | 3. CSRF and Origin checks | 6 | 1 | 0 | 0 |
 | 4. Authorization | 6 | 0 | 0 | 0 |
 | 5. Private resources answer 404 | 5 | 0 | 0 | 0 |
@@ -48,7 +48,7 @@ the uncommitted A2 and A3 documentation changes.
 | 13. Logging and telemetry | 3 | 0 | 1 | 0 |
 | 14. AI prompt injection and AI privacy | 7 | 1 | 0 | 0 |
 | 15. Dependency security | 3 | 2 | 1 | 0 |
-| **Total** | **72** | **12** | **4** | **2** |
+| **Total** | **72** | **13** | **3** | **2** |
 
 ## 1. Authentication
 
@@ -78,7 +78,7 @@ Architecture sections 4 and 5.1 (OWASP A07; Session Management cheat sheet).
 | SC-2 | Cookie values are checked (characters and length) before `Set-Cookie`, never escaped. Clearing a cookie repeats its attributes so the browser really replaces it. | Implemented | `src/findback_backend/auth/cookies.py` (`MAX_COOKIE_VALUE_CHARS`, `clear_cookie`); `tests/backend/unit/auth/test_cookies.py::test_unsafe_cookie_values_are_refused`, `::test_clearing_the_session_cookie_repeats_its_attributes` |
 | SC-3 | The session lifetime (5 days by default) must stay within Firebase's limits of 5 minutes to 14 days. The OAuth cookie lives 10 minutes on the auth path only. | Implemented | `src/findback_backend/settings.py`; `tests/backend/unit/test_settings.py::test_session_ttl_must_be_within_firebase_limits`; `tests/backend/unit/auth/test_cookies.py::test_oauth_cookie_attributes` |
 | SC-4 | The frontend reads exactly one cookie name per environment and, in production, refuses a plain `http` backend. | Implemented | `src/findback_frontend/session.py`; `tests/frontend/test_session_cookie.py::test_production_ignores_a_plain_cookie`, `::test_production_refuses_a_plain_http_backend` |
-| SC-5 | Streamlit reads the cookie in a real browser (U2) and the sign-in link button works (U4). | Open: a manual browser check (C1) is still needed | Known issue "Streamlit questions U2 and U4 still need a manual browser check" |
+| SC-5 | Streamlit reads the cookie in a real browser (U2) and the sign-in link button works (U4). | Partial: passed locally in headless Chrome 158 on 2026-12-17 after two fixes (the dev form's CSP `form-action` now allows the frontend origin; same-tab sign-in links). Production over HTTPS is not verified | Known issue "Streamlit questions U2 and U4: checked locally in Chrome only"; `docs/browser_test_plan.md` W-1; `tests/backend/api/test_dev_login.py::test_the_page_lets_the_sign_in_redirect_reach_the_frontend_and_nothing_else` |
 | SC-6 | HTTPS, HSTS and the single-host reverse proxy that the `__Host-` cookie needs in production. | Open: deployment is deferred (D7) | Known issue "Production needs the backend and Streamlit on one host" |
 
 ## 3. CSRF and Origin checks

@@ -61,7 +61,7 @@ That shows the check itself is ready and safe to run. **It does not show that th
 - **The Google OAuth client secret.** In L7, Google may have rejected the made-up code before checking the secret.
 - **Real browser cookies over HTTPS,** including the `__Host-` session cookie.
 - **The whole app against real Firebase** (the live run of L9).
-- **Streamlit reading the session cookie, and its sign-in link** (U2 and U4): no automated browser test exists (no Playwright, Phase 11 decision). Use the manual check below.
+- **Streamlit reading the session cookie, and its sign-in link** (U2 and U4) **in production.** Locally the check below passed on 2026-12-17 in headless Chrome 158, driven by a scratch script (`docs/browser_test_plan.md`, section 6, W-1), after two fixes: the dev form's CSP now lets its redirect reach the frontend, and the sign-in and sign-out links open in the same tab. No other browser has been tried, and a person has not repeated the check.
 - **The production cookie behind one host.** The frontend now reads `__Host-findback_session` when `FINDBACK_ENV=prod` (Phase 11), but no deployment exists yet to check it in a browser (D7).
 
 ## Manual browser check for U2 and U4 (local emulators)
