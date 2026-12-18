@@ -12,6 +12,10 @@
 #   -DetectorModel D:\models\object_detection_yolox_2022nov.onnx
 #                                   object detection with the approved YOLOX-S file
 # Without them, local AI and detection are off and everything else still works.
+#
+# Before starting, the script checks Java (needed by the emulators), the ports and, when a
+# model is named, whether Ollama answers and has it. It never downloads anything.
+# Stop with Ctrl+C in this window: the API and the emulators stop together.
 param(
     [string]$Python = "$env:USERPROFILE\.venvs\findback-python\Scripts\python.exe",
     [string]$Node = "D:\nodejs\node.exe",
@@ -31,6 +35,14 @@ foreach ($path in @($Python, $Node, $FirebaseCli)) {
     if (-not (Test-Path $path)) { throw "Not found: $path" }
 }
 if (Test-Path ".env") { throw ".env found: the demo backend must not read it. Move it away first." }
+if (-not (Get-Command java -ErrorAction SilentlyContinue)) {
+    throw "Java not found: the Firebase emulators need Java 11 or later on the PATH (see docs/local_setup.md)."
+}
+foreach ($busy in @($Port, 8080, 9099)) {
+    if (Get-NetTCPConnection -LocalPort $busy -State Listen -ErrorAction SilentlyContinue) {
+        throw "Port $busy is already in use: another FindBack backend or emulator is probably still running. Close its window (Ctrl+C) and try again."
+    }
+}
 
 $project = "demo-findback-dev"
 $env:FINDBACK_ENV = "dev"
@@ -54,6 +66,19 @@ foreach ($name in @(
 }
 if ($OllamaTextModel -or $OllamaVisionModel) {
     $env:FINDBACK_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+    # A check only: the backend starts either way, and AI features answer "unavailable"
+    # until Ollama runs (no restart needed once it does).
+    try {
+        $tags = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 3 -NoProxy
+        $installed = @($tags.models | ForEach-Object { $_.name })
+        foreach ($wanted in @($OllamaTextModel, $OllamaVisionModel)) {
+            if ($wanted -and ($installed -notcontains $wanted)) {
+                Write-Warning "Ollama does not have $wanted. The approved models are qwen2.5:1.5b (text) and qwen3-vl:2b-instruct (photos); install one once with 'ollama pull <name>' (docs/local_setup.md)."
+            }
+        }
+    } catch {
+        Write-Warning "Ollama does not answer on 127.0.0.1:11434. Start it (tray icon, or 'ollama serve'). Until then the AI features say 'unavailable'; everything else works."
+    }
     if ($OllamaTextModel) {
         $env:FINDBACK_OLLAMA_TEXT_MODEL = $OllamaTextModel
         Write-Host "Local AI (text): Ollama model $OllamaTextModel on 127.0.0.1 (see Diagnostics)."
@@ -81,4 +106,6 @@ if (Test-Path $LoopbackGuard) {
 
 $api = "`"$Python`" -m uvicorn findback_backend.main:create_app --factory --host 127.0.0.1 --port $Port --no-proxy-headers"
 Write-Host "Starting emulators ($project) and the API on http://localhost:$Port ..."
+Write-Host "When 'Uvicorn running' appears, start the app in a second window: pwsh -NoProfile -File scripts\run_frontend.ps1"
+Write-Host "Optional demo posts, in a third window: python scripts\seed_demo_data.py. Stop with Ctrl+C."
 & $Node $FirebaseCli emulators:exec --only "firestore,auth" --project $project $api
