@@ -212,6 +212,9 @@ def test_people_and_status_lines() -> None:
     blocked_by_them = ChatView.model_validate(chat("x", status="blocked", blockedBy="u2"))
     assert "You blocked" in chats_view.status_line(blocked_by_me, finder)
     assert "was blocked" in chats_view.status_line(blocked_by_them, finder)
+    left = ChatView.model_validate(chat("x", status="blocked", blockedBy="deleted-account"))
+    assert chats_view.status_line(left, finder) == chats_view.ACCOUNT_DELETED
+    assert "deleted their account" in chats_view.ACCOUNT_DELETED
 
 
 # --- the page --------------------------------------------------------------------------------

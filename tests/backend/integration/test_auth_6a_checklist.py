@@ -90,6 +90,9 @@ class RecordingAuth:
     def revoke_refresh_tokens(self, uid: str) -> None:
         self.real.revoke_refresh_tokens(uid)
 
+    def delete_user(self, uid: str) -> None:
+        self.real.delete_user(uid)
+
 
 class AfterSignIn:
     """A server clock set ``seconds`` after the ``auth_time`` Firebase just issued.

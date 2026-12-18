@@ -182,11 +182,11 @@ the account and key in use. This project has not reviewed them (Q3).
 |---|---|---|---|
 | Item and its private details | Until the owner deletes the item | `DELETE /items/{id}` removes both in one transaction | `tests/backend/integration/test_items_persistence.py::test_delete_removes_item_and_secret_but_leaves_claims_and_chats` |
 | Published thumbnail | As long as the item | With the item | As above |
-| Claims, chats, messages, notifications | **Indefinitely** | **No route deletes them.** They also stay after their item is deleted, with a copy of its title. | The route list in `src/findback_backend/api/routers/` has `DELETE` only for items; known issue "Deleting an item leaves its claims and chats" |
-| Abuse reports | Indefinitely | No route | `tests/backend/integration/test_idempotency_and_reports.py::test_report_is_stored_with_original_fields` |
-| Idempotency records (including message text and claim answers in the stored response) | Ignored after 24 hours, but **kept** until the key is reused or a Firestore TTL policy deletes them. **No TTL policy is configured.** | Not by users | `src/findback_backend/services/idempotency.py` (`RECORD_TTL_MS`); `tests/backend/integration/test_idempotency_and_reports.py::test_expired_record_is_ignored`; known issue "Idempotency records keep personal data for a while" |
+| Claims, chats, messages, notifications | **Indefinitely** while the account exists | Deleting one item leaves them, with a copy of its title (D4). Deleting the account (`POST /me/delete`, AD1) deletes the user's notifications and pending claims, and anonymises their decided claims (answers cleared), chats (an open chat is closed for good) and sent messages (text kept for the other person) | `tests/backend/integration/test_account_sessions.py::test_deletion_removes_her_data_and_keeps_the_others_side`; known issue "Deleting an item leaves its claims and chats" |
+| Abuse reports | Indefinitely | No route deletes them. Account deletion replaces the reporter's ID with `deleted-account` | `tests/backend/integration/test_idempotency_and_reports.py::test_report_is_stored_with_original_fields` |
+| Idempotency records (including message text and claim answers in the stored response) | Ignored after 24 hours, but **kept** until the key is reused or a Firestore TTL policy deletes them. **No TTL policy is configured.** | Account deletion deletes the user's records | `src/findback_backend/services/idempotency.py` (`RECORD_TTL_MS`); `tests/backend/integration/test_idempotency_and_reports.py::test_expired_record_is_ignored`; known issue "Idempotency records keep personal data for a while" |
 | Used logout tickets (`authTickets`) | Indefinitely; no TTL is configured | Not by users | `src/findback_backend/services/auth_tickets.py` |
-| The user's account | Firebase Authentication keeps it | **No account-deletion or data-export feature exists** | The route list (`src/findback_backend/api/routers/`) |
+| The user's account | Until the user deletes it | `POST /me/delete` (Privacy page, "Your data", typed confirmation): sessions revoked first, then the data steps above, then the Firebase Auth user. `GET /me/export` downloads a JSON copy first. Other people's messages are not in the export | `tests/backend/integration/test_account_sessions.py`; `tests/backend/api/test_account.py` |
 | Local demo data | Lost when the emulators stop: `firebase.json` configures no import or export | n/a | `firebase.json`; `docs/demo.md` |
 
 Retention periods for everything marked "Indefinitely" are **Undecided** (Q1).
@@ -237,9 +237,10 @@ gained one sentence on object detection):
 - Privacy page: "It is sent to the FindBack server only"; "Originals never stored"; "No account
   IDs in public"; "Private content … is never sent to a cloud AI"; the consent sentence; the demo
   limits.
-- Privacy page, `ACCOUNT_LIMITS` (added 2026-12-17 after the browser run): own posts can be
-  edited or deleted, claims and chats about a deleted post stay, and account deletion and data
-  export are not available. This matches section 6 and promises nothing (Q2).
+- Privacy page, `ACCOUNT_LIMITS` (updated 2026-12-18, AD1): own posts can be edited or deleted,
+  claims and chats about a deleted post stay, and "Your data" offers the export and the account
+  deletion. The deletion warning (`DELETE_TEXT`) states what is deleted, what stays for the other
+  person without the user's name, and that it cannot be undone. This matches section 6.
 - Browse page and API client: "Without this box the text never leaves the FindBack server". This
   is true with no local AI or with Ollama on loopback (the default, and what
   `scripts/run_backend.ps1 -OllamaTextModel` sets). If Ollama is allowed on another machine in a
@@ -265,7 +266,7 @@ Each limit is described in `docs/known_issues.md`:
 | ID | Question | Why it is open |
 |---|---|---|
 | Q1 | How long may claims, chats, messages, notifications, reports, idempotency records and used logout tickets be kept? | No retention period is defined, and no Firestore TTL policy is configured (a deployment task). |
-| Q2 | Should users be able to delete their account and data, or export them? | No such feature exists. |
+| Q2 | Should users be able to delete their account and data, or export them? | **Decided 2026-12-18: option (c).** Built as AD1 (export and deletion). |
 | Q3 | What do Google's terms allow for Gemini requests: logging, retention, use for training? | Not reviewed. It depends on the account and key used. |
 | Q4 | What does Firebase Authentication keep about each user, and for how long? | Handled by Google and not reviewed here. |
 | Q5 | May the frontend wording in section 8 be corrected? | *Resolved 2026-12-17:* corrected as suggested in section 8. |

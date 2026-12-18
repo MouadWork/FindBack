@@ -22,6 +22,7 @@ from findback_backend.ai.router import AIProviders, AIRouters
 from findback_backend.domain.clock import Clock, SystemClock
 from findback_backend.repositories.firestore_client import build_client
 from findback_backend.security.tokens import TokenSigner
+from findback_backend.services.account import AccountService
 from findback_backend.services.auth_tickets import AuthTicketService, TicketConsumer
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
@@ -73,6 +74,8 @@ class Services(Protocol):
     def auth_tickets(self) -> TicketConsumer: ...
     @property
     def diagnostics(self) -> DiagnosticsService: ...
+    @property
+    def account(self) -> AccountService: ...
 
     def ping(self) -> None:
         """Raise if Firestore cannot be reached (used by ``GET /ready``)."""
@@ -97,6 +100,7 @@ class _Built:
         self.matches = MatchService(client, ai)
         self.safety = SafetyService(client, ai)
         self.auth_tickets = AuthTicketService(client, clock)
+        self.account = AccountService(client, clock)
 
 
 class ServiceContainer:
@@ -197,6 +201,10 @@ class ServiceContainer:
     @property
     def auth_tickets(self) -> AuthTicketService:
         return self._get().auth_tickets
+
+    @property
+    def account(self) -> AccountService:
+        return self._get().account
 
     @property
     def diagnostics(self) -> DiagnosticsService:

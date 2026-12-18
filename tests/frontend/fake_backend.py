@@ -152,6 +152,7 @@ class FakeBackend:
             "source": "LOCAL_SERVER",
         }
     )
+    deleted_account: bool = False  # set by ``POST /me/delete``
     requests: list[httpx.Request] = field(default_factory=list)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -209,6 +210,21 @@ class FakeBackend:
             return httpx.Response(200, json={"thumbnailDataUrl": THUMB, "approvalToken": "ok-1"})
         if key == "POST /auth/logout":
             return httpx.Response(200, json={"ticket": "ticket-1"})
+        if key == "GET /me/export":
+            return httpx.Response(
+                200,
+                json={
+                    "exportedAt": 1_765_200_000_000,
+                    "profile": {"uid": "u1", "displayName": self.user},
+                    "items": [e for e in self.items if self.mine is None or e["id"] in self.mine],
+                    "claimsMade": self.my_claims,
+                },
+            )
+        if key == "POST /me/delete":
+            if json.loads(request.content) != {"confirmation": "DELETE"}:
+                return error(422, "invalid_request")
+            self.deleted_account = True
+            return httpx.Response(200, json={"ticket": "ticket-del", "itemsDeleted": 2})
         if key == "GET /me/items":
             own = [e for e in self.items if self.mine is None or e["id"] in self.mine]
             return httpx.Response(200, json={"items": own})

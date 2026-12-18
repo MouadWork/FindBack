@@ -141,6 +141,8 @@ Columns:
 | GET | `/api/v1/ready` | all | public | no | no | no | 200 |
 | GET | `/api/v1/me` | all | sign-in | no | no | no | 200 |
 | GET | `/api/v1/me/items` | all | sign-in | no | no | no | 200 |
+| GET | `/api/v1/me/export` | all | sign-in | no | no | no | 200 |
+| POST | `/api/v1/me/delete` | all | sign-in | no | yes | no | 200 |
 | GET | `/api/v1/items` | all | public | no | no | no | 200 |
 | POST | `/api/v1/items` | all | sign-in | no | yes | yes | 201 |
 | GET | `/api/v1/items/{item_id}` | all | public | no | no | no | 200 |
@@ -203,6 +205,42 @@ apply everywhere:
 |---|---|---|
 | `GET /me` | `{uid, displayName}` | The display name is cleaned so it never contains an email address. |
 | `GET /me/items` | `{items: ItemPublic[]}` | The caller's own items |
+| `GET /me/export` | `AccountExport` | Everything stored about the caller, as JSON (amendment AD1). See below. |
+| `POST /me/delete` | `AccountDeleteResponse` | Deletes the caller's account (amendment AD1). See below. |
+
+Contracts are in `src/findback_contracts/account.py`; the service is
+`src/findback_backend/services/account.py`.
+
+**`GET /me/export`** returns `{format: "findback-account-export", version: 1, exportedAt,
+profile, items, itemSecrets, claimsMade, chats, notifications, reportsFiled}`:
+- `items` and `itemSecrets`: the caller's posts and their private proof notes.
+- `claimsMade`: the claims the caller made, with the caller's answers.
+- `chats`: every chat the caller takes part in, each with `myMessages`, the messages the
+  caller sent. The other person's messages are their data and are not included.
+- `notifications`: all of them, not only the newest 100 that the notifications page lists.
+- `reportsFiled`: the reports the caller filed. Reports are otherwise never readable.
+
+**`POST /me/delete`** takes `{"confirmation": "DELETE"}`. Any other value, or a missing
+field, is `422 invalid_request` and nothing changes. The steps:
+1. Every session of the caller is revoked. If Firebase Auth cannot answer, the answer is
+   `503` and nothing is deleted.
+2. Deleted: the caller's posts with their proof notes and photos, their pending claims and
+   the "claim received" notice the finder got for each, their notifications, and the saved
+   replies to their requests (`idempotencyRecords`).
+3. Kept for the other person, with the caller's ID replaced by `deleted-account` and the name
+   by "Deleted account":
+   - decided claims (answers cleared);
+   - chats (an open chat becomes `blocked` with `blockedBy: "deleted-account"`, for good);
+   - the messages the caller sent (the text stays);
+   - claims others made on the caller's posts;
+   - reports the caller filed.
+4. The Firebase sign-in record is deleted.
+5. The answer carries a logout `ticket`, used with `GET /auth/logout/complete` exactly as after
+   `POST /auth/logout`, plus counts of what was deleted and anonymised.
+
+Every step can be repeated. If step 2 or 4 fails (`503`), the caller is already signed out;
+signing in again and repeating the deletion completes it. A session that claims the reserved
+ID `deleted-account` is refused.
 
 ### 3.3 Items and item secrets
 

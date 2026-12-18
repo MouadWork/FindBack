@@ -49,6 +49,7 @@ def test_policy_modules_exist() -> None:
         "reports",
         "notifications",
         "matches",
+        "account",
     }
     assert names == expected
 

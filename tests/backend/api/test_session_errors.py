@@ -55,6 +55,9 @@ class OneAnswer:
     def revoke_refresh_tokens(self, uid: str) -> None:
         raise AssertionError(f"no session is revoked by a data request: {uid}")
 
+    def delete_user(self, uid: str) -> None:
+        raise AssertionError(f"no user is deleted by a data request: {uid}")
+
 
 def client_for(answer: Mapping[str, Any] | Exception) -> tuple[TestClient, OneAnswer]:
     auth = OneAnswer(answer)

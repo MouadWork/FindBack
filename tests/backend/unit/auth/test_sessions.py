@@ -95,6 +95,9 @@ class FakeAuth:
     def revoke_refresh_tokens(self, uid: str) -> None:
         self.calls.append(("revoke", uid))
 
+    def delete_user(self, uid: str) -> None:
+        self.calls.append(("delete", uid))
+
 
 def verifier(auth: FakeAuth, *, ids: bool = False, now_ms: int = START_MS) -> SessionVerifier:
     return SessionVerifier(auth, accept_id_tokens=ids, clock=FakeClock(now_ms))
@@ -247,6 +250,7 @@ def test_expired_session_accepted_by_firebase_is_still_refused() -> None:
         {"sub": "u" * 129, "uid": "u" * 129},
         {"uid": "u2"},
         {"uid": ...},
+        {"uid": "deleted-account", "sub": "deleted-account"},  # reserved (AD1)
     ],
 )
 def test_invalid_claims_are_refused(changes: dict[str, Any]) -> None:
@@ -762,5 +766,58 @@ def test_other_revocation_errors_are_not_treated_as_done(
         with pytest.raises(Exception) as info:  # noqa: PT011 (each case checked below)
             adapter.revoke_refresh_tokens("u1")
         assert not isinstance(info.value, SessionRejectedError)
+    finally:
+        adapter.close()
+
+
+# --- account deletion (amendment AD1) --------------------------------------------------
+
+
+def test_issuer_deletes_the_sign_in_record() -> None:
+    auth = FakeAuth(SessionRejectedError("x"))
+    issuer(auth).delete_user("u1")
+    assert auth.calls == [("delete", "u1")]
+
+
+def delete_adapter(
+    monkeypatch: pytest.MonkeyPatch, answer: object
+) -> tuple[FirebaseAdminAuth, Revoker]:
+    monkeypatch.delenv(AUTH_EMULATOR_VAR, raising=False)
+    deleter = Revoker(answer)
+    monkeypatch.setattr(firebase_auth, "delete_user", deleter)
+    return FirebaseAdminAuth("findback-campus-prod", uses_emulator=False), deleter
+
+
+def test_adapter_deletes_through_its_own_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter, deleter = delete_adapter(monkeypatch, None)
+    try:
+        adapter.delete_user("u1")
+        ((uid, kwargs),) = deleter.calls
+        assert uid == "u1"
+        assert kwargs["app"].name.startswith("findback-auth-")
+    finally:
+        adapter.close()
+
+
+def test_deleting_a_user_already_gone_is_done(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A repeated deletion (after a failure in a later step) must be able to finish.
+    adapter, deleter = delete_adapter(
+        monkeypatch, make_error(firebase_auth.UserNotFoundError, "deleted")
+    )
+    try:
+        adapter.delete_user("u1")
+        assert len(deleter.calls) == 1
+    finally:
+        adapter.close()
+
+
+@pytest.mark.parametrize("error", UNAVAILABLE, ids=lambda e: type(e).__name__)
+def test_outage_while_deleting_is_unavailable(
+    error: Exception, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter, _ = delete_adapter(monkeypatch, error)
+    try:
+        with pytest.raises(AuthUnavailableError):
+            adapter.delete_user("u1")
     finally:
         adapter.close()

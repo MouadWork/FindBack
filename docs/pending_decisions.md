@@ -33,7 +33,10 @@ No retention period is configured, and none may be invented.
 
 ## Q2: account deletion and export (privacy Q2)
 
-No such feature exists.
+**Decided 2026-12-18: option (c).** Built as amendment AD1 (`docs/architecture.md`): `GET /me/export`
+and `POST /me/delete`, on the Privacy page under "Your data", with a typed confirmation. Tested
+against the Firestore and Auth emulators. What it does not cover is in `docs/known_issues.md`
+("Account deletion: what it does not cover"). The options as they were presented:
 
 **Options**
 - **(a)** Nothing. Document a manual request process through the course staff.

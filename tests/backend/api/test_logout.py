@@ -19,6 +19,7 @@ from findback_backend.auth.sessions import AuthUnavailableError, SessionIssuer
 from findback_backend.domain.actor import Actor
 from findback_backend.main import create_app
 from findback_backend.security.tokens import TokenPurpose, TokenSigner
+from findback_backend.services.account import AccountService
 from findback_backend.services.chats import ChatService
 from findback_backend.services.claims import ClaimService
 from findback_backend.services.diagnostics import DiagnosticsService
@@ -109,6 +110,10 @@ class TicketServices:
 
     @property
     def diagnostics(self) -> DiagnosticsService:
+        return self._unused()  # type: ignore[no-any-return]
+
+    @property
+    def account(self) -> AccountService:
         return self._unused()  # type: ignore[no-any-return]
 
     def ping(self) -> None:

@@ -290,7 +290,7 @@ def report_to_doc(report: Report) -> dict[str, Any]:
 
 
 def report_from_doc(doc_id: str, data: Document | None) -> Report | None:
-    """Used only by tests: nothing in the app reads reports (original rules)."""
+    """For the reporter's own data export only (AD1): reports are otherwise never read."""
 
     def build(d: Document) -> Report:
         return Report(

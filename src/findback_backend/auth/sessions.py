@@ -51,6 +51,7 @@ from findback_backend.settings import (
     Environment,
     Settings,
 )
+from findback_contracts.account import DELETED_ACCOUNT_UID
 
 logger = logging.getLogger("findback.auth")
 
@@ -111,6 +112,13 @@ class FirebaseAuth(Protocol):
 
     def revoke_refresh_tokens(self, uid: str) -> None:
         """Make every session of ``uid`` fail ``check_revoked`` (section 5.4, A1)."""
+        ...
+
+    def delete_user(self, uid: str) -> None:
+        """Delete the Firebase Auth user (account deletion, amendment AD1).
+
+        A user who no longer exists is not an error: deletion can be retried.
+        """
         ...
 
 
@@ -181,6 +189,16 @@ class FirebaseAdminAuth:
             # D8-4: the user was deleted after the session check; no session is left.
             logger.info("revocation: the user no longer exists")
 
+    def delete_user(self, uid: str) -> None:
+        app = self._checked_app()
+        try:
+            self._call(
+                lambda: firebase_auth.delete_user(uid, app=app),  # type: ignore[no-untyped-call]
+                rejected=(firebase_auth.UserNotFoundError,),
+            )
+        except SessionRejectedError:
+            logger.info("account deletion: the user no longer exists")
+
     def close(self) -> None:
         with self._lock:
             app, self._app = self._app, None
@@ -232,6 +250,8 @@ def claims_problem(claims: Mapping[str, Any], now_ms: int) -> str | None:
         return "sub"
     if uid != subject:
         return "uid"
+    if uid == DELETED_ACCOUNT_UID:
+        return "reserved uid"
     exp, iat, auth_time = claims.get("exp"), claims.get("iat"), claims.get("auth_time")
     if not (_is_int(exp) and _is_int(iat) and _is_int(auth_time)):
         return "time claims"
@@ -342,6 +362,10 @@ class SessionIssuer:
         the same second survives, because ``validSince`` has one-second resolution.
         """
         self._auth.revoke_refresh_tokens(uid)
+
+    def delete_user(self, uid: str) -> None:
+        """Account deletion's last step: the sign-in record itself (amendment AD1)."""
+        self._auth.delete_user(uid)
 
 
 def firebase_admin_auth_for(settings: Settings) -> FirebaseAdminAuth:

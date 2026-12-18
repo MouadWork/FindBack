@@ -51,6 +51,23 @@ They are not deleted. A Firestore TTL policy on `expiresAt` is a deployment task
 milliseconds, which a TTL policy ignores, so the policy would never have deleted anything.
 Records written in the older form are still read, but a TTL policy will not remove them.
 
+### Account deletion: what it does not cover (amendment AD1, 2026-12-18)
+- **Not one transaction.** Firestore commits at most 500 writes at once, so the deletion
+  is a series of batches. Every step can be repeated: if one fails (`503`), the user is
+  already signed out, signs in again and repeats it.
+- **A request already running** when the sessions are revoked can still finish its write
+  after the sweep (for example a post sent from another tab in the same second). That post
+  would keep the old ID. Repeating the deletion removes it.
+- **Claims waiting on the deleted user's posts stay `pending`**, now with
+  `finderUid: "deleted-account"`, as after deleting a single item (D4). No one can decide
+  them any more.
+- **Notifications to other people** about the user's activity stay. They hold the item
+  title and IDs, never the user's name.
+- **Used logout tickets (`authTickets`)** are kept: they hold a hashed ticket ID, the user
+  ID and an expiry, and stop working after 60 seconds. A TTL policy removes them (Q1).
+- **Backups and logs** outside Firestore (for example a future deployment's backups) are
+  not touched. Their retention is a deployment decision (Q1/B6).
+
 ## Behaviour
 
 ### How signed-in requests are authenticated (decision P5-1, replaced in Phase 6)

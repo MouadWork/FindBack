@@ -206,6 +206,7 @@ WRITE_ROUTES = frozenset(
         ("POST", "/chats/{chat_id}/return"),
         ("POST", "/reports"),
         ("POST", "/photos/redact"),
+        ("POST", "/me/delete"),
     }
 )
 

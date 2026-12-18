@@ -9,9 +9,12 @@ from html import escape
 
 import streamlit as st
 
-from findback_frontend.session import config
+from findback_contracts.account import DELETE_CONFIRMATION
+from findback_frontend.api_client import ApiError, FindBackApi
+from findback_frontend.presentation import error_text
+from findback_frontend.session import config, open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import note, page_header, section, tile
+from findback_frontend.ui.components import auth_link, note, page_header, section, tile
 
 PHOTO_FLOW = (
     ("Step 1", icons.UPLOAD, "You add a photo", "It is sent to the FindBack server only."),
@@ -77,13 +80,34 @@ DEMO_LIMITS = (
     "accounts. Real Google sign-in needs separate approval. Local AI and object "
     "detection are on only if the person running the demo switched them on."
 )
-# A fact about the app, not a promise: no account deletion or data export exists yet
-# (owner decision Q2, docs/pending_decisions.md). Shown in every environment.
+# Owner decision Q2, option (c): export and deletion exist (amendment AD1). Shown in
+# every environment.
 ACCOUNT_LIMITS = (
     "You can edit or delete your own posts on My posts; claims and chats about a deleted "
-    "post stay with the people in them. Deleting your whole account or downloading a copy "
-    "of your data is not available in the app yet."
+    "post stay with the people in them. Under \u201cYour data\u201d below you can download "
+    "a copy of your data or delete your whole account."
 )
+EXPORT_TEXT = (
+    "A JSON file with everything FindBack stores about you: your posts and their private "
+    "details, the claims you made with your answers, your chats with the messages you sent, "
+    "your notifications and the reports you filed. Other people's messages are not "
+    "included: they belong to them."
+)
+EXPORT_STATE = "account-export-json"
+EXPORT_FILE = "findback-my-data.json"
+DELETE_TEXT = (
+    "This cannot be undone. Your posts, their photos and private details, your pending "
+    "claims and your notifications are deleted. Chats and decided claims you share with "
+    "someone else stay for them, without your name: your messages show as "
+    "\u201cDeleted account\u201d and an open chat is closed for good. You are signed out "
+    "everywhere. Download your data first if you want a copy."
+)
+DELETE_WORD_KEY = "account-delete-word"
+DELETE_TICKET_STATE = "account-delete-ticket"
+DELETE_LABEL = f"Type {DELETE_CONFIRMATION} to confirm"
+DELETE_DONE = "Your account was deleted. Finish signing out to clear this browser's session."
+SIGN_IN_FOR_DATA = "Sign in to download a copy of your data or delete your account."
+
 PRODUCTION_LIMITS = (
     "AI providers are switched on only with separate approval. Until then, each "
     "feature above works as described without them."
@@ -161,3 +185,65 @@ def render() -> None:
         )
         note(DEMO_LIMITS if config().dev_tools else PRODUCTION_LIMITS)
         note(ACCOUNT_LIMITS, icons.LOCK)
+    your_data()
+
+
+def your_data() -> None:
+    section("Your data", "Download a copy, or delete your account.")
+    ticket = st.session_state.get(DELETE_TICKET_STATE)
+    if isinstance(ticket, str):
+        st.success(DELETE_DONE, icon=":material/check_circle:")
+        auth_link("Finish signing out", config().logout_complete_url(ticket), icon=icons.LOGOUT)
+        return
+    with open_api() as api:
+        if not api.signed_in:
+            note(SIGN_IN_FOR_DATA, icons.LOCK)
+            return
+        left, right = st.columns(2, gap="large")
+        with left, st.container(key="fbpanel-export"):
+            export_panel(api)
+        with right, st.container(key="fbpanel-delete"):
+            delete_panel(api)
+
+
+def export_panel(api: FindBackApi) -> None:
+    st.markdown("**Download my data**")
+    st.caption(EXPORT_TEXT)
+    if st.button("Prepare my data", icon=":material/download:"):
+        try:
+            export = api.export_account()
+        except ApiError as error:
+            st.error(error_text(error))
+            return
+        st.session_state[EXPORT_STATE] = export.model_dump_json(indent=2)
+    prepared = st.session_state.get(EXPORT_STATE)
+    if isinstance(prepared, str):
+        st.download_button(
+            "Download my data (JSON)",
+            prepared,
+            file_name=EXPORT_FILE,
+            mime="application/json",
+            icon=":material/file_download:",
+            on_click="ignore",
+        )
+
+
+def delete_panel(api: FindBackApi) -> None:
+    st.markdown("**Delete my account**")
+    st.warning(DELETE_TEXT, icon=":material/warning:")
+    typed = st.text_input(DELETE_LABEL, key=DELETE_WORD_KEY, max_chars=len(DELETE_CONFIRMATION))
+    ready = typed == DELETE_CONFIRMATION
+    if st.button(
+        "Delete my account",
+        type="primary",
+        icon=":material/delete_forever:",
+        disabled=not ready,
+    ):
+        try:
+            deleted = api.delete_account()
+        except ApiError as error:
+            st.error(error_text(error))
+            return
+        st.session_state.pop(EXPORT_STATE, None)
+        st.session_state[DELETE_TICKET_STATE] = deleted.ticket
+        st.rerun()

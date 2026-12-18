@@ -1,10 +1,11 @@
-"""Allow/deny tables for messages, reports, notifications and matching."""
+"""Allow/deny tables for messages, reports, notifications, matching and the account."""
 
 from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
 
+from findback_backend.policies.account import can_delete_account, can_export_account
 from findback_backend.policies.decision import ALLOW, Decision, Deny, DenyReason
 from findback_backend.policies.matches import can_request_matches, is_match_candidate
 from findback_backend.policies.messages import (
@@ -161,6 +162,19 @@ CASES: list[tuple[str, Callable[[], Decision], Decision]] = [
         "matches_missing_source",
         lambda: can_request_matches(ANONYMOUS, None),
         Deny(U.NOT_FOUND, "matches.request.source_exists"),
+    ),
+    # account (AD1): own account only, and only signed in
+    ("account_export", lambda: can_export_account(FINDER), ALLOW),
+    (
+        "account_export_signed_out",
+        lambda: can_export_account(ANONYMOUS),
+        Deny(U.UNAUTHENTICATED, "account.export.signed_in"),
+    ),
+    ("account_delete", lambda: can_delete_account(FINDER), ALLOW),
+    (
+        "account_delete_signed_out",
+        lambda: can_delete_account(ANONYMOUS),
+        Deny(U.UNAUTHENTICATED, "account.delete.signed_in"),
     ),
 ]
 

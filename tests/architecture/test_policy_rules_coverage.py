@@ -257,6 +257,8 @@ NEW_RULES: dict[str, str] = {
     "notifications.mark_read.signed_in": "architecture section 7.5",
     "notifications.mark_read.recipient": "architecture sections 5.7 and 7.5",
     "matches.request.source_exists": "matching stays public (A2); missing source: 404",
+    "account.export.signed_in": "GET /me/export, own data only (AD1, owner decision Q2)",
+    "account.delete.signed_in": "POST /me/delete, own account only (AD1, owner decision Q2)",
 }
 
 

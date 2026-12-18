@@ -13,6 +13,12 @@ from urllib.parse import quote
 
 import httpx
 
+from findback_contracts.account import (
+    DELETE_CONFIRMATION,
+    AccountDeleteRequest,
+    AccountDeleteResponse,
+    AccountExport,
+)
 from findback_contracts.ai import (
     DescribePhotoRequest,
     DescribePhotoResponse,
@@ -203,6 +209,19 @@ class FindBackApi:
 
     def my_items(self) -> list[ItemPublic]:
         return self._model(ItemListResponse, "GET", "/me/items").items
+
+    def export_account(self) -> AccountExport:
+        """Everything the server stores about the signed-in user (``GET /me/export``)."""
+        return self._model(AccountExport, "GET", "/me/export")
+
+    def delete_account(self) -> AccountDeleteResponse:
+        """Delete the signed-in user's account; the answer's ticket ends the session.
+
+        Only call this after the user typed the confirmation word: the server checks it
+        again, and the deletion cannot be undone.
+        """
+        body = AccountDeleteRequest(confirmation=DELETE_CONFIRMATION).model_dump(mode="json")
+        return self._model(AccountDeleteResponse, "POST", "/me/delete", json=body)
 
     def ownership_questions(self, title: str, description: str) -> OwnershipQuestionsResponse:
         """Suggested ownership questions for a post, from its public title and description.

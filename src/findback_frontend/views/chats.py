@@ -15,6 +15,7 @@ from typing import Final
 
 import streamlit as st
 
+from findback_contracts.account import DELETED_ACCOUNT_UID
 from findback_contracts.ai import ScamCheckResponse
 from findback_contracts.auth import MeResponse
 from findback_contracts.chats import ChatView, MessageView
@@ -136,8 +137,13 @@ def people_of(chat: ChatView, me: MeResponse, claimant_names: dict[str, str]) ->
     return People(me.uid, "The finder", finder=False)
 
 
+ACCOUNT_DELETED = "The other person deleted their account. No more messages can be sent."
+
+
 def status_line(chat: ChatView, people: People) -> str:
     if chat.status is ChatStatus.BLOCKED:
+        if chat.blocked_by == DELETED_ACCOUNT_UID:
+            return ACCOUNT_DELETED
         if chat.blocked_by == people.me:
             return "You blocked this chat. No more messages can be sent."
         return "This chat was blocked. No more messages can be sent."

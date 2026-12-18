@@ -22,6 +22,8 @@ class FakeFirebase:
         self.created: list[tuple[str, int]] = []
         self.revoked: list[str] = []
         self.revoke_failure: Exception | None = None
+        self.deleted: list[str] = []
+        self.delete_failure: Exception | None = None
 
     @property
     def uses_emulator(self) -> bool:
@@ -55,3 +57,8 @@ class FakeFirebase:
         self.revoked.append(uid)
         if self.revoke_failure is not None:
             raise self.revoke_failure
+
+    def delete_user(self, uid: str) -> None:
+        if self.delete_failure is not None:
+            raise self.delete_failure
+        self.deleted.append(uid)
