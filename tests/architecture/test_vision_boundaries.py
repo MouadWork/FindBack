@@ -152,11 +152,19 @@ def test_services_never_build_or_load_a_detector_themselves() -> None:
     assert container.read_text(encoding="utf-8").count("build_detector(settings)") == 1
 
 
-def test_diagnostics_only_ask_which_detector_is_configured() -> None:
-    """The diagnostics build the detector from the settings and never call it."""
+def test_diagnostics_only_look_at_the_detector_the_app_built() -> None:
+    """The diagnostics are given the container's detector and never call it.
+
+    Owner decision D13 (2026-12-18): before, they built a detector from the settings on
+    every report, reading, hashing and loading the model file again. Now they cannot
+    reach the factory at all, so no report can open, hash or load a model file; the
+    checksum check stays in ``build_detector``, called once by the container.
+    """
     vision = {m for m in _imports(DIAGNOSTICS) if m.startswith("findback_backend.vision")}
-    assert vision == {"findback_backend.vision.factory", "findback_backend.vision.null"}
+    assert vision == {"findback_backend.vision.base", "findback_backend.vision.null"}
     source = DIAGNOSTICS.read_text(encoding="utf-8")
+    assert "build_detector" not in source
+    assert "detector_from_file" not in source
     assert ".detect(" not in source
     assert "Image" not in source  # no picture is ever opened
 

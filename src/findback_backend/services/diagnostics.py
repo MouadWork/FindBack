@@ -6,7 +6,10 @@ Firestore read (the ``/ready`` probe):
 
 * no AI model is ever run. "Available" means built and ready: for the local provider,
   its server answered and lists every configured model (``LocalProvider.ready``);
-* the detector is built from the settings and asked nothing: it never sees an image;
+* the detector is the one the app built at startup, and it is asked nothing: it never
+  sees an image. (Until 2026-12-18 each report built a new one from the settings, reading,
+  hashing and loading the 36 MB model again, about 320 ms per request; it could also
+  disagree with the detector actually in use if the file changed after startup.)
 * failures are reduced to a status. No exception text, key, project ID, host, model
   name or environment value leaves this module, and none is logged.
 """
@@ -15,7 +18,7 @@ import logging
 from collections.abc import Callable
 
 from findback_backend.settings import Settings
-from findback_backend.vision.factory import build_detector
+from findback_backend.vision.base import ObjectDetector
 from findback_backend.vision.null import NullDetector
 from findback_contracts.enums import DetectorStatus, FirestoreStatus, ProviderStatus
 from findback_contracts.ops import DiagnosticsResponse
@@ -41,9 +44,9 @@ def cloud_ai_configured(settings: Settings) -> bool:
     return settings.ai_providers_active and key is not None and bool(key.get_secret_value().strip())
 
 
-def detector_status(settings: Settings) -> DetectorStatus:
-    """The detector the settings select. It is built (a file check), never run."""
-    if isinstance(build_detector(settings), NullDetector):
+def detector_status(detector: ObjectDetector) -> DetectorStatus:
+    """The app's own detector, which is never run here."""
+    if isinstance(detector, NullDetector):
         return DetectorStatus.UNAVAILABLE
     return DetectorStatus.AVAILABLE
 
@@ -58,9 +61,11 @@ class DiagnosticsService:
         local_ai_built: bool,
         cloud_ai_built: bool,
         ping: Callable[[], None],
+        detector: ObjectDetector,
         local_ai_ready: Callable[[], bool] | None = None,
     ) -> None:
         self._settings = settings
+        self._detector = detector
         self._local_ai_built = local_ai_built
         self._local_ai_ready = local_ai_ready
         self._cloud_ai_built = cloud_ai_built
@@ -90,5 +95,5 @@ class DiagnosticsService:
             cloud_ai=provider_status(
                 configured=cloud_ai_configured(settings), built=self._cloud_ai_built
             ),
-            detection=detector_status(settings),
+            detection=detector_status(self._detector),
         )

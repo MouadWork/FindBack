@@ -143,6 +143,7 @@ class ServiceContainer:
             local_ai_built=providers.local is not None,
             cloud_ai_built=providers.cloud is not None,
             ping=self.ping,
+            detector=self._detector,
             local_ai_ready=None if providers.local is None else providers.local.ready,
         )
         self._photos = PhotoService(self._signer, self._ai, self._detector)

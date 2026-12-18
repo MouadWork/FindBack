@@ -7,7 +7,8 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from findback_backend.services import diagnostics
+from findback_backend.ai.router import AIProviders
+from findback_backend.api.container import ServiceContainer
 from findback_backend.services.diagnostics import (
     DiagnosticsService,
     cloud_ai_configured,
@@ -17,6 +18,7 @@ from findback_backend.services.diagnostics import (
 )
 from findback_backend.settings import Environment, Settings
 from findback_backend.vision.base import ObjectDetector
+from findback_backend.vision.null import NullDetector, NullReason
 from findback_contracts.detections import DetectionResult
 from findback_contracts.enums import DetectorStatus, FirestoreStatus, ProviderStatus
 from tests._factories import PROJECT_BY_ENV
@@ -55,7 +57,11 @@ def service(
     ping: Any = ok,
 ) -> DiagnosticsService:
     return DiagnosticsService(
-        config or settings(), local_ai_built=local, cloud_ai_built=cloud, ping=ping
+        config or settings(),
+        local_ai_built=local,
+        cloud_ai_built=cloud,
+        ping=ping,
+        detector=NullDetector(NullReason.DISABLED),
     )
 
 
@@ -103,26 +109,37 @@ def test_the_test_profile_never_counts_ai_as_configured() -> None:
 # --- Detection ---------------------------------------------------------------------
 
 
-def test_detection_is_unavailable_when_disabled() -> None:
-    assert detector_status(settings()) is DetectorStatus.UNAVAILABLE
+@pytest.mark.parametrize("reason", list(NullReason))
+def test_detection_is_unavailable_for_every_null_detector(reason: NullReason) -> None:
+    assert detector_status(NullDetector(reason)) is DetectorStatus.UNAVAILABLE
 
 
-def test_detection_is_unavailable_without_the_model_file(tmp_path: Path) -> None:
-    config = settings(
-        detector_enabled=True,
-        detector_model_path=str(tmp_path / "missing.onnx"),
-        detector_model_sha256=SHA,
-    )
-    assert detector_status(config) is DetectorStatus.UNAVAILABLE
-
-
-def test_detection_is_unavailable_until_the_runtime_exists(tmp_path: Path) -> None:
+def test_the_container_reports_the_detector_it_built(tmp_path: Path) -> None:
     model = tmp_path / "model.onnx"
     model.write_bytes(b"not a real model")
     config = settings(
         detector_enabled=True, detector_model_path=str(model), detector_model_sha256=SHA
     )
-    assert detector_status(config) is DetectorStatus.UNAVAILABLE  # checksum does not match
+    container = ServiceContainer(config, ai_providers=AIProviders(local=None, cloud=None))
+    assert container.diagnostics.report().detection is DetectorStatus.UNAVAILABLE  # checksum
+
+
+def test_a_report_never_reads_the_model_file_again(tmp_path: Path) -> None:
+    """Phase 13: each report rebuilt the detector, re-reading the 36 MB model (about 320 ms).
+
+    Here the settings point to a file that does not exist, while the app runs a working
+    detector: a report built from the settings would say unavailable.
+    """
+    config = settings(
+        detector_enabled=True,
+        detector_model_path=str(tmp_path / "gone-since-startup.onnx"),
+        detector_model_sha256=SHA,
+    )
+    container = ServiceContainer(
+        config, ai_providers=AIProviders(local=None, cloud=None), detector=_RealDetector()
+    )
+    for _ in range(3):
+        assert container.diagnostics.report().detection is DetectorStatus.AVAILABLE
 
 
 class _RealDetector(ObjectDetector):
@@ -130,11 +147,8 @@ class _RealDetector(ObjectDetector):
         raise AssertionError("diagnostics must never run the detector")
 
 
-def test_a_real_detector_is_reported_available_without_being_run(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(diagnostics, "build_detector", lambda _settings: _RealDetector())
-    assert detector_status(settings()) is DetectorStatus.AVAILABLE
+def test_a_real_detector_is_reported_available_without_being_run() -> None:
+    assert detector_status(_RealDetector()) is DetectorStatus.AVAILABLE
 
 
 # --- Firestore ---------------------------------------------------------------------
@@ -200,7 +214,12 @@ class _Ready:
 def _local(ready: _Ready | None, *, built: bool = True) -> DiagnosticsService:
     config = settings(ollama_text_model="qwen2.5:1.5b")
     return DiagnosticsService(
-        config, local_ai_built=built, cloud_ai_built=False, ping=ok, local_ai_ready=ready
+        config,
+        local_ai_built=built,
+        cloud_ai_built=False,
+        ping=ok,
+        detector=NullDetector(NullReason.DISABLED),
+        local_ai_ready=ready,
     )
 
 
