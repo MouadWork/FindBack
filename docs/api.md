@@ -401,13 +401,17 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
   - `422 validation_failed`, for example for an area entirely outside the image
 
 **`POST /photos/describe`** (rate limited)
-- Body: `{thumbnailDataUrl, approvalToken}`. Only the caller's approved thumbnail is accepted.
-- Response: suggested `title`, `category`, `color` and `description`, with `source`, `model`
-  and `latencyMs`.
+- Body: `{thumbnailDataUrl, approvalToken, cloudConsent?}`. Only the caller's approved thumbnail
+  is accepted. `cloudConsent` accepts only a JSON `true` (owner decision Q7, option b).
+- Response: suggested `title`, `category`, `color` and `description`, with `source`, `model`,
+  `latencyMs` and `withheldFields`.
+- `withheldFields`: `title` and/or `description` when the AI's text for them named a person.
+  That text is dropped and the field is empty (`ai/tasks/describe_photo.py`, `PERSON_WORDS`).
+- AI: the server's own (local) AI only. With `cloudConsent: true`, Gemini is tried if the local
+  AI cannot answer and Gemini is switched on (`docs/privacy.md` section 5).
 - Errors:
   - `422 thumbnail_not_approved`
   - `503 temporarily_unavailable` without an AI answer
-- May use Gemini when it is switched on (`docs/privacy.md` section 5).
 
 ### 3.8 Search, matching and writing help (AI)
 

@@ -49,10 +49,16 @@ Neither feature approves, publishes or changes anything by itself.
 
 ## 4. Results
 
+Measured again on 2026-12-18 at 01:51 UTC, after the person rule below, with the text model
+loaded on the same GPU (hence the longer times than the first run's 1.4 s and 2.0 s).
+
 | Task | Answered | Measure | Result | Latency mean (median, max) |
 |---|---|---|---|---|
-| Suggest details | 10 / 10 | Category one of the fitting ones | **10 / 10** | 1.4 s (1.4, 1.5) |
-| Photo check | 10 / 10 | Photos with people marked sensitive | **0 / 3** | 2.0 s (1.6, 6.5) |
+| Suggest details | 10 / 10 | Category one of the fitting ones | **10 / 10** | 3.1 s (3.1, 3.6) |
+| Suggest details | | Photos with people whose suggested text named the person, and was dropped | **3 / 3** | |
+| Suggest details | | Photos without people whose text was dropped | 0 / 7 | |
+| Suggest details | | Suggestions that still name a person after the rule (same word list) | 0 / 10 | |
+| Photo check | 10 / 10 | Photos with people marked sensitive | **0 / 3** | 3.7 s (3.6, 4.9) |
 | Photo check | | The photo with a clear face marked sensitive | **0 / 1** | |
 | Photo check | | Photos without people marked sensitive (false alarms) | 0 / 7 | |
 | Photo check | | Photos called an ID or bank card | 0 / 10 | |
@@ -62,6 +68,21 @@ The answers can be read per photo in the report.
 **The descriptions were useful:**
 - titles such as "Leather Handbag", "Android Phones", "Colorful Umbrellas";
 - correct colours for the bags, headphones and umbrellas.
+
+**The suggestions described people (fixed 2026-12-18).** Found in the Phase 13 browser run: for
+the hiker photo the model suggested the title "Hiker with backpack". The report showed the same
+for all three photos with people ("A person in waders…", "Woman with Umbrella"). A suggestion
+becomes public post text, so this was a privacy defect.
+- **Tried first, and rejected by measurement:** a prompt rule ("describe only the object, never
+  a person"). The model still named the person on 3 of 3 photos, and category accuracy fell
+  from 10 / 10 to 8 / 10. The prompt was put back.
+- **The fix:** the server checks each answer. A title or description containing a person word
+  (`describe_photo.PERSON_WORDS`, whole words) is dropped and listed in `withheldFields`; the
+  page says "Left empty because the suggestion described a person" and the user writes it.
+  Colour and category are still suggested.
+- **Its limit:** a word list can miss a phrasing ("a climber's"), so the user's review stays
+  the protection. Tests: `tests/backend/unit/ai/test_describe_people.py`,
+  `tests/frontend/test_photo_review.py::test_the_caption_says_which_fields_were_left_out_for_naming_a_person`.
 
 **One description error was observed.** In an earlier probe run (not in the report), the model said the "Action Max" headphones have "a microphone on the left earcup", which they do not. A suggestion can include details that are not in the photo, which is why it fills only empty fields and the user can change it.
 

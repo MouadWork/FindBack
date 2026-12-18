@@ -17,6 +17,11 @@ Measured:
   marked as sensitive. ``check.falseAlarms``: photos without a person marked sensitive.
   ``check.idOrCardClaims``: photos called an ID or bank card (none of these are).
 * ``describe.categoryAccuracy``: answers whose category is one the label allows.
+* ``describe.personTextWithheld``: answers whose title or description named a person and
+  was therefore dropped by the app (``describe_photo.PERSON_WORDS``);
+  ``personTextWithheldOnPersonPhotos`` is the rate among photos where a person is
+  visible. ``describe.mentionsPeople`` counts what still reaches the form; it uses the
+  same word list, so read the per-photo answers for phrasings the list misses.
 * ``failures`` and latency per task. A failure is an answer the app would not use.
 """
 
@@ -35,7 +40,7 @@ from typing import Any, Final
 
 from findback_backend.ai.providers.base import AIUnavailableError, LocalProvider
 from findback_backend.ai.router import AIRouters
-from findback_backend.ai.tasks.describe_photo import describe_photo
+from findback_backend.ai.tasks.describe_photo import describe_photo, mentions_people
 from findback_backend.ai.tasks.sensitive_check import check_photo
 from findback_backend.imaging.decode import InvalidImageError, decode_photo
 from findback_backend.imaging.export import export_jpeg
@@ -172,9 +177,19 @@ def score(
                 sum(1 for photo, result in described if result.category in photo.categories),
                 len(described),
             ),
+            "personTextWithheld": sum(1 for _, result in described if result.withheld_fields),
+            "personTextWithheldOnPersonPhotos": _rate(
+                sum(1 for photo, result in described if photo.person and result.withheld_fields),
+                sum(1 for photo, _ in described if photo.person),
+            ),
+            "mentionsPeople": sum(1 for _, result in described if _named(result)),
             "latencyMs": _latency([description for _, description in answers]),
         },
     }
+
+
+def _named(result: Any) -> bool:
+    return mentions_people(result.title) or mentions_people(result.description)
 
 
 def per_photo(
@@ -201,6 +216,7 @@ def per_photo(
                     "category": said.category.value,
                     "color": said.color,
                     "description": said.description,
+                    "withheld": list(said.withheld_fields),
                 },
             }
         )
@@ -261,6 +277,8 @@ def main(argv: Sequence[str] | None = None, *, local: LocalProvider | None = Non
     print(
         f"describe answered {describe['answered']}/{report['results']['photos']} "
         f"category accuracy {describe['categoryAccuracy']} "
+        f"person text withheld {describe['personTextWithheld']} "
+        f"mentions people {describe['mentionsPeople']} "
         f"latency {describe['latencyMs']['mean']} ms"
     )
     print(f"report written to {out}")

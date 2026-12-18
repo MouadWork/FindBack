@@ -342,6 +342,14 @@ def described_caption(suggestion: DescribePhotoResponse, result: DescribedFields
         parts.append("No empty field to fill.")
     if result.kept:
         parts.append(f"Kept as you wrote them: {', '.join(result.kept)}.")
+    withheld = [
+        DESCRIBED_FIELDS[name][0] for name in suggestion.withheld_fields if name in DESCRIBED_FIELDS
+    ]
+    if withheld:
+        parts.append(
+            f"Left empty because the suggestion described a person: {', '.join(withheld)}. "
+            "Please describe the object yourself."
+        )
     parts.append(f"Suggested category: {CATEGORY_LABELS[suggestion.category]}.")
     return " ".join(parts)
 

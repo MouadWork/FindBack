@@ -61,10 +61,16 @@ class DescribePhotoRequest(WriteModel):
 
 
 class DescribePhotoResponse(AIResult):
+    """``withheld_fields``: ``title`` and/or ``description`` when the AI's text for them
+    named a person. That text is dropped and the field left empty for the user: a
+    suggestion becomes public post text and must describe the object only.
+    """
+
     title: str = ""
     category: ItemCategory = ItemCategory.OTHER
     color: str = ""
     description: str = ""
+    withheld_fields: list[str] = Field(default_factory=list)
 
 
 class ScamCheckResponse(AIResult):

@@ -127,6 +127,7 @@ def test_the_tool_reports_what_it_measured(
     assert (check["faceRecall"], check["personRecall"], check["falseAlarms"]) == (1.0, 1.0, 0.0)
     assert check["idOrCardClaims"] == 0
     assert (describe["answered"], describe["categoryAccuracy"]) == (2, 0.5)  # face.jpg: bags
+    assert (describe["personTextWithheld"], describe["mentionsPeople"]) == (0, 0)
     assert report["perPhoto"][1]["check"] == {
         "sensitive": True,
         "idOrCard": False,
@@ -140,6 +141,7 @@ def test_the_tool_reports_what_it_measured(
     printed = capsys.readouterr().out
     assert "face recall 1.0" in printed
     assert "category accuracy 0.5" in printed
+    assert "person text withheld 0 mentions people 0" in printed
 
 
 def test_failed_answers_are_counted_not_guessed(workspace: dict[str, Path]) -> None:
@@ -214,3 +216,21 @@ def test_the_local_helper_builds_no_cloud_provider() -> None:
     built = _local_ai.local_ollama(_local_ai.DEFAULT_OLLAMA_URL, vision_model="v")
     assert built.models == ("v",)
     built.close()
+
+
+def test_a_description_naming_a_person_is_withheld_and_counted(
+    workspace: dict[str, Path],
+) -> None:
+    def hiker(request: AIRequest) -> str:
+        if request.task == "sensitive_check":
+            return json.dumps(SAFE)
+        return json.dumps({**BAG, "title": "Hiker with backpack"})
+
+    assert evaluate_vision.main(argv(workspace), local=FakeLocal(hiker)) == 0
+    report = json.loads(workspace["out"].read_text("utf-8"))
+    describe = report["results"]["describe"]
+    assert describe["personTextWithheld"] == 2
+    assert describe["personTextWithheldOnPersonPhotos"] == 1.0
+    assert describe["mentionsPeople"] == 0  # nothing that names a person reaches the form
+    assert report["perPhoto"][0]["describe"]["withheld"] == ["title"]
+    assert report["perPhoto"][0]["describe"]["title"] == ""

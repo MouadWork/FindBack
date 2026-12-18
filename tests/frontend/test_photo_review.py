@@ -304,6 +304,17 @@ def test_the_caption_uses_fixed_wording_and_labels() -> None:
     assert "Kept as you wrote them: Title." in caption
     assert "Suggested category: " in caption
     assert "Blue water bottle" not in caption
+    assert "described a person" not in caption
+
+
+def test_the_caption_says_which_fields_were_left_out_for_naming_a_person() -> None:
+    """Phase 13 live run: the vision model titled a found backpack "Hiker with backpack"."""
+    result = suggestion(title="", withheld_fields=["title"])
+    merged = fill_empty_fields({}, result)
+    assert "title" not in merged.filled  # nothing to fill: the server dropped it
+    caption = described_caption(result, merged)
+    assert "Left empty because the suggestion described a person: Title." in caption
+    assert "Please describe the object yourself." in caption
 
 
 def test_the_client_sends_only_the_approved_thumbnail(backend: FakeBackend) -> None:
