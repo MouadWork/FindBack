@@ -45,7 +45,7 @@ from findback_contracts.items import (
     ItemPublic,
     ItemUpdateRequest,
 )
-from findback_contracts.matches import MatchResponse, SimpleMatchResponse
+from findback_contracts.matches import MatchRequest, MatchResponse, SimpleMatchResponse
 from findback_contracts.notifications import (
     NotificationListResponse,
     NotificationView,
@@ -175,8 +175,12 @@ class FindBackApi:
     def get_item(self, item_id: str) -> ItemPublic:
         return self._model(ItemPublic, "GET", f"/items/{quote(item_id, safe='')}")
 
-    def rank_matches(self, item_id: str) -> MatchResponse:
-        return self._model(MatchResponse, "POST", f"/items/{quote(item_id, safe='')}/matches")
+    def rank_matches(self, item_id: str, *, cloud_consent: bool = False) -> MatchResponse:
+        """AI matching. Without ``cloud_consent`` only the server's own AI is asked; only
+        an explicit tick by the user sets it, for one comparison."""
+        body = MatchRequest(cloud_consent=cloud_consent).model_dump(mode="json")
+        path = f"/items/{quote(item_id, safe='')}/matches"
+        return self._model(MatchResponse, "POST", path, json=body)
 
     def simple_matches(self, item_id: str) -> SimpleMatchResponse:
         path = f"/items/{quote(item_id, safe='')}/matches/simple"

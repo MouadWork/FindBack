@@ -382,12 +382,17 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
 - POST keeps the query out of URLs and logs. Nothing is stored.
 
 **`POST /items/{item_id}/matches`** (public, rate limited)
-- Response: `{matches, source, model, latencyMs}`.
-- Ranks up to 20 active items of the other type, using public fields only. Changes nothing.
+- Body (optional): `{cloudConsent}`. Only a JSON `true` is consent; any other value is `422`. Without consent only the server's own AI (Ollama) is asked; with it the cloud AI is preferred for this one request.
+- Response: `{method: "hybrid_ai_check", matches: [{itemId, tier, likelihood, details, reason, differences}], source, model, latencyMs}`.
+- The hybrid (architecture H1, `docs/matching_evaluation.md`): the simple attribute match below picks at most 5 related candidates among up to 20 active items of the other type; the AI rates each from 0 to 10, one call per candidate. Only ratings of 5 or more are listed, best first; 8 or more is `strong`, otherwise `possible`.
+- `details` is the simple match of that candidate: the explanation. `reason` and `differences` are always empty: no AI text is returned.
+- `source` is `CLOUD_GEMINI` if any rating was made in the cloud, otherwise `LOCAL_SERVER`; `null` when nothing needed a rating.
+- Uses public fields only. Changes nothing.
 - Errors:
   - `404` if the item is missing
-  - `503 matching_unavailable` when no AI provider answers
-- With no candidate, the answer is an empty list and no AI is called.
+  - `422` for a body with an unknown field or a non-boolean `cloudConsent`
+  - `503 matching_unavailable` when any rating fails: never a partial list
+- With no related candidate, the answer is an empty list and no AI is called.
 - Never replaced by the simple attribute match below: an unavailable AI is reported as such.
 
 **`GET /items/{item_id}/matches/simple`** (public)

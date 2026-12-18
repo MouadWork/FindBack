@@ -139,6 +139,7 @@ def test_other_calls_return_their_contract_models() -> None:
         "query": "red keys",
         "cloudConsent": False,
     }
+    assert json.loads(backend.last("POST", "/items/a/matches").content) == {"cloudConsent": False}
 
 
 def test_backend_errors_keep_their_code_and_message() -> None:

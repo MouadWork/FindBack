@@ -229,7 +229,13 @@ def parse_match_ranking(
             )
         )
     matches.sort(key=lambda m: _TIER_ORDER[m.tier])
-    return MatchResponse(matches=matches, source=source, model=model, latency_ms=latency_ms)
+    return MatchResponse(
+        method="ai_list_ranking",
+        matches=matches,
+        source=source,
+        model=model,
+        latency_ms=latency_ms,
+    )
 
 
 def parse_scam_check(

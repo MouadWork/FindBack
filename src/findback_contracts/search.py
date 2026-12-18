@@ -6,7 +6,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints
 
 from findback_contracts.ai import AIResult
 from findback_contracts.common import WriteModel
@@ -32,11 +32,12 @@ class SearchIntentRequest(WriteModel):
     """``POST /search/intent``. An empty query is not searched, as in the original.
 
     ``cloud_consent``: the user allows this query to be sent to the cloud AI. Without it
-    the query never leaves the FindBack server.
+    the query never leaves the FindBack server. Only a JSON ``true`` is consent: "yes",
+    "1" or 1 are refused, never read as a yes.
     """
 
     query: Annotated[str, StringConstraints(min_length=1, max_length=SEARCH_QUERY_MAX)]
-    cloud_consent: bool = False
+    cloud_consent: StrictBool = False
 
 
 class SearchIntentResponse(AIResult):

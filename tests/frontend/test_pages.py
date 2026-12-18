@@ -1,5 +1,6 @@
 """Every page, rendered by Streamlit's AppTest against the in-memory fake backend."""
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -279,7 +280,7 @@ def test_matching_unavailable_is_said_plainly(backend: FakeBackend) -> None:
     button(at, "Find possible matches").click().run()
     warnings = [w.value for w in no_exceptions(at).warning]
     assert warnings == [
-        "AI ranking is unavailable on this server right now. No result is guessed or invented."
+        "The AI check is unavailable on this server right now. No result is guessed or invented."
     ]
     assert "Compare details (no AI)" in html(at)
     assert not asked(backend, "GET", "/items/a/matches/simple")  # never run in its place
@@ -313,11 +314,69 @@ def test_ranked_matches_show_only_what_the_backend_returned(backend: FakeBackend
     at = view("item_detail", id="a")
     button(at, "Find possible matches").click().run()
     no_exceptions(at)
-    assert "Ranked by test-model" in [c.value for c in at.caption]
+    assert "Rated by test-model" in [c.value for c in at.caption]
     assert {"Same colour", "None"} <= set(texts(at))
     labels = [m.value for m in at.markdown]
     assert "**Strong match**" in labels
     assert "**Weak match**" in labels
+
+
+HYBRID_MATCH = {
+    "itemId": "b",
+    "tier": "possible",
+    "likelihood": 6,
+    "details": {
+        "itemId": "b",
+        "title": "<i>Black</i> earbuds",
+        "score": 9,
+        "sameCategory": True,
+        "sharedWords": ["earbuds"],
+        "sameColor": False,
+        "daysAfterLoss": 1,
+        "datesFit": True,
+    },
+}
+
+
+def test_a_hybrid_match_is_explained_by_the_comparison_only(backend: FakeBackend) -> None:
+    backend.matches = {
+        "method": "hybrid_ai_check",
+        "matches": [HYBRID_MATCH],
+        "source": "LOCAL_SERVER",
+        "model": "qwen2.5:1.5b",
+    }
+    at = view("item_detail", id="a")
+    button(at, "Find possible matches").click().run()
+    no_exceptions(at)
+    captions = [c.value for c in at.caption]
+    assert "AI rating: 6 out of 10" in captions
+    assert "Rated by qwen2.5:1.5b" in captions
+    assert "**Possible match**" in [m.value for m in at.markdown]
+    shown = "\n".join(texts(at))
+    assert "✓ Same category" in shown
+    assert "✓ Both mention: earbuds" in shown
+    assert "✗ Different colour" in shown
+    assert "&lt;i&gt;Black&lt;/i&gt; earbuds" in html(at)  # the title is escaped
+    assert "##### AI check of the compared posts" in [m.value for m in at.markdown]
+
+
+MATCH_CONSENT = "Allow cloud AI help for this check"
+
+
+def test_the_ai_check_stays_on_the_server_without_consent(backend: FakeBackend) -> None:
+    at = view("item_detail", id="a")
+    button(at, "Find possible matches").click().run()
+    assert json.loads(backend.last("POST", "/items/a/matches").content) == {"cloudConsent": False}
+
+
+def test_consent_covers_one_ai_check_only(backend: FakeBackend) -> None:
+    at = view("item_detail", id="a")
+    next(c for c in at.checkbox if c.label == MATCH_CONSENT).check().run()
+    button(at, "Find possible matches").click().run()
+    assert json.loads(backend.last("POST", "/items/a/matches").content) == {"cloudConsent": True}
+    assert not next(c for c in no_exceptions(at).checkbox if c.label == MATCH_CONSENT).value
+    button(at, "Find possible matches").click().run()
+    assert json.loads(backend.last("POST", "/items/a/matches").content) == {"cloudConsent": False}
 
 
 def asked(backend: FakeBackend, method: str, path: str) -> bool:

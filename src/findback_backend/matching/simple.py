@@ -130,9 +130,13 @@ MIN_SHARED_WORDS: Final = 2  # lists a candidate from another category
 NO_DATE_GAP: Final = 10**6
 
 
+def related(match: SimpleMatch) -> bool:
+    """The two posts share the category or at least ``MIN_SHARED_WORDS`` words."""
+    return match.same_category or len(match.shared_words) >= MIN_SHARED_WORDS
+
+
 def is_listed(match: SimpleMatch) -> bool:
-    related = match.same_category or len(match.shared_words) >= MIN_SHARED_WORDS
-    return related and match.score >= MIN_SCORE
+    return related(match) and match.score >= MIN_SCORE
 
 
 def _order(match: SimpleMatch) -> tuple[int, int, str]:

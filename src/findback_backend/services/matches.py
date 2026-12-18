@@ -1,7 +1,10 @@
 """Match service (architecture section 8.5).
 
-* ``rank``: AI ranking (M0). There is no AI ranking without an AI: if none answers,
-  the caller gets ``503 matching_unavailable``, as in the original.
+* ``rank``: AI matching (M0), as the hybrid of ``ai.hybrid``: the rule comparison
+  picks the candidates and the AI rates each one. There is no AI result without an AI:
+  if none answers, the caller gets ``503 matching_unavailable``, as in the original.
+  Without the user's ``cloud_consent`` only the server's own AI is asked (LOCAL_ONLY);
+  with it the cloud is preferred, public fields only (Q7, option b).
 * ``simple``: the simple attribute match (B1). Deterministic, no AI, its own endpoint
   and label; it is never returned in place of an AI ranking.
 
@@ -10,9 +13,10 @@ Both use the same candidates: the newest open posts of the opposite type.
 
 from google.cloud import firestore
 
+from findback_backend.ai.hybrid import hybrid_matches
+from findback_backend.ai.modes import AIMode
 from findback_backend.ai.providers.base import AIUnavailableError
 from findback_backend.ai.router import AIRouters
-from findback_backend.ai.tasks.match_rank import rank_matches
 from findback_backend.domain.actor import Actor
 from findback_backend.domain.models import Item
 from findback_backend.matching.simple import simple_matches
@@ -44,13 +48,14 @@ class MatchService:
         source, candidates = self._source_and_candidates(actor, item_id)
         return SimpleMatchResponse(matches=simple_matches(source, candidates))
 
-    def rank(self, actor: Actor | None, item_id: str) -> MatchResponse:
+    def rank(
+        self, actor: Actor | None, item_id: str, *, cloud_consent: bool = False
+    ) -> MatchResponse:
         """``POST /items/{id}/matches``. Public (A2); no AI call without a candidate."""
         source, candidates = self._source_and_candidates(actor, item_id)
-        if not candidates:
-            return MatchResponse()
+        mode = AIMode.PREFER_CLOUD if cloud_consent else AIMode.LOCAL_ONLY
         try:
-            return rank_matches(self._ai, source, candidates)
+            return hybrid_matches(self._ai, source, candidates, mode=mode).response()
         except AIUnavailableError:
             raise ServiceError(
                 DenyReason.INVALID_STATE, "matches.rank.ai", ErrorCode.MATCHING_UNAVAILABLE

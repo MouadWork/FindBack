@@ -18,7 +18,7 @@ from findback_backend.ai.providers import gemini as gemini_module
 from findback_backend.ai.providers.base import CloudProvider, LocalProvider
 from findback_backend.ai.router import AIProviders
 from findback_backend.ai.sensitivity import AIRequest, ImagePart
-from findback_backend.ai.tasks import match_rank
+from findback_backend.ai.tasks import match_verify
 from findback_backend.api.container import ServiceContainer
 from findback_backend.api.rate_limit import USER_LIMIT
 from findback_backend.domain.actor import Actor
@@ -33,7 +33,7 @@ from findback_backend.safety.static_tips import (
 )
 from findback_backend.security.photo_tokens import THUMBNAIL_PREFIX
 from findback_backend.settings import GEMINI_MODEL_DEFAULT, Environment
-from findback_contracts.enums import ItemStatus, ItemType
+from findback_contracts.enums import ItemCategory, ItemStatus, ItemType
 from tests._factories import settings_for
 from tests.backend.unit.policies._samples import (
     ATTACKER,
@@ -55,7 +55,8 @@ SEARCH = "/search/intent"
 MATCHES = "/items/found1/matches"
 SCAM = f"/chats/{chat().id}/scam-check"
 INTENT = {"keywords": ["bag"], "type": "lost", "category": "bags", "color": "", "campusArea": ""}
-RANKING = {"matches": [{"itemId": "lost1", "tier": "strong", "reason": "r", "differences": "d"}]}
+LIKELY = {"likelihood": 9}
+CONSENT = {"cloudConsent": True}
 SAFE_PHOTO = {
     "hasSensitiveData": False,
     "isIdOrBankCard": False,
@@ -68,6 +69,17 @@ DESCRIPTION = {
     "color": "blue",
     "description": "A blue bag.",
 }
+
+
+def lost_buds(item_id: str = "lost-buds") -> Item:
+    """A lost post the rule comparison relates to ``found1`` (same category and words)."""
+    return replace(
+        lost_item(item_id),
+        title="Black wireless earbuds",
+        category=ItemCategory.ELECTRONICS,
+        color="black",
+        campus_area="Science Library",
+    )
 
 
 class Store:
@@ -211,47 +223,129 @@ def test_a_secret_cannot_even_be_sent_to_ownership_questions() -> None:
 # --- Matches --------------------------------------------------------------------------------
 
 
-def test_matches_are_public_and_prefer_the_cloud(store: Store) -> None:
-    del store
-    local, cloud = FakeLocal(RANKING), FakeCloud(RANKING)
+def test_matches_are_public_and_stay_on_the_server_without_consent(store: Store) -> None:
+    store.items.append(lost_buds())
+    local, cloud = FakeLocal(LIKELY), FakeCloud(LIKELY)
     api = Api(local, cloud)
     for actor in (None, ATTACKER):
-        body = api.post(MATCHES, actor=actor).json()
-        assert [m["itemId"] for m in body["matches"]] == ["lost1"]
-        assert body["source"] == "CLOUD_GEMINI"
+        for body in (None, {}, {"cloudConsent": False}):
+            answer = api.post(MATCHES, body, actor).json()
+            assert answer["method"] == "hybrid_ai_check"
+            assert answer["source"] == "LOCAL_SERVER"
+            [match] = answer["matches"]
+            assert (match["itemId"], match["tier"], match["likelihood"]) == (
+                "lost-buds",
+                "strong",
+                9,
+            )
+            assert match["details"]["itemId"] == "lost-buds"
+            assert match["details"]["sameCategory"] is True
+            assert (match["reason"], match["differences"]) == ("", "")  # no AI text
+    assert cloud.requests == []
+
+
+def test_consent_lets_one_check_prefer_the_cloud(store: Store) -> None:
+    store.items.append(lost_buds())
+    local, cloud = FakeLocal(LIKELY), FakeCloud(LIKELY)
+    api = Api(local, cloud)
+    assert api.post(MATCHES, CONSENT).json()["source"] == "CLOUD_GEMINI"
+    assert len(cloud.requests) == 1
+    assert local.requests == []
     cloud.answer = DOWN
+    assert api.post(MATCHES, CONSENT).json()["source"] == "LOCAL_SERVER"
     assert api.post(MATCHES).json()["source"] == "LOCAL_SERVER"
+    assert len(cloud.requests) == 2  # only the consented checks reached it
 
 
-@pytest.mark.parametrize("answer", [DOWN, "nonsense", {"matches": "none"}])
+@pytest.mark.parametrize("not_a_yes", ["yes", "true", "1", 1, "on"])
+def test_only_a_json_true_is_consent(store: Store, not_a_yes: object) -> None:
+    """Regression: consent was read from "yes", "1", 1 or "on" (Pydantic's lax booleans)."""
+    store.items.append(lost_buds())
+    cloud = FakeCloud(LIKELY)
+    api = Api(FakeLocal(LIKELY), cloud)
+    assert code(api.post(MATCHES, {"cloudConsent": not_a_yes})) == (422, "validation_failed")
+    body = {"query": "red keys", "cloudConsent": not_a_yes}
+    assert code(api.post(SEARCH, body)) == (422, "validation_failed")
+    assert cloud.requests == []
+
+
+def test_the_match_request_refuses_unknown_fields(store: Store) -> None:
+    store.items.append(lost_buds())
+    api = Api(FakeLocal(LIKELY))
+    assert code(api.post(MATCHES, {"model": "other"})) == (422, "validation_failed")
+    assert code(api.post(MATCHES, [])) == (422, "validation_failed")
+
+
+@pytest.mark.parametrize("likelihood", [0, 4])
+def test_unlikely_candidates_are_not_listed(store: Store, likelihood: int) -> None:
+    store.items.append(lost_buds())
+    local = FakeLocal({"likelihood": likelihood})
+    body = Api(local).post(MATCHES).json()
+    assert (body["matches"], body["source"]) == ([], "LOCAL_SERVER")
+    assert len(local.requests) == 1  # lost1 shares nothing: never sent to the AI
+
+
+def test_a_possible_match_ranks_below_a_strong_one(store: Store) -> None:
+    store.items += [lost_buds("lost-a"), lost_buds("lost-b")]
+
+    def rate(request: AIRequest) -> str:
+        return json.dumps({"likelihood": 9 if '"lost-b"' in text_of(request) else 6})
+
+    body = Api(FakeLocal(rate)).post(MATCHES).json()
+    ranked = [(m["itemId"], m["tier"], m["likelihood"]) for m in body["matches"]]
+    assert ranked == [("lost-b", "strong", 9), ("lost-a", "possible", 6)]
+
+
+@pytest.mark.parametrize(
+    "answer", [DOWN, "nonsense", {"likelihood": "9"}, {"likelihood": 11}, {"likelihood": True}]
+)
 def test_matching_unavailable(store: Store, answer: Any) -> None:
-    del store
-    assert code(Api(FakeLocal(answer), FakeCloud(answer)).post(MATCHES)) == (
-        503,
-        "matching_unavailable",
-    )
+    store.items.append(lost_buds())
+    api = Api(FakeLocal(answer), FakeCloud(answer))
+    assert code(api.post(MATCHES)) == (503, "matching_unavailable")
+    assert code(api.post(MATCHES, CONSENT)) == (503, "matching_unavailable")
     assert code(Api().post(MATCHES)) == (503, "matching_unavailable")
 
 
+def test_one_failed_rating_is_never_a_partial_list(store: Store) -> None:
+    store.items += [lost_buds("lost-a"), lost_buds("lost-b")]
+
+    def rate(request: AIRequest) -> str:
+        if '"lost-b"' in text_of(request):
+            raise DOWN
+        return json.dumps(LIKELY)
+
+    assert code(Api(FakeLocal(rate)).post(MATCHES)) == (503, "matching_unavailable")
+
+
 def test_only_active_items_of_the_other_type_are_candidates(store: Store) -> None:
-    store.items += [found_item("found2"), replace(lost_item("old"), status=ItemStatus.RETURNED)]
-    cloud = FakeCloud(RANKING)
-    Api(cloud=cloud).post(MATCHES)
-    Api(cloud=cloud).post("/items/lost1/matches")
-    from_found, from_lost = (request.parts[1].text for request in cloud.requests)  # type: ignore[union-attr]
-    assert '"lost1"' in from_found
-    assert "found2" not in from_found
-    assert "old" not in from_found
-    assert '"found1"' in from_lost
-    assert '"found2"' in from_lost
+    returned = replace(lost_buds("old"), status=ItemStatus.RETURNED)
+    store.items += [lost_buds(), returned, found_item("found2")]
+    local = FakeLocal(LIKELY)
+    Api(local).post(MATCHES)
+    sent_for_found = [text_of(request) for request in local.requests]
+    assert len(sent_for_found) == 1
+    assert '"lost-buds"' in sent_for_found[0]
+    assert '"old"' not in sent_for_found[0]
+    assert "found2" not in sent_for_found[0]
+    local.requests.clear()
+    Api(local).post("/items/lost-buds/matches")
+    sent_for_lost = " ".join(text_of(request) for request in local.requests)
+    assert '"found1"' in sent_for_lost
+    assert '"found2"' in sent_for_lost
+    for request in local.requests:  # the lost post first, whichever side asked
+        assert '"lost-buds"' in request.parts[0].text  # type: ignore[union-attr]
 
 
-def test_no_candidate_means_no_ai_call(store: Store) -> None:
-    store.items = [found_item()]
-    cloud = FakeCloud(RANKING)
-    response = Api(cloud=cloud).post(MATCHES)
-    assert (response.status_code, response.json()["matches"]) == (200, [])
-    assert cloud.requests == []
+def test_no_related_candidate_means_no_ai_call(store: Store) -> None:
+    for items in ([found_item()], [found_item(), lost_item()]):
+        store.items = items
+        cloud, local = FakeCloud(LIKELY), FakeLocal(LIKELY)
+        response = Api(local, cloud).post(MATCHES, CONSENT)
+        assert (response.status_code, response.json()["matches"]) == (200, [])
+        assert response.json()["source"] is None
+        assert (cloud.requests, local.requests) == ([], [])
+    assert Api().post(MATCHES).status_code == 200  # nothing to rate: no AI needed
 
 
 def test_matches_for_a_missing_item_are_404(store: Store) -> None:
@@ -501,21 +595,31 @@ def test_logs_hold_no_user_content(store: Store, caplog: pytest.LogCaptureFixtur
     def explode(request: AIRequest) -> str:
         raise RuntimeError(text_of(request))
 
+    store.items.append(replace(lost_buds(), description=marker))
     api = Api(FakeLocal(explode), FakeCloud(explode))
     api.post(SEARCH, {"query": marker})
     api.post(SEARCH, {"query": marker, "cloudConsent": True})
     api.post(QUESTIONS, {"title": marker}, FINDER)
     api.post(SCAM, actor=FINDER)
-    assert code(api.post(MATCHES)) == (503, "matching_unavailable")
+    assert code(api.post(MATCHES, CONSENT)) == (503, "matching_unavailable")
     api.post(SEARCH, {"query": marker + " حقيبة"})
-    assert "ai task match_rank: CLOUD_GEMINI failed (RuntimeError)" in caplog.text
+    assert "ai task match_verify: CLOUD_GEMINI failed (RuntimeError)" in caplog.text
+    assert "ai task match_verify: LOCAL_SERVER failed (RuntimeError)" in caplog.text
     assert marker not in caplog.text
 
 
 def test_responses_are_plain_json_of_the_contract(store: Store) -> None:
-    del store
-    raw = Api(cloud=FakeCloud(RANKING)).post(MATCHES).text
-    assert set(json.loads(raw)) == {"source", "model", "latencyMs", "matches"}
+    store.items.append(lost_buds())
+    body = json.loads(Api(FakeLocal(LIKELY)).post(MATCHES).text)
+    assert set(body) == {"source", "model", "latencyMs", "method", "matches"}
+    assert set(body["matches"][0]) == {
+        "itemId",
+        "tier",
+        "reason",
+        "differences",
+        "likelihood",
+        "details",
+    }
 
 
 # --- Gemini built by the app from its settings (Phase 8.6) ------------------------------------
@@ -550,21 +654,21 @@ class GeminiApp:
         )
         self.client = TestClient(app)
 
-    def post(self, path: str, actor: Actor | None = None) -> Response:
+    def post(self, path: str, actor: Actor | None = None, body: Any = None) -> Response:
         headers = auth_headers(actor) if actor else {}
-        response: Response = self.client.post("/api/v1" + path, headers=headers)
+        response: Response = self.client.post("/api/v1" + path, json=body, headers=headers)
         return response
 
 
 def test_m0_matching_uses_gemini_built_from_the_settings(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    del store
+    store.items.append(lost_buds())
     app = GeminiApp(monkeypatch)
-    app.models.reply = gemini_answer(RANKING)
-    response = app.post(MATCHES)
+    app.models.reply = gemini_answer(LIKELY)
+    response = app.post(MATCHES, body=CONSENT)
     body = response.json()
-    assert [m["itemId"] for m in body["matches"]] == ["lost1"]
+    assert [m["itemId"] for m in body["matches"]] == ["lost-buds"]
     assert (body["source"], body["model"]) == ("CLOUD_GEMINI", GEMINI_MODEL_DEFAULT)
     [options] = app.clients
     assert options.pop("debug_config") == {
@@ -575,7 +679,7 @@ def test_m0_matching_uses_gemini_built_from_the_settings(
     assert options == gemini_module.client_options(FAKE_KEY, 25.0)
     assert FAKE_KEY not in response.text
     [call] = app.models.calls
-    assert call["config"]["system_instruction"] == match_rank.INSTRUCTIONS
+    assert call["config"]["system_instruction"] == match_verify.INSTRUCTIONS
     sent = str(call["contents"])
     for private in (*found_item().questions, FINDER.uid, CLAIMANT.uid, "Mouad", "Amine"):
         assert private not in sent
@@ -587,27 +691,38 @@ def test_m0_matching_uses_gemini_built_from_the_settings(
 def test_m0_matching_without_a_usable_gemini_reply_is_unavailable(
     store: Store, monkeypatch: pytest.MonkeyPatch, reply: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
-    del store
+    store.items.append(lost_buds())
     app = GeminiApp(monkeypatch)
     app.models.reply = reply
-    response = app.post(MATCHES)
+    response = app.post(MATCHES, body=CONSENT)
     assert code(response) == (503, "matching_unavailable")
     assert FAKE_KEY not in response.text + caplog.text
 
 
+def test_m0_matching_never_reaches_gemini_without_consent(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.items.append(lost_buds())
+    app = GeminiApp(monkeypatch)
+    app.models.reply = gemini_answer(LIKELY)
+    for body in (None, {"cloudConsent": False}):
+        assert code(app.post(MATCHES, body=body)) == (503, "matching_unavailable")  # no local AI
+    assert app.models.calls == []
+
+
 def test_no_key_means_no_gemini(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
-    del store
+    store.items.append(lost_buds())
     app = GeminiApp(monkeypatch, key=None)
-    assert code(app.post(MATCHES)) == (503, "matching_unavailable")
+    assert code(app.post(MATCHES, body=CONSENT)) == (503, "matching_unavailable")
     assert (app.clients, app.models.calls) == ([], [])
 
 
 def test_without_the_sdk_the_app_starts_with_cloud_ai_off(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    del store
+    store.items.append(lost_buds())
     app = GeminiApp(monkeypatch, sdk=False)
-    assert code(app.post(MATCHES)) == (503, "matching_unavailable")
+    assert code(app.post(MATCHES, body=CONSENT)) == (503, "matching_unavailable")
     assert (app.clients, app.models.calls) == ([], [])
 
 

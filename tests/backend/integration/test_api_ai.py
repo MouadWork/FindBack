@@ -54,8 +54,8 @@ def test_newest_messages_are_the_last_ones_in_order(svc: Services, api: TestClie
 
 def test_no_prompt_ever_holds_a_secret_or_a_claim_answer(svc: Services) -> None:
     scam = {"isSuspicious": False, "reasons": []}
-    local = FakeLocal({**scam, "questions": ["q"], "keywords": ["bag"], "matches": []})
-    cloud = FakeCloud({"keywords": ["bag"], "matches": []})
+    local = FakeLocal({**scam, "questions": ["q"], "keywords": ["bag"], "likelihood": 7})
+    cloud = FakeCloud({"keywords": ["bag"], "likelihood": 7})
     settings = settings_for(Environment.TEST)
     app = create_app(
         settings,
@@ -79,12 +79,14 @@ def test_no_prompt_ever_holds_a_secret_or_a_claim_answer(svc: Services) -> None:
     assert decide(api, FINDER, chat_id, "accepted").status_code == 200
     send(api, CLAIMANT, chat_id, "Hello, it is mine")
 
-    ranked = call(api, "POST", f"/items/{item_id}/matches")
+    consent = {"cloudConsent": True}
+    ranked = call(api, "POST", f"/items/{item_id}/matches", json=consent)
     checked = call(api, "POST", f"/chats/{chat_id}/scam-check", FINDER)
     asked = call(api, "POST", "/ai/ownership-questions", FINDER, json={"title": ITEM["title"]})
     searched = call(api, "POST", "/search/intent", json={"query": "earbuds"})
     assert [r.status_code for r in (ranked, checked, asked, searched)] == [200] * 4
     assert (ranked.json()["source"], checked.json()["source"]) == ("CLOUD_GEMINI", "LOCAL_SERVER")
+    assert [m["itemId"] for m in ranked.json()["matches"]] == [lost_id]
     assert code(call(api, "POST", f"/chats/{chat_id}/scam-check", ATTACKER)) == (404, "not_found")
 
     assert (len(local.requests), len(cloud.requests)) == (3, 1)

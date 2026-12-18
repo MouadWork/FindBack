@@ -103,10 +103,12 @@ The AI code is complete and tested offline. Gemini is connected since Phase 8.6 
 `google-genai` 3.9.0 installed) but stays off while `FINDBACK_GEMINI_API_KEY` is empty.
 Ollama is connected since 2026-12-17 but stays off until a local model is named
 (`docs/local_setup.md`). With the approved `qwen2.5:1.5b`, smart search, ownership
-questions, the scam check and AI match ranking run locally. Its quality is low: in a live
-check on 2026-12-17 it missed an obvious earbuds pair and gave weak matches with wrong
-reasons. Answers are labelled as AI and invented IDs are dropped, but wrong reasons are
-not detected. "Compare details (no AI)" is offered next to it. No vision model is approved,
+questions, the scam check and AI matching run locally. The model is small: asked to rank a
+whole list (the earlier design) it missed true matches and listed many wrong ones.
+Matching now uses it only to rate one pair at a time (the hybrid, architecture H1), which
+measured far better on synthetic sets (`docs/matching_evaluation.md`), but it can still
+rate an unrelated object of the same colour as likely, and real posts were not measured.
+"Compare details (no AI)" is offered next to it. No vision model is approved,
 so the photo items below stay as they are even with Ollama on.
 
 With no AI switched on:
@@ -164,14 +166,17 @@ model is configured, these limits apply:
   Forwarded headers are ignored on purpose, because anyone can send them.
 - Uvicorn trusts forwarded headers from local proxies by default. It must be started with
   `--no-proxy-headers`, or the address limit can be bypassed.
-- The daily cap is shared. One group of users can use it up, after which matching falls
-  back to local AI and consented searches to the keyword parser.
+- The daily cap is shared. One group of users can use it up, after which consented
+  matching falls back to local AI and consented searches to the keyword parser. One
+  consented match check can use up to 5 cloud calls (one per candidate).
 - A request that uses its second provider can take up to twice 25 s.
 
 ### An AI can still be fooled (Phase 8)
 Escaping keeps user text from leaving its place in a prompt, but a model can still be
-influenced by what it reads. The reasons shown with a match come from a model that read
-other people's posts: clients must show them as plain text, never as advice from FindBack.
+influenced by what it reads. A match shows no AI text: its explanation is the server's
+comparison, and the AI only gives a number from 0 to 10 that decides whether a candidate
+is shown. A post written to sway that number could still be listed, but only if the
+comparison already relates it.
 A "safe" scam check is no guarantee, and photo checks can miss things.
 
 ### Ollama must not use its own cloud (Phase 8)

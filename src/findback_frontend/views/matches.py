@@ -2,9 +2,14 @@
 
 * **Compare details (no AI)**: ``GET /items/{id}/matches/simple``, the server's
   deterministic comparison of public details (architecture section 8.5, B1).
-* **AI ranking**: ``POST /items/{id}/matches``. When no AI answers the backend says
+* **AI check**: ``POST /items/{id}/matches``, the hybrid: the same comparison picks the
+  candidates and an AI rates each one; only those it finds likely are shown, with the
+  comparison's own details as the explanation. When no AI answers the backend says
   ``matching_unavailable`` and this page says so plainly; it never shows the simple
   comparison in its place.
+
+Cloud consent covers one AI check only, as in smart search: the box is unticked again as
+soon as the check has been sent, whatever its answer.
 """
 
 from html import escape
@@ -14,7 +19,12 @@ import streamlit as st
 from findback_contracts.ai import INFERENCE_BADGE_LABELS
 from findback_contracts.enums import ItemStatus, ItemType
 from findback_contracts.items import ItemPublic
-from findback_contracts.matches import MatchResponse, SimpleMatchResponse
+from findback_contracts.matches import (
+    LIKELIHOOD_MAX,
+    MatchResponse,
+    SimpleMatch,
+    SimpleMatchResponse,
+)
 from findback_contracts.search import ItemSearchFilters
 from findback_frontend import routes
 from findback_frontend.api_client import ApiError
@@ -37,9 +47,43 @@ SIMPLE_MATCH_NOTE = (
     "date and detected objects. It can miss a match and list an unrelated post, so "
     "check the post yourself."
 )
-AI_UNAVAILABLE = (
-    "AI ranking is unavailable on this server right now. No result is guessed or invented."
+AI_LABEL = "AI check of the compared posts"
+AI_NOTE = (
+    "The comparison above picks the candidates; an AI then rates how likely each one is "
+    "the same object, and only the likely ones are shown. The AI adds no text of its own: "
+    "the details listed are the server's comparison."
 )
+AI_UNAVAILABLE = (
+    "The AI check is unavailable on this server right now. No result is guessed or invented."
+)
+CONSENT_LABEL = "Allow cloud AI help for this check"
+CONSENT_HELP = (
+    "Only the two posts' public details (title, category, colour, description, campus "
+    "area, date) are sent to the cloud AI (Google Gemini), and only for this check. "
+    "Without this box nothing leaves the FindBack server."
+)
+
+
+def consent_key(item_id: str) -> str:
+    return f"match-cloud-consent-{item_id}"
+
+
+def run_ai_check(item_id: str) -> None:
+    """The AI button's callback: read the consent, withdraw it, then ask the server.
+
+    A callback runs before the page is drawn again, so it may untick the box. The consent
+    is withdrawn before the request, whatever its answer.
+    """
+    key = consent_key(item_id)
+    consent = st.session_state.get(key) is True
+    st.session_state[key] = False
+    try:
+        with open_api() as api:
+            st.session_state[f"matches-{item_id}"] = api.rank_matches(
+                item_id, cloud_consent=consent
+            )
+    except ApiError as failure:
+        st.session_state[f"matches-{item_id}"] = failure
 
 
 def show_matches(item_id: str) -> None:
@@ -59,18 +103,16 @@ def show_matches(item_id: str) -> None:
                 st.session_state[simple_state] = api.simple_matches(item_id)
         except ApiError as failure:
             st.session_state[simple_state] = failure
-    if buttons[1].button(
+    buttons[1].button(
         "Find possible matches",
         key=f"match-{item_id}",
         icon=":material/compare_arrows:",
         width="stretch",
-        help="Ranked by an AI on the server, when one is switched on.",
-    ):
-        try:
-            with open_api() as api:
-                st.session_state[ai_state] = api.rank_matches(item_id)
-        except ApiError as failure:
-            st.session_state[ai_state] = failure
+        help="The comparison, checked by an AI on the server when one is switched on.",
+        on_click=run_ai_check,
+        args=(item_id,),
+    )
+    st.checkbox(CONSENT_LABEL, key=consent_key(item_id), help=CONSENT_HELP)
     simple, ranked = st.session_state.get(simple_state), st.session_state.get(ai_state)
     if simple is None and ranked is None:
         st.caption(
@@ -107,7 +149,7 @@ def _show_simple(item_id: str, result: SimpleMatchResponse | ApiError) -> None:
 
 
 def _show_ranked(item_id: str, result: MatchResponse | ApiError) -> None:
-    st.markdown("##### AI ranking")
+    st.markdown(f"##### {AI_LABEL}")
     if isinstance(result, ApiError):
         if result.code == "matching_unavailable":
             st.warning(AI_UNAVAILABLE)
@@ -120,10 +162,11 @@ def _show_ranked(item_id: str, result: MatchResponse | ApiError) -> None:
             st.error(error_text(result))
         return
     if not result.matches:
-        note("No open post of the opposite type looks like a candidate yet.")
+        note("No open post of the opposite type looks like the same object.")
         return
+    st.caption(AI_NOTE)
     if result.model:
-        st.caption(f"Ranked by {result.model}")
+        st.caption(f"Rated by {result.model}")
     if result.source is not None:
         st.caption(
             f"{INFERENCE_BADGE_LABELS[result.source]}. AI suggestions can be wrong: "
@@ -132,6 +175,8 @@ def _show_ranked(item_id: str, result: MatchResponse | ApiError) -> None:
     for match in result.matches:
         with st.container(key=f"fbmatch-{item_id}-{match.item_id}"):
             st.markdown(f"**{TIER_LABELS.get(match.tier.value, match.tier.value)}**")
+            if match.details is not None:
+                _show_details(match.details, match.likelihood)
             if match.reason:
                 st.text(match.reason)
             if match.differences:
@@ -139,6 +184,17 @@ def _show_ranked(item_id: str, result: MatchResponse | ApiError) -> None:
                 st.text(match.differences)
             if st.button("Open this item", key=f"open-{item_id}-{match.item_id}"):
                 routes.go(routes.ITEM, match.item_id)
+
+
+def _show_details(details: SimpleMatch, likelihood: int | None) -> None:
+    st.html(f'<div class="fb-fact">{escape(details.title)}</div>')
+    if likelihood is not None:
+        st.caption(f"AI rating: {likelihood} out of {LIKELIHOOD_MAX}")
+    agrees, differs = simple_match_lines(details)
+    st.text("\n".join(f"✓ {line}" for line in agrees))
+    if differs:
+        st.caption("Differences:")
+        st.text("\n".join(f"✗ {line}" for line in differs))
 
 
 def _label(item: ItemPublic) -> str:
@@ -155,9 +211,9 @@ def render() -> None:
     status_card(
         "Two ways to compare",
         "\u201cCompare details (no AI)\u201d always works: the server lists exactly which "
-        "public details two posts share. \u201cFind possible matches\u201d asks an AI on "
-        "the server when one is switched on, and says plainly when none is. Neither "
-        "guesses or invents a match.",
+        "public details two posts share. \u201cFind possible matches\u201d has an AI on "
+        "the server check those candidates when one is switched on, and says plainly "
+        "when none is. Neither guesses or invents a match.",
         "AI optional",
     )
     st.write("")
@@ -174,7 +230,8 @@ def render() -> None:
         tile(
             icons.LOCK,
             "3. Privacy kept",
-            "Private details and claim answers are never sent to an AI provider.",
+            "Private details and claim answers are never sent to an AI provider; "
+            "the cloud AI is used only when you tick the box for one check.",
         )
     )
     st.write("")
