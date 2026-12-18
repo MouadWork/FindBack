@@ -20,12 +20,7 @@ from findback_contracts.ai import ScamCheckResponse
 from findback_contracts.auth import MeResponse
 from findback_contracts.chats import ChatView, MessageView
 from findback_contracts.enums import ChatStatus, ClaimStatus, ReportTargetType, RiskLevel
-from findback_contracts.limits import (
-    MESSAGE_MAX,
-    MESSAGES_PAGE_MAX,
-    REPORT_REASON_MAX,
-    REPORT_REASON_MIN,
-)
+from findback_contracts.limits import MESSAGE_MAX, MESSAGES_PAGE_MAX
 from findback_frontend import routes
 from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.presentation import CLAIM_STATUS_LABELS, error_text, posted_on
@@ -40,6 +35,7 @@ from findback_frontend.ui.components import (
     section,
     timeline,
 )
+from findback_frontend.views import reporting
 from findback_frontend.views.claims import signed_in_user
 
 POLL_SECONDS: Final = 5
@@ -47,7 +43,7 @@ CHAT_NOT_FOUND: Final = "This conversation does not exist or is not one of yours
 MAX_PAGES: Final = 10  # per refresh; a longer chat continues on the next poll
 THREADS = "chat-threads"  # chat id -> Thread
 SEND_KEYS = "chat-send-keys"  # chat id -> (text, idempotency key)
-ACTION_KEYS = "chat-action-keys"  # "block:<id>" / "return:<id>" / "report:<id>" -> key
+ACTION_KEYS = "chat-action-keys"  # "block:<id>" / "return:<id>" -> key
 CONFIRM = "chat-confirm"  # (action, chat id) waiting for confirmation
 NOTICE = "chat-notice"
 CLEAR = "chat-clear-input"  # chat id whose message box is emptied on the next run
@@ -219,34 +215,17 @@ def scam_panel(api: FindBackApi, chat: ChatView) -> None:
     st.caption("Never pay a fee or share codes, passwords or bank details to get an item back.")
 
 
-def report_form(api: FindBackApi, chat: ChatView) -> None:
-    with st.form(f"report-{chat.id}", border=False):
-        reason = st.text_area(
-            "What went wrong?",
-            key=f"report-reason-{chat.id}",
-            max_chars=REPORT_REASON_MAX,
-            help=f"{REPORT_REASON_MIN} to {REPORT_REASON_MAX} characters.",
-        )
-        sure = st.checkbox(
-            "I want to report this chat to the FindBack team.", key=f"sure-{chat.id}"
-        )
-        if not st.form_submit_button("Send report", icon=":material/flag:"):
-            return
-    text = reason.strip()
-    if not sure:
-        st.error("Tick the box to confirm the report.")
-        return
-    if not REPORT_REASON_MIN <= len(text) <= REPORT_REASON_MAX:
-        st.error(f"Describe the problem in {REPORT_REASON_MIN} to {REPORT_REASON_MAX} characters.")
-        return
-    name = f"report:{chat.id}"
-    try:
-        api.report(ReportTargetType.CHAT, chat.id, text, _key(name))
-    except ApiError as error:
-        st.error(error_text(error))
-        return
-    _forget(name)
-    _done("Thank you. Your report was sent to the FindBack team.")
+def report_chat(api: FindBackApi, chat: ChatView) -> None:
+    sent = reporting.report_form(
+        api,
+        ReportTargetType.CHAT,
+        chat.id,
+        key=chat.id,
+        question="What went wrong?",
+        confirm="I want to report this chat to the FindBack team.",
+    )
+    if sent:
+        _done(reporting.SENT_TEXT)
 
 
 def _confirm(api: FindBackApi, chat: ChatView, action: str) -> None:
@@ -311,7 +290,7 @@ def chat_panel(api: FindBackApi, chat: ChatView, people: People, claim: ClaimSta
     with st.expander("Safety: scam check and report"):
         scam_panel(api, chat)
         st.divider()
-        report_form(api, chat)
+        report_chat(api, chat)
 
 
 # --- the page ---------------------------------------------------------------------------

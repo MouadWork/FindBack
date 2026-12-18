@@ -30,6 +30,7 @@ from findback_frontend.ui.components import (
 )
 from findback_frontend.views.claims import claim_section
 from findback_frontend.views.matches import show_matches
+from findback_frontend.views.reporting import post_actions
 
 ITEM_STEPS = ("Reported", "Open for claims", "Returned")
 
@@ -111,3 +112,6 @@ def render() -> None:
     st.write("")
     with st.container(key="fbpanel-matches"):
         show_matches(item.id)
+
+    with open_api() as api:
+        post_actions(api, item)

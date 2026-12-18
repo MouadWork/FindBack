@@ -10,6 +10,7 @@ from streamlit.testing.v1 import AppTest
 import findback_frontend.session as session
 from findback_contracts.enums import ItemCategory, ItemStatus
 from findback_contracts.items import ItemPublic
+from findback_frontend import routes
 from findback_frontend.presentation import (
     answer_problems,
     build_update,
@@ -533,3 +534,75 @@ def test_proof_note_errors(backend: FakeBackend, failing: str) -> None:
 def test_my_posts_load_errors(backend: FakeBackend, failing: str) -> None:
     backend.fail[failing] = error(503, "temporarily_unavailable")
     assert "temporarily unavailable" in words(ok(view("my_posts")))
+
+
+# --- reporting a post (parity with the original "Report post") -------------------------
+
+REPORT_SUBMIT = "FormSubmitter:report-item-b-Send report"
+
+
+def report_labels(at: AppTest) -> list[str]:
+    return [e.label for e in at.expander if e.label == "Report this post"]
+
+
+@pytest.mark.usefixtures("signed_in")
+def test_another_users_post_can_be_reported(backend: FakeBackend) -> None:
+    at = ok(view("item_detail", id="b"))
+    assert report_labels(at) == ["Report this post"]
+    at.text_area(key="report-reason-item-b").input("Asks for a fee before returning it.")
+    at = ok(at.button(key=REPORT_SUBMIT).click().run())
+    assert "Tick the box" in words(at)
+    at.checkbox(key="sure-item-b").check()
+    at.text_area(key="report-reason-item-b").input("bad")
+    at = ok(at.button(key=REPORT_SUBMIT).click().run())
+    assert "Describe the problem in 5 to 500 characters." in words(at)
+    assert not backend.reports
+    at.text_area(key="report-reason-item-b").input("Asks for a fee before returning it.")
+    at = ok(at.button(key=REPORT_SUBMIT).click().run())
+    assert backend.reports == [
+        {"targetType": "item", "targetId": "b", "reason": "Asks for a fee before returning it."}
+    ]
+    assert "Your report was sent to the FindBack team." in words(at)
+    assert not report_labels(at)  # sent once; the form is not offered again on this page
+
+
+@pytest.mark.usefixtures("signed_in")
+def test_own_post_has_no_report_form_but_points_to_my_posts(
+    backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone: list[str] = []
+    monkeypatch.setattr(routes, "go", lambda name, *_: gone.append(name))
+    at = ok(view("item_detail", id="a"))
+    assert not report_labels(at)
+    assert "This is your post." in words(at)
+    ok(button(at, "Open My posts").click().run())
+    assert gone == [routes.MY_POSTS]
+    assert not [r for r in backend.requests if r.url.path.endswith("/reports")]
+
+
+@pytest.mark.usefixtures("backend")
+def test_a_guest_is_not_offered_a_report_form() -> None:
+    assert not report_labels(ok(view("item_detail", id="b")))
+
+
+@pytest.mark.usefixtures("signed_in")
+def test_without_knowing_whose_post_it_is_no_report_form_is_offered(
+    backend: FakeBackend,
+) -> None:
+    backend.fail["GET /me/items"] = error(503, "temporarily_unavailable")
+    assert not report_labels(ok(view("item_detail", id="b")))
+
+
+@pytest.mark.usefixtures("signed_in")
+def test_a_refused_report_keeps_its_key_for_the_retry(backend: FakeBackend) -> None:
+    backend.fail["POST /reports"] = error(429, "rate_limited")
+    at = ok(view("item_detail", id="b"))
+    at.text_area(key="report-reason-item-b").input("Fake post.")
+    at.checkbox(key="sure-item-b").check()
+    at = ok(at.button(key=REPORT_SUBMIT).click().run())
+    assert "Too many requests" in words(at)
+    first = backend.last("POST", "/reports").headers["idempotency-key"]
+    del backend.fail["POST /reports"]
+    at = ok(at.button(key=REPORT_SUBMIT).click().run())
+    assert backend.last("POST", "/reports").headers["idempotency-key"] == first
+    assert len(backend.reports) == 1
