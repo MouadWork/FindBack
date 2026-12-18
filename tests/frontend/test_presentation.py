@@ -55,6 +55,15 @@ def test_error_text_prefers_friendly_text_then_the_backend_message() -> None:
     assert error_text(ApiError(500, "http_500", "")).startswith("Something went wrong")
 
 
+def test_the_matching_error_names_the_ai_check_and_its_no_ai_alternative() -> None:
+    # Since the hybrid (H1) the AI no longer ranks a list; the generic error text used the
+    # old "AI ranking" wording while the matches page said "AI check".
+    text = error_text(ApiError(503, "matching_unavailable", ""))
+    assert text.startswith("The AI check is unavailable")
+    assert "AI ranking" not in text
+    assert "Compare details (no AI)" in text
+
+
 def test_only_approved_image_data_urls_are_shown() -> None:
     assert safe_thumbnail(THUMB) == THUMB
     assert safe_thumbnail("data:image/png;base64,AAAA") is not None

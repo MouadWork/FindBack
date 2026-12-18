@@ -8,7 +8,7 @@
 #
 # Optional, all free and local (docs/local_setup.md):
 #   -OllamaTextModel qwen2.5:1.5b   local AI through Ollama on 127.0.0.1:11434
-#   -OllamaVisionModel qwen3-vl:2b  local photo check and "Suggest details from the photo"
+#   -OllamaVisionModel qwen3-vl:2b-instruct  local photo check and "Suggest details from the photo"
 #   -DetectorModel D:\models\object_detection_yolox_2022nov.onnx
 #                                   object detection with the approved YOLOX-S file
 # Without them, local AI and detection are off and everything else still works.

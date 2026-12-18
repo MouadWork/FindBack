@@ -108,7 +108,7 @@ ERROR_TEXT: Final[Mapping[str, str]] = {
     "not_found": "This item does not exist or was removed.",
     "validation_failed": "Some fields are not valid. Please check the form.",
     "matching_unavailable": (
-        "AI ranking is unavailable on this server right now. "
+        "The AI check is unavailable on this server right now. "
         "\u201cCompare details (no AI)\u201d still works."
     ),
     "rate_limited": "Too many requests in a short time. Please wait a minute.",
