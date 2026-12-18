@@ -75,38 +75,20 @@ Enabling Gemini needs an API key and approval of the provider terms (privacy Q3)
   - Result: "Found no known vulnerabilities and no adverse project statuses in 90 packages".
   - The lockfile was unchanged.
   - The run sent only package names and versions to osv.dev.
-- **Decision:** whether to run it regularly (locally before each release, or in CI).
+- **Decided 2026-12-18:** in CI on every push (below), and locally before a release.
 
 **Continuous integration (DS-5)**
-- No CI exists.
-- **Option (a):** a GitHub Actions workflow that runs, on every push to `phase-*` and `main`:
-  - Ruff check and format;
-  - strict mypy;
-  - the offline suite;
-  - `uv audit`.
-- **Option (b):** option (a) plus the emulator suite. This adds Java and `firebase-tools` to the runner and takes about 3 minutes more.
-- The draft below is **not** added to `.github/`. Adding it is a GitHub change, and the live rehearsal must stay excluded.
-
-```yaml
-# Draft only: .github/workflows/checks.yml (not created)
-name: checks
-on: { push: { branches: ["main", "phase-*"] }, pull_request: {} }
-permissions: { contents: read }
-jobs:
-  checks:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --frozen
-      - run: uv run --no-sync ruff check src scripts tests
-      - run: uv run --no-sync ruff format --check .
-      - run: uv run --no-sync mypy src scripts tests
-      - run: uv run --no-sync pytest -q tests --ignore=tests/architecture/test_live_rehearsal.py
-      - run: uv audit --frozen
-```
-
-**Recommendation:** option (a) first. Pin the actions to commit SHAs before enabling it.
+- **Decided 2026-12-18: option (a), offline checks.** `.github/workflows/checks.yml` runs on
+  every push to `main` and `phase-*` and on pull requests: `uv sync --frozen`, Ruff, the format
+  check, strict mypy, the offline suite (live rehearsal excluded) and `uv audit --frozen`.
+- Read-only token (`permissions: contents: read`, `persist-credentials: false`), no secrets.
+- Actions pinned to commit SHAs, each fetched and checked to be a commit (`git cat-file -t`) on
+  2026-12-18: `actions/checkout` v7.0.1, `actions/setup-python` v7.1.0, `astral-sh/setup-uv`
+  v10.4.2 (uv 0.13.13). `tests/architecture/test_infrastructure.py` fails if a step is unpinned.
+- Ubuntu runner: GitHub's standard free minutes for the repository's plan apply.
+- **Not yet run.** The workflow runs only once it is pushed, and nothing has been pushed. The
+  suite has only been run on Windows; a first run on Linux may show platform differences.
+- The emulator suite (option b) stays local.
 
 ## Commits and pushes
 

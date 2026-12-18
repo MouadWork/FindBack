@@ -8,6 +8,7 @@ backend never trusts forwarded headers, secrets and models are ignored by Git, a
 Python version and upload limit agree everywhere they are written down.
 """
 
+import re
 import shutil
 import subprocess
 import tomllib
@@ -148,3 +149,40 @@ def test_the_test_run_keeps_its_guards() -> None:
     assert "--strict-markers" in options["addopts"]
     assert "--allow-hosts=127.0.0.1,::1" in options["addopts"]
     assert options["addopts"][-2:] == ["-m", "not integration"]
+
+
+# --- continuous integration (owner decision 2026-12-18, B7 option a) ------------------
+
+WORKFLOWS = ROOT / ".github" / "workflows"
+PINNED_ACTION = re.compile(r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+(\.\d+)*$")
+
+
+def workflow_lines() -> list[str]:
+    files = sorted(WORKFLOWS.glob("*.yml"))
+    assert [path.name for path in files] == ["checks.yml"]
+    return files[0].read_text(encoding="utf-8").splitlines()
+
+
+def test_every_action_is_pinned_to_a_commit_sha() -> None:
+    steps = [line.strip() for line in workflow_lines() if line.strip().startswith("- uses:")]
+    uses = [step.removeprefix("- uses:").strip() for step in steps]
+    assert len(uses) == 3
+    assert [use for use in uses if not PINNED_ACTION.fullmatch(use)] == []
+
+
+def test_ci_runs_the_offline_checks_only_with_read_access() -> None:
+    text = "\n".join(workflow_lines())
+    assert "permissions:\n  contents: read" in text
+    assert "persist-credentials: false" in text
+    for command in (
+        "uv sync --frozen",
+        "ruff check src scripts tests",
+        "ruff format --check src scripts tests",
+        "uv run --no-sync mypy",
+        "--ignore=tests/architecture/test_live_rehearsal.py",
+        "uv audit --frozen",
+    ):
+        assert command in text, command
+    assert "-m integration" not in text  # the emulator suite is not run in CI
+    assert "secrets." not in text  # no credential of any kind
+    assert "python-version-file: .python-version" in text

@@ -1,0 +1,53 @@
+# Offline checks (owner decision 2026-12-18, B7 option a): Ruff, formatting, strict mypy,
+# the offline test suite and the dependency audit. The emulator suite is not run here.
+#
+# Every action is pinned to a full commit SHA, checked with `git ls-remote` and
+# `git cat-file -t` on 2026-12-18; the comment names the release tag it came from.
+# tests/architecture/test_infrastructure.py fails if a `uses:` line is not pinned.
+name: checks
+
+on:
+  push:
+    branches: ["main", "phase-*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_FROZEN: "1" # use uv.lock exactly as committed; never re-resolve
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # pyproject.toml forbids uv from downloading Python, so the runner provides it.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13" # the uv version the lockfile was made and audited with
+      - name: Install the locked dependencies
+        run: uv sync --frozen
+      - name: Ruff
+        run: uv run --no-sync ruff check src scripts tests
+      - name: Formatting
+        run: uv run --no-sync ruff format --check src scripts tests
+      - name: Strict mypy
+        run: uv run --no-sync mypy
+      # The live rehearsal starts real servers for about an hour (known issue), so it is
+      # left out, as in every local run. Emulator tests are excluded by pytest's own
+      # configuration (-m "not integration").
+      - name: Offline tests
+        run: uv run --no-sync pytest -q -p no:cacheprovider tests --ignore=tests/architecture/test_live_rehearsal.py
+      # Sends only package names and versions to osv.dev.
+      - name: Dependency audit
+        run: uv audit --frozen
