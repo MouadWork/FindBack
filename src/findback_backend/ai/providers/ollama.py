@@ -143,6 +143,10 @@ class OllamaProvider(LocalProvider):
             "messages": [{"role": "system", "content": request.instructions}, message],
             "format": request.schema,
             "stream": False,
+            # A "thinking" model (qwen3-vl, the approved vision model) otherwise thinks by
+            # default: it spent all 4,096 output tokens thinking on a photo description
+            # and gave no answer (live, 2026-12-18). Models without thinking ignore it.
+            "think": False,
             "options": OPTIONS,
         }
         try:

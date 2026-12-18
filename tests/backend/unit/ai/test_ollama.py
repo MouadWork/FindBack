@@ -81,6 +81,7 @@ def test_text_request() -> None:
         ],
         "format": {"a": 1},
         "stream": False,
+        "think": False,
         "options": ollama.OPTIONS,
     }
     assert "authorization" not in request.headers
@@ -92,6 +93,8 @@ def test_image_request_uses_the_vision_model() -> None:
     assert server.provider().generate(IMAGE).model == "vision-m"
     body = json.loads(server.requests[0].content)
     assert body["model"] == "vision-m"
+    # Regression (2026-12-18): qwen3-vl thought until the output cap and never answered.
+    assert body["think"] is False
     assert body["messages"][1] == {
         "role": "user",
         "content": ollama.IMAGE_ONLY_TEXT,

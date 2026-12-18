@@ -25,12 +25,10 @@ from pathlib import Path
 from typing import Any, Final
 
 from findback_backend.ai.hybrid import hybrid_matches
-from findback_backend.ai.limits import AICallPool, DailyCap
 from findback_backend.ai.providers.base import AIUnavailableError, LocalProvider
 from findback_backend.ai.providers.ollama import OllamaProvider
-from findback_backend.ai.router import AIProviders, AIRouters
+from findback_backend.ai.router import AIRouters
 from findback_backend.ai.tasks.match_rank import rank_matches
-from findback_backend.domain.clock import SystemClock
 from findback_backend.domain.models import Item
 from findback_backend.matching.evaluation import (
     CaseError,
@@ -43,10 +41,10 @@ from findback_backend.matching.evaluation import (
     score,
 )
 from findback_backend.matching.simple import simple_matches
+from findback_backend.tools._local_ai import DEFAULT_OLLAMA_URL, local_ollama, local_routers
 
 METHODS: Final = ("rule", "ai", "hybrid")
 AI_METHODS: Final = frozenset({"ai", "hybrid"})
-DEFAULT_OLLAMA_URL: Final = "http://127.0.0.1:11434"
 
 
 def _methods(text: str) -> tuple[str, ...]:
@@ -98,11 +96,6 @@ def hybrid_method(ai: AIRouters) -> Method:
     return method
 
 
-def routers(local: LocalProvider) -> AIRouters:
-    """Local only: no cloud provider exists, and the cloud cap is zero."""
-    return AIRouters(AIProviders(local=local, cloud=None), AICallPool(), DailyCap(0, SystemClock()))
-
-
 def _measure(
     cases: CaseSet, methods: Sequence[str], ai: AIRouters | None
 ) -> dict[str, dict[str, Any]]:
@@ -131,11 +124,10 @@ def evaluate(
     if needs_ai and local is None:
         if not args.ollama_model:
             raise CaseError("ai and hybrid need --ollama-model")
-        own = local = OllamaProvider(
-            args.ollama_url, text_model=args.ollama_model, vision_model=None
-        )
+        own = local = local_ollama(args.ollama_url, text_model=args.ollama_model)
     try:
-        results = _measure(cases, args.methods, routers(local) if local is not None else None)
+        ai = local_routers(local) if local is not None else None
+        results = _measure(cases, args.methods, ai)
     finally:
         if own is not None:
             own.close()

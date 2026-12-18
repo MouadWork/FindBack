@@ -28,6 +28,7 @@ from findback_frontend.presentation import (
     preview_html,
     region_problem,
 )
+from findback_frontend.views import report as report_view
 from findback_frontend.views.report import (
     ADD_REGION,
     COLOR_KEY,
@@ -310,7 +311,7 @@ def test_the_client_sends_only_the_approved_thumbnail(backend: FakeBackend) -> N
         result = api.describe_photo(THUMB, "ok-1")
     assert result.title == "Blue water bottle"
     body = json.loads(backend.last("POST", "/photos/describe").content)
-    assert body == {"thumbnailDataUrl": THUMB, "approvalToken": "ok-1"}
+    assert body == {"thumbnailDataUrl": THUMB, "approvalToken": "ok-1", "cloudConsent": False}
 
 
 @pytest.mark.usefixtures("backend")
@@ -382,3 +383,43 @@ def test_described_details_are_published(backend: FakeBackend) -> None:
     assert DESCRIBED_STATE not in at.session_state
     assert not [c for c in at.caption if c.value.startswith("Suggested from the approved photo")]
     assert REGIONS_STATE not in at.session_state
+
+
+@pytest.mark.usefixtures("uploaded")
+def test_a_clear_check_with_marked_areas_never_says_nothing_private(backend: FakeBackend) -> None:
+    """Regression (2026-12-18): the local vision model passed photos of people while the
+    detector marked them, and the page said "found nothing private" above the areas."""
+    backend.photo_result = "ok"
+    backend.regions = [{"x": 10, "y": 10, "width": 50, "height": 80}]
+    at = checked(backend)
+    assert [w.value for w in at.warning] == [report_view.CHECK_OK_BUT_MARKED]
+    assert report_view.CHECK_OK not in page_html(at)
+    backend.regions = []
+    at = checked(backend)
+    assert report_view.CHECK_OK in page_html(at)
+    assert not at.warning
+
+
+def page_html(at: AppTest) -> str:
+    return " ".join(str(element.proto) for element in at.get("html"))
+
+
+def consent_box(at: AppTest) -> Any:
+    return next(c for c in at.checkbox if c.label == report_view.DESCRIBE_CONSENT)
+
+
+@pytest.mark.parametrize("failing", [False, True])
+@pytest.mark.usefixtures("uploaded")
+def test_cloud_consent_covers_one_suggestion_only(backend: FakeBackend, failing: bool) -> None:
+    """Q7, option b: the thumbnail may reach the cloud only for the one ticked request."""
+    if failing:
+        backend.fail["POST /photos/describe"] = error(503, "temporarily_unavailable")
+    at = approve(checked(backend))
+    press(at, DESCRIBE)
+    assert json.loads(backend.last("POST", "/photos/describe").content)["cloudConsent"] is False
+    consent_box(at).check()
+    at = press(at, DESCRIBE)
+    assert json.loads(backend.last("POST", "/photos/describe").content)["cloudConsent"] is True
+    assert consent_box(at).value is False  # withdrawn, whatever the answer
+    at = press(at, DESCRIBE)
+    assert json.loads(backend.last("POST", "/photos/describe").content)["cloudConsent"] is False

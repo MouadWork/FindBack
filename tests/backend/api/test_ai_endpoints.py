@@ -526,7 +526,13 @@ def approved(api: Api) -> dict[str, str]:
 def test_describe_accepts_only_the_callers_approved_thumbnail() -> None:
     local, cloud = FakeLocal(DOWN), FakeCloud(DESCRIPTION)
     api = Api(local, cloud)
-    good = approved(api)
+    unconsented = approved(api)
+    # Q7: without consent only the server's AI may read the thumbnail; it is down here.
+    for body in (unconsented, {**unconsented, "cloudConsent": False}):
+        refused = api.post("/photos/describe", body, FINDER)
+        assert code(refused) == (503, "temporarily_unavailable")
+    assert cloud.requests == []
+    good = {**unconsented, "cloudConsent": True}
     body = api.post("/photos/describe", good, FINDER).json()
     assert (body["title"], body["category"], body["source"]) == ("Blue bag", "bags", "CLOUD_GEMINI")
     (part,) = cloud.requests[0].parts

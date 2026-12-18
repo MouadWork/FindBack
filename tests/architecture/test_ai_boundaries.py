@@ -34,21 +34,22 @@ def _users_of(prefix: str) -> set[str]:
 
 
 OLLAMA = "ai/providers/ollama.py"
-# The offline matching evaluation (never imported by the app, see test_vision_boundaries):
-# it builds a local Ollama from its own arguments, as evaluate_detector builds its detector.
-MATCH_TOOL = "tools/evaluate_matching.py"
+# The offline evaluation tools (never imported by the app, see test_vision_boundaries)
+# build a local Ollama from their own arguments in this one module, as evaluate_detector
+# builds its detector.
+LOCAL_AI_TOOL = "tools/_local_ai.py"
 
 
 def test_ollama_is_connected_through_the_container_only() -> None:
     """Approved 2026-12-17: the container builds Ollama from the settings, nothing else.
 
-    The one exception is the offline matching tool, which is local only (next test).
+    The one exception is the offline tools' helper, which is local only (next test).
     """
     assert (SRC / OLLAMA).is_file()
-    users = {"api/container.py", MATCH_TOOL}
+    users = {"api/container.py", LOCAL_AI_TOOL, "tools/evaluate_matching.py"}
     assert _users_of("findback_backend.ai.providers.ollama") == users
     built = {_name(path) for path in FILES if "OllamaProvider(" in path.read_text(encoding="utf-8")}
-    assert built == {OLLAMA, MATCH_TOOL}  # the container uses OllamaProvider.from_settings only
+    assert built == {OLLAMA, LOCAL_AI_TOOL}  # the container uses OllamaProvider.from_settings only
     container = (SRC / "api" / "container.py").read_text(encoding="utf-8")
     assert container.count("OllamaProvider.from_settings(settings)") == 1
     local_classes: set[tuple[str, str]] = set()
@@ -99,12 +100,13 @@ def test_the_gemini_sdk_is_loaded_only_by_the_gemini_provider() -> None:
 def test_only_the_router_and_the_container_handle_providers() -> None:
     base = "findback_backend.ai.providers.base"
     assert _users_of(f"{base}.CloudProvider") == {"ai/router.py", GEMINI}
-    assert _users_of("findback_backend.ai.router.AIProviders") == {"api/container.py", MATCH_TOOL}
+    users = {"api/container.py", LOCAL_AI_TOOL}
+    assert _users_of("findback_backend.ai.router.AIProviders") == users
 
 
-def test_the_matching_tool_never_builds_a_cloud_provider() -> None:
-    """The offline tool is local only: its providers have no cloud and its cloud cap is 0."""
-    source = (SRC / MATCH_TOOL).read_text(encoding="utf-8")
+def test_the_offline_tools_never_build_a_cloud_provider() -> None:
+    """The tools' helper is local only: no cloud provider and a cloud cap of 0."""
+    source = (SRC / LOCAL_AI_TOOL).read_text(encoding="utf-8")
     assert source.count("AIProviders(") == 1
     assert "AIProviders(local=local, cloud=None)" in source
     assert "DailyCap(0," in source

@@ -44,10 +44,10 @@ def test_the_thumbnail_is_not_called_blurred_or_signed() -> None:
 
 
 def test_cloud_matching_and_describe_are_disclosed() -> None:
-    assert (
-        "When Gemini is switched on, matching sends public item details, and photo "
-        "suggestions send the published thumbnail, to Google Gemini." in AI_FEATURES
-    )
+    assert "**Cloud AI only when you tick it.**" in AI_FEATURES
+    assert "Public item details (for matching) or the approved thumbnail" in AI_FEATURES
+    assert "only if Gemini is switched on and you tick" in AI_FEATURES
+    assert "for that one check or suggestion" in AI_FEATURES
 
 
 def test_object_detection_is_described_as_local_and_advisory() -> None:

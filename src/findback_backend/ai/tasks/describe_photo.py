@@ -1,7 +1,9 @@
-"""Suggest a title, category, colour and description for an approved photo. PREFER_LOCAL.
+"""Suggest a title, category, colour and description for an approved photo.
 
 Only the blurred thumbnail the user approved for publishing is sent, so it is ``PUBLIC``.
-The caller must have verified its approval token.
+The caller must have verified its approval token. Without the user's consent for this one
+request the server's own AI alone is asked (LOCAL_ONLY); with it, the cloud is tried if
+the local AI cannot answer (PREFER_LOCAL). Owner decision Q7, option b.
 """
 
 from typing import Any, Final
@@ -14,7 +16,8 @@ from findback_backend.ai.tasks.common import IMAGE_RULE, TEXT, ask, json_object
 from findback_contracts.ai import DescribePhotoResponse
 from findback_contracts.enums import ItemCategory
 
-MODE: Final = AIMode.PREFER_LOCAL
+MODE: Final = AIMode.LOCAL_ONLY
+CONSENTED_MODE: Final = AIMode.PREFER_LOCAL
 
 INSTRUCTIONS: Final = (
     "Look at this lost-and-found photo, which its owner approved for publishing. Return "
@@ -38,8 +41,11 @@ def _read(reply: AIReply, _fields: dict[str, Any]) -> DescribePhotoResponse:
     )
 
 
-def describe_photo(ai: AIRouters, approved_jpeg: bytes) -> DescribePhotoResponse:
+def describe_photo(
+    ai: AIRouters, approved_jpeg: bytes, *, cloud_consent: bool = False
+) -> DescribePhotoResponse:
     request = AIRequest(
         "describe_photo", INSTRUCTIONS, (ImagePart(approved_jpeg, Sensitivity.PUBLIC),), SCHEMA
     )
-    return ask(ai.for_mode(MODE), request, REQUIRED, _read)
+    mode = CONSENTED_MODE if cloud_consent else MODE
+    return ask(ai.for_mode(mode), request, REQUIRED, _read)

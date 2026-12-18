@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Annotated, Final
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints
 
 from findback_contracts import limits
 from findback_contracts.common import ReadModel, WriteModel
@@ -49,10 +49,15 @@ class OwnershipQuestionsResponse(AIResult):
 
 
 class DescribePhotoRequest(WriteModel):
-    """``POST /photos/describe``: an approved thumbnail and its approval token."""
+    """``POST /photos/describe``: an approved thumbnail and its approval token.
+
+    ``cloud_consent``: the user allows this one thumbnail to be sent to the cloud AI if the
+    server's own AI cannot answer (owner decision Q7, option b). Only a JSON ``true``.
+    """
 
     thumbnail_data_url: Thumbnail
     approval_token: str
+    cloud_consent: StrictBool = False
 
 
 class DescribePhotoResponse(AIResult):

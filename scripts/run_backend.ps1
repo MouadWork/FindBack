@@ -6,8 +6,9 @@
 # production Firebase and no cloud AI. Data lives in the emulator and is gone when
 # it stops. Press Ctrl+C to stop both the API and the emulators.
 #
-# Optional, both free and local (docs/local_setup.md):
+# Optional, all free and local (docs/local_setup.md):
 #   -OllamaTextModel qwen2.5:1.5b   local AI through Ollama on 127.0.0.1:11434
+#   -OllamaVisionModel qwen3-vl:2b  local photo check and "Suggest details from the photo"
 #   -DetectorModel D:\models\object_detection_yolox_2022nov.onnx
 #                                   object detection with the approved YOLOX-S file
 # Without them, local AI and detection are off and everything else still works.
@@ -19,6 +20,7 @@ param(
     [string]$LoopbackGuard = "D:\dev-tmp\findback-python\loopback-only.js",
     [int]$Port = 8000,
     [string]$OllamaTextModel = "",
+    [string]$OllamaVisionModel = "",
     [string]$DetectorModel = ""
 )
 $ErrorActionPreference = "Stop"
@@ -50,10 +52,16 @@ foreach ($name in @(
         "FINDBACK_DETECTOR_MODEL_PATH", "FINDBACK_DETECTOR_MODEL_SHA256", "FINDBACK_DETECTOR_INPUT_SIZE")) {
     Remove-Item "Env:$name" -ErrorAction SilentlyContinue
 }
-if ($OllamaTextModel) {
+if ($OllamaTextModel -or $OllamaVisionModel) {
     $env:FINDBACK_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-    $env:FINDBACK_OLLAMA_TEXT_MODEL = $OllamaTextModel
-    Write-Host "Local AI: Ollama model $OllamaTextModel on 127.0.0.1 (see Diagnostics)."
+    if ($OllamaTextModel) {
+        $env:FINDBACK_OLLAMA_TEXT_MODEL = $OllamaTextModel
+        Write-Host "Local AI (text): Ollama model $OllamaTextModel on 127.0.0.1 (see Diagnostics)."
+    }
+    if ($OllamaVisionModel) {
+        $env:FINDBACK_OLLAMA_VISION_MODEL = $OllamaVisionModel
+        Write-Host "Local AI (photos): Ollama model $OllamaVisionModel on 127.0.0.1."
+    }
 } else {
     $env:FINDBACK_AI_PROVIDERS_ENABLED = "false"
 }

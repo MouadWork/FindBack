@@ -108,8 +108,14 @@ whole list (the earlier design) it missed true matches and listed many wrong one
 Matching now uses it only to rate one pair at a time (the hybrid, architecture H1), which
 measured far better on synthetic sets (`docs/matching_evaluation.md`), but it can still
 rate an unrelated object of the same colour as likely, and real posts were not measured.
-"Compare details (no AI)" is offered next to it. No vision model is approved,
-so the photo items below stay as they are even with Ollama on.
+"Compare details (no AI)" is offered next to it.
+
+The approved photo model `qwen3-vl:2b-instruct` (optional, `-OllamaVisionModel`) answers
+the photo check and "Suggest details from the photo" locally. Its suggestions were good on
+ten test photos, but **its privacy check called all three photos with people safe**,
+including a clear face (`docs/vision_evaluation.md`). Even with it, the items below still
+hold: the user's review is the real protection, and whether it recognises IDs or bank
+cards is not measured.
 
 With no AI switched on:
 - `POST /photos/check` always answers `unavailable`. IDs and bank cards are not blocked

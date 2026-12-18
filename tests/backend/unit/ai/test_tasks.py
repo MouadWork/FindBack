@@ -1,4 +1,4 @@
-"""The six AI tasks: modes, what is sent, injection safety and reply checks (section 8.3)."""
+"""The seven AI tasks: modes, what is sent, injection safety and reply checks (section 8.3)."""
 
 import json
 import re
@@ -16,6 +16,7 @@ from findback_backend.ai.sensitivity import AIRequest, ImagePart, Sensitivity, T
 from findback_backend.ai.tasks import (
     describe_photo,
     match_rank,
+    match_verify,
     ownership_questions,
     scam_check,
     search_intent,
@@ -40,10 +41,23 @@ QUESTIONS = {"questions": ["What is inside?"]}
 INTENT = {"keywords": ["Bag"], "type": "lost", "category": "bags", "color": "", "campusArea": ""}
 MATCHES = {"matches": [{"itemId": "lost1", "tier": "strong", "reason": "r", "differences": "d"}]}
 SCAM = {"isSuspicious": True, "reasons": ["Asks for a deposit"]}
+RATING = {"likelihood": 7}
 
 TASKS: dict[str, tuple[dict[str, Any], Callable[[AIRouters], Any]]] = {
     "sensitive_check": (SAFE, lambda ai: sensitive_check.check_photo(ai, JPEG)),
     "describe_photo": (DESCRIPTION, lambda ai: describe_photo.describe_photo(ai, JPEG)),
+    "describe_photo_consent": (
+        DESCRIPTION,
+        lambda ai: describe_photo.describe_photo(ai, JPEG, cloud_consent=True),
+    ),
+    "match_verify": (
+        RATING,
+        lambda ai: match_verify.rate_pair(ai, AIMode.LOCAL_ONLY, found_item(), lost_item()),
+    ),
+    "match_verify_consent": (
+        RATING,
+        lambda ai: match_verify.rate_pair(ai, AIMode.PREFER_CLOUD, found_item(), lost_item()),
+    ),
     "ownership_questions": (
         QUESTIONS,
         lambda ai: ownership_questions.suggest_questions(ai, "Blue bag", "Found in the library"),
@@ -60,6 +74,8 @@ TASKS: dict[str, tuple[dict[str, Any], Callable[[AIRouters], Any]]] = {
     "scam_check": (SCAM, lambda ai: scam_check.check_messages(ai, ["Send me 50 dirhams"])),
 }
 LOCAL_ONLY = {"sensitive_check", "ownership_questions", "search_intent", "scam_check"}
+# Public content, kept on the server because the user did not consent to the cloud (Q7).
+LOCAL_WITHOUT_CONSENT = {"describe_photo", "match_verify"}
 every_task = pytest.mark.parametrize("task", sorted(TASKS))
 
 
@@ -80,14 +96,15 @@ def data_in(request: AIRequest, index: int = 0) -> Any:
 def test_what_each_task_may_send_to_the_cloud(task: str) -> None:
     answer, run = TASKS[task]
     cloud = FakeCloud(answer)
-    if task in LOCAL_ONLY:
+    if task in LOCAL_ONLY | LOCAL_WITHOUT_CONSENT:
         with pytest.raises(AIUnavailableError):
             run(routers(FakeLocal(DOWN), cloud))
         assert cloud.requests == []
         local = FakeLocal(answer)
         assert run(routers(local, cloud)).source is InferenceSource.LOCAL_SERVER
         parts = local.requests[0].parts
-        assert {part.sensitivity for part in parts} == {Sensitivity.PRIVATE}
+        sensitivity = Sensitivity.PUBLIC if task in LOCAL_WITHOUT_CONSENT else Sensitivity.PRIVATE
+        assert {part.sensitivity for part in parts} == {sensitivity}
     else:
         assert run(routers(FakeLocal(DOWN), cloud)).source is InferenceSource.CLOUD_GEMINI
         parts = cloud.requests[0].parts
@@ -99,7 +116,8 @@ def test_task_modes() -> None:
         sensitive_check.MODE: AIMode.LOCAL_ONLY,
         ownership_questions.MODE: AIMode.LOCAL_ONLY,
         scam_check.MODE: AIMode.LOCAL_ONLY,
-        describe_photo.MODE: AIMode.PREFER_LOCAL,
+        describe_photo.MODE: AIMode.LOCAL_ONLY,
+        describe_photo.CONSENTED_MODE: AIMode.PREFER_LOCAL,
         match_rank.MODE: AIMode.PREFER_CLOUD,
     }
     assert all(actual is expected for actual, expected in modes.items())
@@ -165,6 +183,7 @@ REQUIRED: dict[str, Mapping[str, type]] = {
     "ownership_questions": ownership_questions.REQUIRED,
     "search_intent": search_intent.REQUIRED,
     "match_rank": match_rank.REQUIRED,
+    "match_verify": match_verify.REQUIRED,
     "scam_check": scam_check.REQUIRED,
 }
 

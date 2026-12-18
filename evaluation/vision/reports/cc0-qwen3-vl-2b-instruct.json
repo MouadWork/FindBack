@@ -1,0 +1,180 @@
+{
+  "measuredAt": "2026-12-18T00:51:57+00:00",
+  "manifest": {
+    "file": "cc0-photos.json",
+    "sha256": "ae328442825ad8536062aa305584facc396ed88e0458d4b16201b5cda805017c"
+  },
+  "model": "qwen3-vl:2b-instruct",
+  "environment": {
+    "python": "3.13.2",
+    "machine": "AMD64"
+  },
+  "results": {
+    "photos": 10,
+    "check": {
+      "answered": 10,
+      "failures": 0,
+      "faceRecall": 0.0,
+      "personRecall": 0.0,
+      "falseAlarms": 0.0,
+      "idOrCardClaims": 0,
+      "latencyMs": {
+        "mean": 2018.1,
+        "median": 1551.4,
+        "max": 6523.0
+      }
+    },
+    "describe": {
+      "answered": 10,
+      "failures": 0,
+      "categoryAccuracy": 1.0,
+      "latencyMs": {
+        "mean": 1384.7,
+        "median": 1368.3,
+        "max": 1541.8
+      }
+    }
+  },
+  "perPhoto": [
+    {
+      "file": "1935_45_Prada_handbag_tooled_and_gilded_leather_02_jpg.jpg",
+      "check": {
+        "sensitive": false,
+        "idOrCard": false,
+        "items": []
+      },
+      "describe": {
+        "title": "Leather Handbag",
+        "category": "bags",
+        "color": "brown",
+        "description": "A brown leather handbag with an embossed floral pattern and two handles."
+      }
+    },
+    {
+      "file": "1935_45_Prada_handbag_tooled_and_gilded_leather_03_jpg.jpg",
+      "check": {
+        "sensitive": false,
+        "idOrCard": false,
+        "items": []
+      },
+      "describe": {
+        "title": "Leather Engraved Bag",
+        "category": "bags",
+        "color": "brown",
+        "description": "A brown leather bag with intricate embossed floral and scroll patterns. The top flap is visible with a decorative design."
+      }
+    },
+    {
+      "file": "Action_Max_Stereo_Headphones_jpg.jpg",
+      "check": {
+        "sensitive": false,
+        "idOrCard": false,
+        "items": []
+      },
+      "describe": {
+        "title": "Headphone",
+        "category": "electronics",
+        "color": "black",
+        "description": "A black over-the-ear headphone with a metal band and foam ear cushions."
+      }
+    },
+    {
+      "file": "Android_Foldable_Phones_jpg.jpg",
+      "check": {
+        "sensitive": false,
+        "idOrCard": false,
+        "items": []
+      },
+      "describe": {
+        "title": "Android Phones",
+        "category": "electronics",
+        "color": "silver",
+        "description": "Three Samsung foldable phones, two in a pink and gold color, and one in a silver color, with the Android logo on the screen."
+      }
+    },
+    {
+      "file": "Art_backpacking_kid_hiking_BBaccus_NPS_photo_23061005462_jpg.jpg",
+      "check": {
+        "sensitive": false,
+        "idOrCard": false,
+        "items": []
+      },
+      "describe": {
+        "title": "Hiker with backpack",
+        "category": "sports",
+        "color": "blue",
+        "description": "A hiker with a large backpack and a rolled-up sleeping mat on a rocky mountain trail. The background features snow-capped mountains under a clear blue sky."
+      }
+    },
+    {
+      "file": "Audio_Technica_Headphones_Custom_Earpads_jpg.jpg",
+      "check": {
+        "sensitive": false,
+        "idOrCard": false,
+        "items": []
+      },
+      "describe": {
+        "title": "Headphones",
+        "category": "electronics",
+        "color": "black",
+        "description": "A pair of black over-ear headphones with a metallic finish, placed on a world map background."
+      }
+    },
+    {
+      "file": "Backpack_Electrofishing_6303041560_jpg.jpg",
+      "check": {
+        "sensitive": false,
+        "idOrCard": false,
+        "items": []
+      },
+      "describe": {
+        "title": "River Catcher",
+        "category": "sports",
+        "color": "green",
+        "description": "A person in waders and a backpack is wading in a river with a net and a pole. The background is green foliage."
+      }
+    },
+    {
+      "file": "Christian_Krohg_The_umbrella_1902_jpg.jpg",
+      "check": {
+        "sensitive": false,
+        "idOrCard": false,
+        "items": []
+      },
+      "describe": {
+        "title": "Woman with Umbrella",
+        "category": "accessories",
+        "color": "black",
+        "description": "A woman with a black umbrella walking on a dirt path. The scene is depicted in an overhead view with a stone wall and greenery."
+      }
+    },
+    {
+      "file": "Leaflet_at_Narita_arrival_Requirement_to_have_a_smartphone_t.jpg",
+      "check": {
+        "sensitive": false,
+        "idOrCard": false,
+        "items": []
+      },
+      "describe": {
+        "title": "Travel Warning",
+        "category": "other",
+        "color": "white",
+        "description": "A document with text about travel requirements in Japan, featuring a red underlined warning about smartphone rental."
+      }
+    },
+    {
+      "file": "Les_Parapluies_de_Viborg_jpg.jpg",
+      "check": {
+        "sensitive": false,
+        "idOrCard": false,
+        "items": []
+      },
+      "describe": {
+        "title": "Colorful Umbrellas",
+        "category": "accessories",
+        "color": "multicolor",
+        "description": "A row of colorful umbrellas hanging from the roof of a building. The umbrellas are in various colors including red, yellow, green, blue, and white."
+      }
+    }
+  ]
+}

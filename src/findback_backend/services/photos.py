@@ -161,7 +161,7 @@ class PhotoService:
         except InvalidPhotoTokenError:
             raise _refused("photos.describe.approved", ErrorCode.THUMBNAIL_NOT_APPROVED) from None
         try:
-            return describe_photo(self._ai, jpeg)
+            return describe_photo(self._ai, jpeg, cloud_consent=request.cloud_consent)
         except AIUnavailableError:
             raise _refused("photos.describe.ai", ErrorCode.TEMPORARILY_UNAVAILABLE) from None
 

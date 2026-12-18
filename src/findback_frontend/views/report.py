@@ -19,6 +19,8 @@ server alone blurs the published thumbnail.
 Once a photo is approved, ``/photos/describe`` can suggest a title, colour and
 description from the blurred thumbnail (never the original). Suggestions only fill
 empty fields: nothing the user wrote is replaced, and the category is only suggested.
+The thumbnail stays on the server unless the user ticks the cloud box, which covers one
+suggestion and is unticked again before the form is drawn next.
 
 Local object detection (architecture section 8.6, V4): the check may list objects the
 server found, outlined in the preview. They are hints. The detected category is offered
@@ -96,9 +98,22 @@ FIELD_KEYS = {"title": TITLE_KEY, "color": COLOR_KEY, "description": DESCRIPTION
 ADD_REGION = "Add blur area"
 REMOVE_REGION = "Remove"
 DESCRIBE = "Suggest details from the photo"
+DESCRIBE_CONSENT_KEY = "report-describe-cloud-consent"
+DESCRIBE_CONSENT_RESET = "report-describe-consent-reset"  # untick before the form is drawn
+DESCRIBE_CONSENT = "Allow cloud AI help for this suggestion"
+DESCRIBE_CONSENT_HELP = (
+    "Only the approved, blurred thumbnail is sent to the cloud AI (Google Gemini), and "
+    "only if the server's own AI cannot answer, for this suggestion only. Without this "
+    "box the photo never leaves the FindBack server."
+)
 DESCRIBE_UNAVAILABLE = (
     "Describing a photo needs an AI that reads photos, and none is available on this "
     "server right now. Please fill in the details yourself."
+)
+CHECK_OK = "The server check found nothing private. Please still review it."
+CHECK_OK_BUT_MARKED = (
+    "The AI check found nothing private, but the server marked areas that may show a "
+    "person or a face. Review them below before approving the photo."
 )
 TOO_MANY_REGIONS = f"At most {PHOTO_REGIONS_MAX} blur areas. Remove some first."
 PREVIEW_CAPTION = (
@@ -305,8 +320,12 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
         )
     elif check.result is PhotoCheckResult.SENSITIVE:
         st.warning(check.advice or "This photo may show something private. Blur it first.")
+    elif check.suggested_regions:
+        # The AI found nothing, but the face finder or object detection marked areas (a
+        # person, a face): never say "nothing private" above "blur the marked areas".
+        st.warning(CHECK_OK_BUT_MARKED)
     else:
-        note("The server check found nothing private. Please still review it.", icons.CHECK)
+        note(CHECK_OK, icons.CHECK)
     preview, review = st.columns([1, 1.6], gap="medium")
     with review:
         st.html(
@@ -395,9 +414,17 @@ def show_suggestions() -> None:
 
 
 def describe_details(api: FindBackApi, photo: PhotoRedactResponse, current: dict[str, str]) -> None:
-    """Ask for details of the approved thumbnail; fill only the fields still empty."""
+    """Ask for details of the approved thumbnail; fill only the fields still empty.
+
+    The consent covers this request only: it is withdrawn before the form is drawn again,
+    whatever the answer.
+    """
+    consent = st.session_state.get(DESCRIBE_CONSENT_KEY) is True
+    st.session_state[DESCRIBE_CONSENT_RESET] = True
     try:
-        suggestion = api.describe_photo(photo.thumbnail_data_url, photo.approval_token)
+        suggestion = api.describe_photo(
+            photo.thumbnail_data_url, photo.approval_token, cloud_consent=consent
+        )
     except ApiError as error:
         # Shown next to the button on the next run, not below "Publish report", where it
         # was easy to miss (Chrome, 2026-12-17).
@@ -420,6 +447,8 @@ def apply_pending() -> None:
     category = st.session_state.pop(CATEGORY_PENDING_STATE, None)
     if isinstance(category, ItemCategory):
         st.session_state[CATEGORY_KEY] = category
+    if st.session_state.pop(DESCRIBE_CONSENT_RESET, False):
+        st.session_state[DESCRIBE_CONSENT_KEY] = False
     details = st.session_state.pop(DETAILS_PENDING_STATE, None)
     if isinstance(details, dict):
         for name, value in details.items():
@@ -443,6 +472,7 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
                 icon=":material/image_search:",
                 help="Only empty fields are filled. Nothing you wrote is replaced.",
             )
+            st.checkbox(DESCRIBE_CONSENT, key=DESCRIBE_CONSENT_KEY, help=DESCRIBE_CONSENT_HELP)
             notice = st.session_state.pop(DESCRIBE_NOTICE_STATE, None)
             if isinstance(notice, tuple):
                 (st.info if notice[0] == "info" else st.error)(notice[1])

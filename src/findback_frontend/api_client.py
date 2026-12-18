@@ -254,14 +254,20 @@ class FindBackApi:
             files={"photo": (filename, photo, content_type)},
         )
 
-    def describe_photo(self, thumbnail_data_url: str, approval_token: str) -> DescribePhotoResponse:
+    def describe_photo(
+        self, thumbnail_data_url: str, approval_token: str, *, cloud_consent: bool = False
+    ) -> DescribePhotoResponse:
         """Suggested details for a thumbnail approved by ``/photos/redact``.
 
         Only that blurred thumbnail and its approval token are sent, never the original
         photo. Without an AI provider the server answers ``temporarily_unavailable``.
+        Without ``cloud_consent`` (an explicit tick, for one request) only the server's
+        own AI may read it.
         """
         body = DescribePhotoRequest(
-            thumbnail_data_url=thumbnail_data_url, approval_token=approval_token
+            thumbnail_data_url=thumbnail_data_url,
+            approval_token=approval_token,
+            cloud_consent=cloud_consent,
         ).model_dump(mode="json")
         return self._model(DescribePhotoResponse, "POST", "/photos/describe", json=body)
 

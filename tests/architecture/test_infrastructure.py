@@ -90,6 +90,10 @@ def test_the_local_backend_turns_local_ai_and_detection_on_only_when_asked() -> 
     assert '$env:FINDBACK_OLLAMA_BASE_URL = "http://127.0.0.1:11434"' in script
     assert '$env:FINDBACK_AI_PROVIDERS_ENABLED = "false"' in script  # without the switch
     assert '"FINDBACK_OLLAMA_TEXT_MODEL", "FINDBACK_OLLAMA_VISION_MODEL"' in script  # cleared
+    assert "if ($OllamaTextModel -or $OllamaVisionModel) {" in script
+    assert "$env:FINDBACK_OLLAMA_TEXT_MODEL = $OllamaTextModel" in script
+    assert "$env:FINDBACK_OLLAMA_VISION_MODEL = $OllamaVisionModel" in script
+    assert script.count("FINDBACK_OLLAMA_VISION_MODEL = ") == 1  # set by the switch only
     assert f'$env:FINDBACK_DETECTOR_MODEL_SHA256 = "{MODEL_SHA256}"' in script
     assert f'$env:FINDBACK_DETECTOR_INPUT_SIZE = "{MODEL_INPUT_SIZE}"' in script
     assert "OLLAMA_ALLOW_PRIVATE_NETWORK = " not in script
