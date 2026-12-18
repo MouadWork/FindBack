@@ -90,12 +90,13 @@ Enabling Gemini needs an API key and approval of the provider terms (privacy Q3)
   suite has only been run on Windows; a first run on Linux may show platform differences.
 - The emulator suite (option b) stays local.
 
-## D13: diagnostics should report the running detector (found 2026-12-18)
+## D13: diagnostics should report the running detector (found 2026-12-18) — decided 2026-12-18
 
 - **Facts:** `GET /diagnostics` builds a new detector on every call (known issue "Diagnostics are labels only"). With a model configured this re-reads and re-hashes the 36 MB file (about 320 ms per call) and can disagree with the detector the photo check uses.
 - **Prepared fix:** pass the container's detector to the diagnostics service and read its status. It is tested, but it changes the architecture test `test_diagnostics_only_ask_which_detector_is_configured` (`tests/architecture/test_vision_boundaries.py`), which pins which modules diagnostics may import. Changing an approved architecture test needs the owner's approval, so the fix is not applied.
 - **Options:** (a) approve the fix and the test change; (b) keep it as it is (dev and test only; nothing wrong is shown while the file is unchanged).
 - **Recommendation:** (a).
+- **Decided 2026-12-18: option (a).** After the owner reviewed the patch, it was applied. The architecture test is now `test_diagnostics_only_look_at_the_detector_the_app_built`; it is stricter than before, because Diagnostics may no longer import the detector factory at all.
 
 ## Commits and pushes
 

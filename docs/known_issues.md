@@ -512,12 +512,11 @@ that the provider answered. It returns no key, project ID, host, model name, env
 value or error message, and logs only an exception's type. Each call costs one Firestore
 read; it is not rate limited.
 
-It builds a new detector on every call to say whether detection is available (found
-2026-12-18): with the model configured, that re-reads and re-checks the 36 MB file (about
-320 ms per call measured), logs the checksum warning again when the file is bad, and could
-report a different state from the detector the photo check actually uses if the file
-changed after startup. A fix that reports the running detector instead is prepared but
-not applied: it changes an approved architecture test, which needs the owner's approval.
+Detection is reported from the detector the app built at startup (fixed 2026-12-18,
+owner decision D13). Before, each call built a new one, re-reading and re-hashing the
+36 MB model (about 320 ms per call; now about 20 ms measured live). The status therefore
+describes the running detector: if the model file is replaced while the backend runs,
+Diagnostics and the photo check both keep using the startup state until a restart.
 
 ## Tooling
 

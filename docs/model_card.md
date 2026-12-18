@@ -6,6 +6,11 @@ Architecture §8.6 (amendment Y1), milestones V0 and V6.
 
 Detection stays **off by default** (`FINDBACK_DETECTOR_ENABLED=false`). With it off, every workflow works and Diagnostics reads "No verified detection model can run on this server".
 
+**Operational checks (2026-12-18, Phase 13, live on loopback; `docs/phase13_acceptance_report.md`).** These show the integration behaves safely, not that the model is accurate:
+- **Real file:** 35,858,002 bytes; SHA-256 matched the pinned value. On the hiker photo it reported "backpack" (0.41, hint Bags) and turned the person into a blur suggestion, never an object. Approve stayed disabled until the user ticked the review box.
+- **Corrupted copy:** a file with changed bytes was refused ("checksum does not match the pinned value"). Detection was `unavailable` and the photo check still answered.
+- **Startup only:** the model is read, hashed and loaded once, at startup. Diagnostics report that detector and never load a file themselves (D13). If the file changes while the backend runs, the change takes effect at the next restart.
+
 ## 1. Model details
 
 | Field | Value |

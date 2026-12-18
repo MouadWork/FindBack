@@ -335,11 +335,14 @@ checks).
 `c6d911e` (local photo model, `think: false`, describe consent, vision evaluation),
 `67a61d8` (account export and deletion), `7276a2d` (CI workflow), `397bb27` (photo
 suggestions never name a person), then this pass's last fix, test and documentation commits
-(matching error wording, account deletion edge tests, Phase 13 report and documents).
+(matching error wording, account deletion edge tests, Phase 13 report and documents):
+`4b15ab3`, `f66939f`, `98644f7`.
 
-**Waiting for the owner:** D13, a prepared fix so that Diagnostics report the running
-detector instead of building a new one on each call; it changes an approved architecture
-test (`docs/pending_decisions.md`).
+**Follow-up (2026-12-18, after the owner's review):** D13 applied (Diagnostics report the
+detector built at startup; about 20 ms instead of 320 ms; architecture test made
+stricter); "Report this post" on the item page (D9, parity with the original) and a
+pointer to My posts for the poster (D10); a free-first matrix in `local_setup.md`; text
+and photo models checked live on their own. Details: acceptance report, section 9.
 
 | Area | Implemented | Tested | Seen in a browser (automated) | Blocked by |
 |---|---|---|---|---|
@@ -355,6 +358,7 @@ test (`docs/pending_decisions.md`).
 | Matching: compare details (no AI) | Yes | Yes | Yes | — |
 | Matching: hybrid AI check | Yes | Fakes; synthetic sets measured | Yes, live local model; "unavailable" path | Real posts not measured |
 | Claims, chats, hand-over, block | Yes | Yes | Yes (run B) | — |
+| Reporting a post or a chat | Yes | Yes (API, emulator, AppTest) | Yes (run B for chats; Chrome 6 of 6 for posts) | — |
 | Notifications | Yes | Yes | Yes (run B) | Retention: B6 |
 | My posts: edit, return, delete | Yes | Yes | Yes (run B) | — |
 | Privacy page, account export and deletion | Yes | Yes (API, emulator, AppTest) | Yes (run A) | — |
@@ -364,10 +368,11 @@ test (`docs/pending_decisions.md`).
 | Proxy, HTTPS, `__Host-` cookie, HSTS | Requirements and an example proxy file in `deployment_readiness.md` | Cookie and headers in tests | No | B5 |
 | CI | Workflow committed locally | Architecture tests on the workflow | — | Runs once pushed |
 
-**Checks on the final tree:** 3,748 offline and 260 emulator tests passed; coverage 94.45%
-offline, 99.64% combined (9,356 statements, 1,904 branches); Ruff, format and strict mypy
-(336 files) clean; `uv audit` found no known vulnerabilities in 90 packages; Python share
-99.29% (99.74% with tests); `uv.lock`, `pyproject.toml` and the original project unchanged.
+**Checks on the final tree:** 3,757 offline and 260 emulator tests passed, none skipped
+(the 555-test live rehearsal excluded as always); coverage 94.48% offline, 99.65% combined
+(9,406 statements, 1,916 branches); Ruff, format and strict mypy (337 files) clean;
+`uv audit` found no known vulnerabilities in 90 packages; Python share 99.30% (99.74% with
+tests); `uv.lock`, `pyproject.toml` and the original project unchanged.
 
 ## 4. Remaining work (not blocked)
 
@@ -376,7 +381,7 @@ None that can be done without one of the items in section 3. Minor known gaps ar
 
 ## 5. Exact next task
 
-Owner decision D13 (the diagnostics fix), then a person repeating the main flows in a visible browser (`docs/browser_test_plan.md`). After that, collect a consented, labelled photo set (B2) so the V6 measurements can run with the approved YOLOX-S model. The other owner decisions are in `docs/pending_decisions.md`. The browser results, and what a person still has to repeat, are in `docs/browser_test_plan.md`, section 6.
+A person repeating the main flows in a visible browser (`docs/browser_test_plan.md`). After that, collect a consented, labelled photo set (B2) so the V6 measurements can run with the approved YOLOX-S model. The other owner decisions are in `docs/pending_decisions.md`. The browser results, and what a person still has to repeat, are in `docs/browser_test_plan.md`, section 6.
 
 ## 6. Finalization audit (2026-12-17)
 

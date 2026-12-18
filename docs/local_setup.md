@@ -22,6 +22,25 @@ once, on purpose.
 A limited free tier is not "free forever": quotas and terms can change. FindBack keeps
 Gemini off unless you set a key, and never sends private content to it.
 
+### What each feature needs (audited 2026-12-18)
+
+All runtime dependencies are open-source Python packages pinned in `uv.lock`; none is a
+paid service. Streamlit's usage statistics and FastAPI's telemetry are switched off.
+
+| Needs | Features | Cost |
+|---|---|---|
+| **Only this computer** (Python environment, Node.js, Java and `firebase-tools`, installed once; the first emulator start downloads the emulator files once) | Everything in local use: dev sign-in, browse, keyword search, reports with photo review and blur, "Compare details (no AI)", claims, chats, hand-over, notifications, My posts, reporting a post or chat, account export and deletion. No internet is needed afterwards | Free |
+| **Firebase emulators** (part of the line above) | All data and sign-in in local use; data is lost when they stop | Free |
+| **Ollama + `qwen2.5:1.5b`** (optional, local) | Smart search by AI, suggested ownership questions, the AI check of matches, the chat safety check. Without it: keyword search, fixed questions, a 503 that points to "Compare details (no AI)", no safety verdict | Free; about 1 GB of disk |
+| **Ollama + `qwen3-vl:2b-instruct`** (optional, local) | Automatic photo check, "Suggest details from the photo". Without it: both say *unavailable* and you review the photo yourself | Free; about 1.9 GB of disk and a GPU for usable speed |
+| **YOLOX-S file** (optional, local) | Object hints and person boxes as blur suggestions. Without it: no hints, the face finder still suggests areas | Free; 36 MB |
+| **Gemini API key** (optional, cloud) | Only a fallback for matching, photo suggestions and smart search, and only when the user ticks the consent box for that one use | Free tier with limits, then billed by Google; never required |
+| **Production Firebase project** | Real Google sign-in, data that survives restarts, a deployment | Spark plan is free within quotas; backups and scheduled exports need billing (`docs/deployment_readiness.md`) |
+| **A host** | Running the app for other people over HTTPS | Usually costs money (server, domain); not needed for local use |
+
+The app never downloads a model, never calls Gemini without a key, and never calls a
+cloud service in local use.
+
 ## 2. Local AI with Ollama (optional)
 
 What you get: smart search, suggested ownership questions, the AI check of possible

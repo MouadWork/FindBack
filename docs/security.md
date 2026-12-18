@@ -3,7 +3,7 @@
 An OWASP-style checklist of the security controls in FindBack-Python, with evidence for each.
 Written for Phase 13 (item A4), 2026-12-17, against branch `phase-11` at commit `203dc2f` plus
 the uncommitted A2 and A3 documentation changes. Updated 2026-12-18 for account export and
-deletion (AZ-7, AZ-8), per-use cloud consent in matching and photo suggestions (AI-6), the
+deletion (AZ-7, AZ-8), reporting a post (AZ-9), Diagnostics that no longer load the model (DS-6), per-use cloud consent in matching and photo suggestions (AI-6), the
 person filter on photo suggestions (AI-9) and the CI workflow (DS-4, DS-5).
 
 ## How to read this checklist
@@ -40,7 +40,7 @@ person filter on photo suggestions (AI-9) and the CI workflow (DS-4, DS-5).
 | 1. Authentication | 8 | 2 | 0 | 1 |
 | 2. Session cookies | 4 | 1 | 1 | 0 |
 | 3. CSRF and Origin checks | 6 | 1 | 0 | 0 |
-| 4. Authorization | 8 | 0 | 0 | 0 |
+| 4. Authorization | 9 | 0 | 0 | 0 |
 | 5. Private resources answer 404 | 5 | 0 | 0 | 0 |
 | 6. Input validation and output encoding | 5 | 1 | 0 | 0 |
 | 7. Upload limits | 5 | 0 | 0 | 0 |
@@ -52,7 +52,7 @@ person filter on photo suggestions (AI-9) and the CI workflow (DS-4, DS-5).
 | 13. Logging and telemetry | 3 | 0 | 1 | 0 |
 | 14. AI prompt injection and AI privacy | 7 | 2 | 0 | 0 |
 | 15. Dependency security | 3 | 3 | 0 | 0 |
-| **Total** | **74** | **15** | **2** | **2** |
+| **Total** | **75** | **15** | **2** | **2** |
 
 ## 1. Authentication
 
@@ -114,6 +114,7 @@ Architecture sections 5.7 and 7.2 (OWASP A01, Broken Access Control).
 
 | AZ-7 | Account export returns only the caller's own data: their posts and proof notes, the claims they made, their chats with only their own messages, their notifications and their reports. | Implemented (2026-12-18) | `src/findback_backend/services/account.py`; `tests/backend/api/test_account.py::test_export_returns_the_callers_own_data_only`, `::test_export_and_delete_need_sign_in`; `tests/backend/integration/test_account_sessions.py::test_export_holds_the_users_own_data_and_nobody_elses` |
 | AZ-8 | Account deletion needs sign-in, the client header and the exact word `DELETE`; it revokes every session before it changes data, keeps the other side of shared claims and chats (anonymised), and the reserved `deleted-account` ID can never be a session's user. | Implemented (2026-12-18) | `src/findback_backend/api/routers/me.py`; `tests/backend/api/test_account.py::test_only_the_exact_confirmation_word_deletes`, `::test_delete_needs_the_client_header`, `::test_delete_revokes_then_deletes_data_then_the_sign_in_record`, `::test_an_auth_outage_before_revocation_deletes_nothing`; `tests/backend/integration/test_account_sessions.py::test_deletion_removes_her_data_and_keeps_the_others_side`, `::test_the_sign_in_record_is_gone_and_a_new_sign_in_is_a_new_account` |
+| AZ-9 | Reports of a post or a chat are write-only: only a signed-in caller can file one, in their own name and once per idempotency key, and nobody can read reports through the API. The item page offers "Report this post" only to signed-in users who did not post it (2026-12-18, parity with the original). | Implemented | `src/findback_backend/policies/reports.py`; `tests/backend/unit/policies/test_rules_scenarios.py::test_rules_original_reports_are_create_only`; `tests/backend/integration/test_api_reports.py::test_signed_in_user_creates_a_report_once_per_key`, `::test_reports_need_sign_in_a_key_and_a_valid_body`, `::test_reports_cannot_be_read_back`; `tests/frontend/test_claims_pages.py::test_another_users_post_can_be_reported`, `::test_own_post_has_no_report_form_but_points_to_my_posts`, `::test_a_guest_is_not_offered_a_report_form` |
 
 Streamlit's `session_state` is never used for authorization: the frontend may import only
 `streamlit`, `httpx`, `findback_contracts` and the standard library
@@ -262,7 +263,7 @@ OWASP A06 (Vulnerable and Outdated Components) and A08 (Software and Data Integr
 | DS-3 | Optional SDKs (Gemini) are loaded only by their provider, and the app starts with cloud AI off without them. | Implemented | `tests/architecture/test_ai_boundaries.py::test_the_gemini_sdk_is_loaded_only_by_the_gemini_provider`; `tests/backend/api/test_ai_endpoints.py::test_without_the_sdk_the_app_starts_with_cloud_ai_off` |
 | DS-4 | A known-vulnerability scan (for example `pip-audit`). | Partial: `uv audit --frozen` (built into uv 0.13, no new dependency; experimental) checks `uv.lock` against OSV; run by hand before each release and in the CI workflow (DS-5), which has not run on GitHub yet | `docs/pending_decisions.md` section B7; `.github/workflows/checks.yml` |
 | DS-5 | Continuous integration that runs these checks on every push. | Partial (2026-12-18, owner decision B7 option a): `.github/workflows/checks.yml` runs Ruff, the format check, strict mypy, the offline suite and `uv audit` with read-only permissions and every action pinned to a commit SHA. It has not run on GitHub yet (not pushed), and the suite has only run on Windows. The emulator suite stays local | `tests/architecture/test_infrastructure.py::test_every_action_is_pinned_to_a_commit_sha`, `::test_ci_runs_the_offline_checks_only_with_read_access` |
-| DS-6 | Integrity of downloaded model weights (YOLOX). | Built and tested (V2); exercised with the real OpenCV Zoo YOLOX-S file on 2026-12-17, whose SHA-256 matched the published value. `scripts/fetch_detector_model.py` checks size and SHA-256 before the file is put in place. The model file is read once (at most 256 MB), its SHA-256 is compared in constant time with the pinned `FINDBACK_DETECTOR_MODEL_SHA256`, and only those same bytes are loaded; a missing, oversized, mismatching or unloadable file gives no detector. The app never downloads a model | `src/findback_backend/vision/factory.py`; `tests/backend/unit/vision/test_onnx_yolox.py::test_a_verified_model_is_loaded_from_the_hashed_bytes`, `::test_an_oversized_model_is_never_hashed_or_loaded`; `tests/backend/unit/vision/test_null_detector.py::test_a_model_whose_checksum_does_not_match_is_never_loaded` |
+| DS-6 | Integrity of downloaded model weights (YOLOX). | Built and tested (V2); exercised with the real OpenCV Zoo YOLOX-S file on 2026-12-17, whose SHA-256 matched the published value. `scripts/fetch_detector_model.py` checks size and SHA-256 before the file is put in place. The model file is read once (at most 256 MB), its SHA-256 is compared in constant time with the pinned `FINDBACK_DETECTOR_MODEL_SHA256`, and only those same bytes are loaded; a missing, oversized, mismatching or unloadable file gives no detector. The app never downloads a model. The file is loaded once, at startup; Diagnostics cannot reach the loader (D13, 2026-12-18), and a corrupted copy was refused live (Phase 13 run C) | `src/findback_backend/vision/factory.py`; `tests/backend/unit/vision/test_onnx_yolox.py::test_a_verified_model_is_loaded_from_the_hashed_bytes`, `::test_an_oversized_model_is_never_hashed_or_loaded`; `tests/backend/unit/vision/test_null_detector.py::test_a_model_whose_checksum_does_not_match_is_never_loaded`; `tests/architecture/test_vision_boundaries.py::test_diagnostics_only_look_at_the_detector_the_app_built`; `tests/backend/unit/services/test_diagnostics.py::test_a_report_never_reads_the_model_file_again` |
 
 ## Remaining risks, in priority order
 

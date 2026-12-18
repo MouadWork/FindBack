@@ -11,7 +11,7 @@ Everything ran on this computer, on loopback addresses only: the Firebase emulat
 
 **FindBack is ready for local use**, with or without local AI and object detection, within the limits of section 7. Production (Google sign-in over HTTPS, deployment) is **not** verified.
 
-This pass found and fixed seven defects, each with a regression test (section 4). An eighth is diagnosed and its fix prepared, but applying it changes an approved architecture test, so it waits for the owner (D8, `docs/pending_decisions.md` D13).
+This pass found and fixed ten defects or gaps, each with a regression test or a documentation fix (section 4). D8 was applied after the owner reviewed it (D13), and the follow-up audit found one missing feature (D9, "Report this post") and one missing pointer (D10). Both are in section 9.
 
 Owner decisions taken during the pass (2026-12-18): account export and deletion (Q2, option c), per-use cloud consent (Q7, option b), the local photo model `qwen3-vl:2b-instruct`, and a CI workflow for the offline checks (B7, option a).
 
@@ -123,7 +123,9 @@ With a signed-in user and a guest open, the backend was stopped. Browse, My post
 | D5 | "Suggest details" put the person into public text ("Hiker with backpack"; 3 of 3 photos with people). | The model describes the scene; a prompt rule was measured not to help (still 3 of 3, and category accuracy fell to 8 of 10). | The server leaves a title or description that mentions a person empty and lists it in `withheldFields`; the page says why. | `tests/backend/unit/ai/test_describe_people.py`, `tests/frontend/test_photo_review.py::test_the_caption_says_which_fields_were_left_out_for_naming_a_person` | `397bb27` |
 | D6 | The generic error text for `matching_unavailable` still said "AI ranking is unavailable" while the page says "The AI check". | Wording left over from before the hybrid. | Same wording as the Matches page. | `tests/frontend/test_presentation.py::test_the_matching_error_names_the_ai_check_and_its_no_ai_alternative` | this pass |
 | D7 | `run_backend.ps1` named the removed `qwen3-vl:2b` in its usage comment. | Not updated with the model decision. | Names `qwen3-vl:2b-instruct`. | Documentation only | this pass |
-| D8 | `GET /diagnostics` builds a new detector on every call: about 320 ms, re-reads the 36 MB model, logs the checksum warning again, and could disagree with the running detector. | The diagnostics service calls the detector factory instead of asking the container's detector. | **Prepared, not applied.** It changes the approved architecture test `test_diagnostics_only_ask_which_detector_is_configured`; owner decision D13. | Prepared with the fix | none |
+| D8 | `GET /diagnostics` builds a new detector on every call: about 320 ms, re-reads the 36 MB model, logs the checksum warning again, and could disagree with the running detector. | The diagnostics service calls the detector factory instead of asking the container's detector. | Applied 2026-12-18 after owner review (D13): Diagnostics read the container's detector; about 20 ms live, no repeated checksum warning. The architecture test now forbids the factory import (`test_diagnostics_only_look_at_the_detector_the_app_built`). | `tests/backend/unit/services/test_diagnostics.py::test_a_report_never_reads_the_model_file_again`, `::test_the_container_reports_the_detector_it_built` | section 9 |
+| D9 | A signed-in user could not report a post: the original app has "Report post" on the item page, and the API accepts item reports, but the Streamlit item page had no form (only chats could be reported). | The chat's report form was never offered on the item page. | Shared report form (`views/reporting.py`); "Report this post" for signed-in users who did not post the item. | `tests/frontend/test_claims_pages.py::test_another_users_post_can_be_reported` and four more; Chrome 6 of 6 | section 9 |
+| D10 | The poster saw no way to edit, return or delete their post from its page (the original showed these there). | The actions live on My posts, and the item page did not point there. | A note and an "Open My posts" button for the poster; no logic is duplicated. | `tests/frontend/test_claims_pages.py::test_own_post_has_no_report_form_but_points_to_my_posts` | section 9 |
 
 ## 5. Mistakes in my own test scripts
 
@@ -136,11 +138,11 @@ Not app defects; each was checked against the app before being corrected:
 
 | Classification | Features |
 |---|---|
-| **Fully implemented and tested** (automated suites plus an automated Chrome run, locally) | Dev sign-in, sessions, logout; guest browsing; keyword and smart search with the keyword parser; lost and found reports; photo upload, review and blur; claims, decisions and chats; hand-over and Returned; block; notifications; My posts (edit, return, delete); Privacy page; account export and deletion; "Compare details (no AI)"; behaviour with Ollama or the backend unavailable; layouts, keyboard skip link, reduced motion |
+| **Fully implemented and tested** (automated suites plus an automated Chrome run, locally) | Dev sign-in, sessions, logout; guest browsing; keyword and smart search with the keyword parser; lost and found reports; photo upload, review and blur; claims, decisions and chats; hand-over and Returned; block; notifications; My posts (edit, return, delete); reporting a post or a chat; Privacy page; account export and deletion; "Compare details (no AI)"; behaviour with Ollama or the backend unavailable; layouts, keyboard skip link, reduced motion |
 | **Implemented but not fully evaluated** | Hybrid AI check of matches (synthetic sets only, not real posts); smart search and ownership questions with `qwen2.5:1.5b`; YOLOX-S detection (compatibility check, no labelled set: B2); the photo model's suggestions (10 photos) |
 | **Partially implemented** | Automatic sensitive-photo check: runs with the photo model but misses people (0 of 3); IDs and bank cards are not detected automatically. Retention: expiry fields exist, no periods (B6) |
 | **Blocked by external credentials** | Gemini (no key, B3); production Google sign-in (B4) |
-| **Requires my decision** | D13 (diagnostics fix); retention periods and log keeping (B6); hosting (B5, D7); detection and local AI for real users |
+| **Requires my decision** | Retention periods and log keeping (B6); hosting (B5, D7); detection and local AI for real users |
 | **Requires manual verification** | A person repeating the main flows in a visible browser; screen readers; Firefox, Safari, phones and touch; the CI workflow's first run on GitHub |
 
 ## 7. Limitations
@@ -155,29 +157,50 @@ Not app defects; each was checked against the app before being corrected:
 
 ## 8. Final checks on the final HEAD
 
-Run on 2026-12-18 on the final tree of this pass (the commits are listed in `docs/implementation_progress.md`, section 3f):
+Re-run on 2026-12-18 after the follow-up of section 9, on the final tree (the commits are listed in `docs/implementation_progress.md`, section 3f):
 
 | Check | Command | Result |
 |---|---|---|
-| Offline suite | `python -m uv run --no-sync pytest -q --cov --cov-report= tests --ignore=tests/architecture/test_live_rehearsal.py` | **3,748 passed**, 260 deselected (the emulator tests) |
-| Emulator suite | `firebase emulators:exec --only firestore,auth --project demo-findback-test "python -m uv run --no-sync pytest -m integration tests/backend/integration --cov --cov-report="` | **260 passed** |
-| Coverage | `coverage combine`, then `coverage report` | 94.45% offline, **99.64% combined** (9,356 statements, 1,904 branches) |
+| Offline suite | `python -m uv run --no-sync pytest -q --cov --cov-report= tests --ignore=tests/architecture/test_live_rehearsal.py` | **3,757 passed**, 260 deselected (the emulator tests), none skipped |
+| Emulator suite | `firebase emulators:exec --only firestore,auth --project demo-findback-test "python -m uv run --no-sync pytest -m integration tests/backend/integration --cov --cov-report="` | **260 passed**, none skipped |
+| Coverage | `coverage combine`, then `coverage report` | 94.48% offline, **99.65% combined** (9,406 statements, 1,916 branches) |
 | Ruff | `ruff check src scripts tests` | All checks passed |
-| Format | `ruff format --check src scripts tests` | 336 files already formatted |
-| Strict mypy | `mypy` | No issues in 336 source files |
+| Format | `ruff format --check src scripts tests` | 337 files already formatted |
+| Strict mypy | `mypy` | No issues in 337 source files |
 | Dependency audit | `uv audit --frozen` (network allowed for this command only) | No known vulnerabilities in 90 packages |
-| Python share | `python scripts/measure_python_share.py` | 99.29% of application code, 99.74% with tests |
+| Python share | `python scripts/measure_python_share.py` | 99.30% of application code, 99.74% with tests |
 | Lock and original project | `git status` | `uv.lock` and `pyproject.toml` unchanged; the original TypeScript project has no changes |
 
-The live rehearsal (`tests/architecture/test_live_rehearsal.py`) is excluded on purpose, as in every earlier phase: it talks to real Google and Firebase services and needs the owner's approval. No other test was excluded or skipped.
+Included in the offline suite: 652 architecture tests (layering, routes, policies, workflow pinning, vision and AI boundaries), the 6 API documentation tests that keep `docs/api.md` in step with the routes, and the security and privacy tests cited in `docs/security.md`.
 
-## 9. Evidence
+The live rehearsal (`tests/architecture/test_live_rehearsal.py`, 555 tests) is excluded on purpose, as in every earlier phase. It rehearses the live checks offline and takes about 55 minutes, and the owner's standing instruction is not to run it. The opt-in `tests_live/` suite (real Google and Firebase) was not run. No other test was excluded or skipped.
+
+## 9. Follow-up audit (2026-12-18, after the owner's review)
+
+**D13 applied.** The owner asked for the patch to be reviewed before it was applied. Findings:
+- The container still builds the detector once, through `build_detector`. That function hashes the file and compares the result in constant time with the pinned SHA-256 before loading those same bytes, so the checksum stays mandatory.
+- A missing, unreadable, oversized, mismatching or unloadable file still gives a `NullDetector`, reported as "unavailable".
+- Diagnostics can no longer import the factory, so no report can open, hash or load a model file. It never runs the detector and never sees an image; the architecture test now forbids all of this explicitly.
+- No new data leaves the service, so there is no privacy change.
+- **Live:** `GET /diagnostics` took 19 to 22 ms on five calls with the model configured, against about 320 ms before, and the backend logged no checksum warning.
+
+**Feature audit against the code and the original app.** Each of the 43 routes was matched against the Streamlit client. Two have no caller, and both are intended: `GET /claims/{claim_id}` (the pages read claim lists) and the `/ready` probe. The Google sign-in, dev login and logout-completion routes are opened as browser links or forms. Comparing the original app's pages turned up two gaps, both fixed:
+- **D9:** the original offers "Report post" on the item page. The Python item page had no report form, although `POST /reports` accepts items. Fixed with a shared form. In Chrome: offered to another user, refused without the confirmation box, sent and confirmed, absent for a guest, no JavaScript error (6 of 6, `p13
+un-report-post.json`). Live API: 201, the same ID on a repeat with the same key, 405 on reading, 401 for a guest, 422 for a too-short reason.
+- **D10:** the poster sees a pointer to My posts on their own post.
+
+**Text and vision models work independently.** A backend with only the photo model and the detector (no text model) answered the photo check ("ok", 9.0 s) and "Suggest details" (1.3 s, by `qwen3-vl:2b-instruct`). Search fell back to the keyword parser, "Compare details (no AI)" listed the earbuds and the AI check answered 503 `matching_unavailable`. Phase 12 covered the text model alone. The suggestion for the blurred hiker photo was again vague ("lost and found", category Other).
+
+**Logs** of these runs contained no token, key, email, test user's name, item text or photo data.
+
+## 10. Evidence
 
 Outside the repository, in `D:\dev-tmp\findback-python\`:
 - `p13\run-A-results.json`, `p13\run-B-results.json`, `p13\run-B.out`, `p13\run-disconnect.json`, `p13\run-disconnect.out`;
 - `p13\api-C-corrupt-model.json`, `p13\api-D-no-ollama.json`, `p13\ai-D-no-ollama.json`, `p13\api-D-recovered.json`, `p13\ai-D-recovered.json`;
 - logs `p13\backend-*.log`, `p13\frontend.*.log`, `p13\ollama-11435.*.log`;
 - screenshots `bt\shots\p13-*.png` (photo check, suggestion, AI check, deletion, chat after deletion, diagnostics, server unreachable, recovery);
+- follow-up: `p13\api-F-vision-only.json`, `p13\ai-F-vision-only.json`, `p13\d13-report-live.json`, `p13\run-report-post.json`, `bt\shots\p13b-report-post.png`;
 - `vision-eval\before-people-rule.json`, `vision-eval\after-people-rule.json`; `p13\diagnostics-detector-fix.patch` (D8).
 
 Every process started for these runs was stopped by its process ID. The owner's tray Ollama was not touched.
