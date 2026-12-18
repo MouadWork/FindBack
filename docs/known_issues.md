@@ -132,7 +132,11 @@ the photo check and "Suggest details from the photo" locally. Its suggestions we
 ten test photos, but **its privacy check called all three photos with people safe**,
 including a clear face (`docs/vision_evaluation.md`). Even with it, the items below still
 hold: the user's review is the real protection, and whether it recognises IDs or bank
-cards is not measured.
+cards is not measured. Its suggestions named the person in the photo three times out of
+three ("Hiker with backpack"); a prompt rule did not stop that, so since 2026-12-18 the
+server leaves the title or description empty when it mentions a person and says so
+(`withheldFields`). The filter is a word list, so an unusual word for a person can still
+pass.
 
 With no AI switched on:
 - `POST /photos/check` always answers `unavailable`. IDs and bank cards are not blocked
@@ -167,14 +171,14 @@ Since `httpx2` is installed (a dependency of the SDK), Starlette's `TestClient` 
 instead of `httpx`; the backend tests type its responses as `httpx2.Response`. The app's
 own HTTP code (Ollama, Google sign-in, the Streamlit client) still uses `httpx` 0.28.1.
 
-### Object detection is built but has no model (amendment Y1, Phase 8.7)
-Local object detection with YOLOX-Tiny (architecture section 8.6) is built through V5:
-the OpenCV DNN detector, checksum-verified loading, the photo check, item storage, the
-Streamlit display and the matching hint. **No model has been downloaded** (V0 needs
-licence confirmation and explicit approval), so on every current setup detection is
-`unavailable` and nothing is detected. Its decoding is tested with synthetic outputs
-only; how well it detects real campus photos is unknown until V6 measures it. Once a
-model is configured, these limits apply:
+### Object detection is optional and its model is not in the repository (amendment Y1)
+Local object detection (architecture section 8.6) runs the approved YOLOX-S ONNX model
+(V0, 2026-12-17) through OpenCV DNN, loaded only when `-DetectorModel` names the file and
+its SHA-256 matches the pinned value. The model is never downloaded at startup and never
+committed; `scripts/fetch_detector_model.py` fetches it on request. Without the file,
+or with a file whose checksum differs (checked live on 2026-12-18 with a corrupted copy),
+detection is `unavailable`, the photo check still answers, and the backend logs only that
+the checksum does not match. These limits apply when it runs:
 - Its 80 COCO classes miss many belongings: keys, wallets, ID cards, earbuds, glasses,
   chargers and jewellery, and every piece of clothing except ties.
 - It does not detect IDs or bank cards, so it does not remove the need for the user's review.
@@ -507,6 +511,13 @@ calls an AI provider or runs detection, so "available" means configured and buil
 that the provider answered. It returns no key, project ID, host, model name, environment
 value or error message, and logs only an exception's type. Each call costs one Firestore
 read; it is not rate limited.
+
+It builds a new detector on every call to say whether detection is available (found
+2026-12-18): with the model configured, that re-reads and re-checks the 36 MB file (about
+320 ms per call measured), logs the checksum warning again when the file is bad, and could
+report a different state from the detector the photo check actually uses if the file
+changed after startup. A fix that reports the running detector instead is prepared but
+not applied: it changes an approved architecture test, which needs the owner's approval.
 
 ## Tooling
 

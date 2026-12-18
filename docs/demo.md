@@ -64,7 +64,7 @@ Stop with Ctrl+C in each window.
 3. **Matching (30 s).** Open the lost "Black wireless earbuds" and press "Compare details
    (no AI)": the found earbuds are listed with the details that agree (category, words,
    colour, area, date). Then "Find possible matches": without an AI the app says plainly
-   that AI ranking is unavailable. Nothing is invented.
+   that the AI check is unavailable. Nothing is invented.
 4. **Report (60 s).** "Sign in (local demo)", enter a name and any email, come back.
    Report a found item. Optional photo: "Check this photo" (automatic check unavailable,
    so the user must review). Add a blur area (for example left 0, top 0, width 100,

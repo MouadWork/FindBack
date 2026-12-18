@@ -4,12 +4,11 @@ Tracks the "full project completion directive" batch by batch: what is done, wit
 what remains, what is blocked and the exact next task. Statements follow the project rule:
 nothing is called done, tested or verified without a run that shows it.
 
-- **Last updated:** 2026-12-17
+- **Last updated:** 2026-12-18 (section 3f)
 - **Branch:** `phase-11` (PR #1 stays open and unmerged). Base commit `203f593`.
-- **State of this work:** everything up to `d4327f8` (sections 3a to 3d) is pushed to
-  `origin/phase-11`, with approval. The final release verification
-  (`docs/browser_test_plan.md`, section 7) and its fix `6c9c388` are committed locally and
-  not pushed. PR #1 stays unmerged.
+- **State of this work:** everything up to `a947d29` (sections 3a to 3e and Phase 12) is
+  pushed to `origin/phase-11`, with approval. The Phase 13 pass (section 3f) is committed
+  locally and not pushed. PR #1 stays unmerged.
 
 ## 1. Batches
 
@@ -322,6 +321,54 @@ Nothing in this section is done. Each blocker is listed under what it needs.
 - `uv audit`: no known vulnerabilities in 90 packages; `uv.lock` and `pyproject.toml` unchanged.
 - Ruff, format and strict mypy (320 files) are clean, and so is `git diff --check`.
 
+## 3f. Final completion pass (2026-12-18, local commits, not pushed)
+
+Directive: "Final completion, quality, security and release readiness". Full report:
+[phase13_acceptance_report.md](phase13_acceptance_report.md).
+
+**Owner decisions used (2026-12-18):** Q2 option c (account export and deletion,
+amendment AD1); Q7 option b (cloud consent for each use); photo model
+`qwen3-vl:2b-instruct` (replacing `qwen3-vl:2b`, removed); B7 option a (CI for the offline
+checks).
+
+**Commits:** `d972d4e` (hybrid AI check of matches, measured; consent only as JSON `true`),
+`c6d911e` (local photo model, `think: false`, describe consent, vision evaluation),
+`67a61d8` (account export and deletion), `7276a2d` (CI workflow), `397bb27` (photo
+suggestions never name a person), then this pass's last fix, test and documentation commits
+(matching error wording, account deletion edge tests, Phase 13 report and documents).
+
+**Waiting for the owner:** D13, a prepared fix so that Diagnostics report the running
+detector instead of building a new one on each call; it changes an approved architecture
+test (`docs/pending_decisions.md`).
+
+| Area | Implemented | Tested | Seen in a browser (automated) | Blocked by |
+|---|---|---|---|---|
+| Dev sign-in, sessions, logout | Yes | Yes (unit, emulator) | Yes (runs A, B) | — |
+| Google sign-in over HTTPS | Yes | Partly (L1 to L8 live, emulator) | No | B4, B5 |
+| Browse, keyword smart search | Yes | Yes | Yes (run B) | — |
+| Smart search with local AI | Yes | Yes (fakes) | Yes, live `qwen2.5:1.5b` (run A) | — |
+| Cloud AI (Gemini), with consent for each use | Yes, off | Fakes only | Consent boxes only | B3 |
+| Lost and found reports, photo review, blur | Yes | Yes | Yes | — |
+| Automatic photo check | Yes, optional photo model | Fakes; 10 labelled photos | Yes (run A) | Misses people (0 of 3) |
+| Suggest details from the photo | Yes, optional photo model | Fakes; 10 labelled photos | Yes (run A); person text withheld (run C) | — |
+| Object detection (YOLOX-S) | Yes, off by default | Synthetic outputs; real model; corrupted model refused (run C) | Yes (run A) | Accuracy: B2 |
+| Matching: compare details (no AI) | Yes | Yes | Yes | — |
+| Matching: hybrid AI check | Yes | Fakes; synthetic sets measured | Yes, live local model; "unavailable" path | Real posts not measured |
+| Claims, chats, hand-over, block | Yes | Yes | Yes (run B) | — |
+| Notifications | Yes | Yes | Yes (run B) | Retention: B6 |
+| My posts: edit, return, delete | Yes | Yes | Yes (run B) | — |
+| Privacy page, account export and deletion | Yes | Yes (API, emulator, AppTest) | Yes (run A) | — |
+| Ollama unavailable, then back | Yes | Yes (fakes) | API run D (simulated by an unused port) | — |
+| Backend lost and restarted | Yes | Yes | Yes (run E) | — |
+| Retention (TTL) | Fields ready | Yes (field type) | — | B6 |
+| Proxy, HTTPS, `__Host-` cookie, HSTS | Requirements and an example proxy file in `deployment_readiness.md` | Cookie and headers in tests | No | B5 |
+| CI | Workflow committed locally | Architecture tests on the workflow | — | Runs once pushed |
+
+**Checks on the final tree:** 3,748 offline and 260 emulator tests passed; coverage 94.45%
+offline, 99.64% combined (9,356 statements, 1,904 branches); Ruff, format and strict mypy
+(336 files) clean; `uv audit` found no known vulnerabilities in 90 packages; Python share
+99.29% (99.74% with tests); `uv.lock`, `pyproject.toml` and the original project unchanged.
+
 ## 4. Remaining work (not blocked)
 
 None that can be done without one of the items in section 3. Minor known gaps are listed in
@@ -329,7 +376,7 @@ None that can be done without one of the items in section 3. Minor known gaps ar
 
 ## 5. Exact next task
 
-Collect a consented, labelled photo set (B2) so the V6 measurements can run with the approved YOLOX-S model. The other owner decisions are in `docs/pending_decisions.md`. The browser results, and what a person still has to repeat, are in `docs/browser_test_plan.md`, section 6.
+Owner decision D13 (the diagnostics fix), then a person repeating the main flows in a visible browser (`docs/browser_test_plan.md`). After that, collect a consented, labelled photo set (B2) so the V6 measurements can run with the approved YOLOX-S model. The other owner decisions are in `docs/pending_decisions.md`. The browser results, and what a person still has to repeat, are in `docs/browser_test_plan.md`, section 6.
 
 ## 6. Finalization audit (2026-12-17)
 

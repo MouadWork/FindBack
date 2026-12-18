@@ -1,8 +1,8 @@
 # Decisions waiting for the owner
 
-Each entry is a decision that the code cannot make by itself. For each one, this document gives the facts, the options and a recommendation. Nothing here has been decided, except B1, which is marked as decided.
+Each entry is a decision that the code cannot make by itself. For each one, this document gives the facts, the options and a recommendation. Entries marked "decided" record the owner's choice; the others are still open.
 
-**Date:** 2026-12-17.
+**Date:** 2026-12-17, updated 2026-12-18 (Q2, Q7, B3 models, B7 decided; D13 added).
 
 ## B1: YOLOX weights (V0) — decided 2026-12-17
 
@@ -47,24 +47,24 @@ against the Firestore and Auth emulators. What it does not cover is in `docs/kno
 
 ## Q7: consent for cloud AI in matching and "Suggest details" (privacy Q7)
 
-- **Today:** the approved design (A2) sends public item data to Gemini without asking each time, once Gemini is switched on. Smart search asks for consent for each search.
-- **Options**
-  - **(a)** Keep it as it is, and state it on the Privacy page.
+- **Decided 2026-12-18: option (b).** Matching and "Suggest details from the photo" send nothing to a cloud provider unless the user ticks a consent box for that one use, as smart search already did. The box starts unticked and is reset after use. Without it, only local AI or the no-AI comparison is used.
+- **Options that were offered**
+  - **(a)** Keep the approved design A2 (no per-use consent once Gemini is on), and state it on the Privacy page.
   - **(b)** Add a consent checkbox like smart search's.
-- **Recommendation:** (b), if Gemini is ever enabled. While Gemini is off (it is off now, B3), the question has no effect.
+- While Gemini is off (it is off now, B3), the box changes nothing that is sent.
 
 ## B3: live AI
 
 Enabling Gemini needs an API key and approval of the provider terms (privacy Q3). Enabling Ollama needs a local installation. Both are off today.
 
-- **Today, without any change:** with no Gemini key and no Ollama model set, nothing is ever sent to an AI. Photo check, describe and matching answer "unavailable", and smart search uses the keyword parser.
+- **Today, without any change:** with no Gemini key and no Ollama model set, nothing is ever sent to an AI. Photo check, describe and matching answer "unavailable", and smart search uses the keyword parser. Every local model is switched on only by a launcher switch.
 - **Recommendation for the release:** keep both off, and set `FINDBACK_AI_PROVIDERS_ENABLED=false` explicitly in production. A key added to the host later by mistake then still sends nothing.
 - **If Gemini is enabled later**, in this order:
   1. decide Q7 (recommended: option b, consent per use);
   2. approve the provider terms (privacy Q3);
   3. set a daily cap (`FINDBACK_GEMINI_DAILY_CAP`);
   4. run the live check with approval (`docs/live_verification.md`).
-- **Ollama:** the app does not call it yet: no models are chosen, and that choice needs its own approval. Nothing to decide for the release.
+- **Ollama (decided):** the app calls a local Ollama on loopback only, when a model is named. Approved models: `qwen2.5:1.5b` for text (2026-12-17) and `qwen3-vl:2b-instruct` for photos (2026-12-18; the first choice, `qwen3-vl:2b`, turned out to be the thinking variant, timed out on 8 of 10 photos and was removed with the owner's approval). Neither is downloaded by the app; `docs/local_setup.md` gives the `ollama pull` commands.
 
 ## B7: dependency scanning and CI
 
@@ -89,6 +89,13 @@ Enabling Gemini needs an API key and approval of the provider terms (privacy Q3)
 - **Not yet run.** The workflow runs only once it is pushed, and nothing has been pushed. The
   suite has only been run on Windows; a first run on Linux may show platform differences.
 - The emulator suite (option b) stays local.
+
+## D13: diagnostics should report the running detector (found 2026-12-18)
+
+- **Facts:** `GET /diagnostics` builds a new detector on every call (known issue "Diagnostics are labels only"). With a model configured this re-reads and re-hashes the 36 MB file (about 320 ms per call) and can disagree with the detector the photo check uses.
+- **Prepared fix:** pass the container's detector to the diagnostics service and read its status. It is tested, but it changes the architecture test `test_diagnostics_only_ask_which_detector_is_configured` (`tests/architecture/test_vision_boundaries.py`), which pins which modules diagnostics may import. Changing an approved architecture test needs the owner's approval, so the fix is not applied.
+- **Options:** (a) approve the fix and the test change; (b) keep it as it is (dev and test only; nothing wrong is shown while the file is unchanged).
+- **Recommendation:** (a).
 
 ## Commits and pushes
 

@@ -85,6 +85,9 @@ yourself.
   privacy check called every photo safe, **including the three showing people** and one
   with a clear face (`docs/vision_evaluation.md`). Object detection and the face finder
   marked two of those three for blurring. **Always review every photo yourself.**
+- Its suggested title or description is left empty when it mentions a person, and the
+  page says so. On a heavily blurred photo it can also suggest something vague (for
+  example the title "lost and found" with category "Other"); edit or ignore it.
 - Every AI answer is shown as a suggestion. A larger model would need its own approval.
 
 **Privacy.** Ollama runs on the same computer as the backend. FindBack only talks to it on a

@@ -510,6 +510,10 @@ The four `PUT /items/{id}`, `DELETE /items/{id}`, `PUT …/secret` and notificat
 - `LocalProvider.ready()` (Ollama: `GET /api/tags`, 3 s, no model run) tells Diagnostics whether the server answers and lists every configured model.
 - Verified live on loopback on 2026-12-17: smart search, ownership questions and the AI match ranking were answered by `qwen2.5:1.5b` and labelled as local. The photo check and photo description stay `unavailable` (no vision model).
 
+*As built (2026-12-18, owner approval: vision model `qwen3-vl:2b-instruct`, Apache 2.0 per Qwen, replacing the approved `qwen3-vl:2b`, which is the thinking variant):*
+- Named with `FINDBACK_OLLAMA_VISION_MODEL` (launcher switch `-OllamaVisionModel`); off when unset. It answers the photo check and "Suggest details from the photo" locally on the approved, blurred thumbnail. Measured on 10 CC0 photos (`docs/vision_evaluation.md`): category right on 10 of 10, but no face or person was flagged by its privacy check, so the user's review and OpenCV regions remain the protection, as section 8.4 already requires.
+- Its suggestions named the person in the photo; `ai/tasks/describe_photo.py` now leaves a title or description that mentions a person empty and lists it in `withheldFields`. No other rule changes.
+
 *As built (Phase 8.6):*
 - `GeminiProvider` (`ai/providers/gemini.py`) is the only `CloudProvider`. The container builds it with `GeminiProvider.from_settings`, which returns `None` (cloud AI off) unless AI providers are active, `FINDBACK_GEMINI_API_KEY` is set, the environment does not steer the SDK (below) and the SDK can be loaded. It is never built in the test profile.
 - SDK: `google-genai==3.9.0`, approved and installed 2026-12-15, with 6 more packages on Windows (`httpx2`, `httpcore2`, `truststore`, `tenacity`, `distro`, `sniffio`). Only it may be newer than the lock's resolution date (`exclude-newer-package`). The SDK is loaded with `importlib` (`google.genai.client`) when the provider is built, not imported by any module, so the app still starts without it.

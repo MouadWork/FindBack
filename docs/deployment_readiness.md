@@ -1,6 +1,6 @@
 # Deployment readiness and production sign-in audit
 
-**Status (2026-12-17): no deployment exists.** Hosting is decision D7 and blocker B5. This document says what the code already enforces for production, what a deployment must provide, and which checks remain after deploying.
+**Status (2026-12-17, reviewed 2026-12-18): no deployment exists.** Hosting is decision D7 and blocker B5. This document says what the code already enforces for production, what a deployment must provide, and which checks remain after deploying.
 
 Nothing here has been run against a real host.
 
@@ -79,6 +79,74 @@ python -m streamlit run src/findback_frontend/streamlit_app.py
 ```
 
 Both commands need `PYTHONPATH=src` and the same `FINDBACK_ENV=prod`. These commands are taken from `scripts/run_backend.ps1` and `scripts/run_frontend.ps1`. They have not been run against a real host.
+
+## 2a. Production preparation (written 2026-12-18, nothing run against a host)
+
+Everything in this section is a prepared example. None of it has been run, so none of it is production-verified.
+
+### Locally verified versus production-verified
+
+| Area | Verified locally (emulators, loopback) | Verified in production |
+|---|---|---|
+| Items, claims, chats, notifications, account export and deletion | Yes: emulator suites and automated Chrome runs | No |
+| Dev sign-in, sessions, logout tickets | Yes | Not applicable (dev only) |
+| Google sign-in, the `__Host-` cookie over HTTPS, HSTS | No (code review, live checks L1 to L8 only) | No (B4, B5) |
+| Local AI (Ollama) and detection (YOLOX-S) | Yes, on one Windows laptop | No |
+| Gemini | No (fakes only, no key) | No (B3) |
+| Firestore TTL, backups, monitoring | No | No (B6, D7) |
+
+### Reverse proxy (D-1, D-3, D-4)
+
+Any HTTPS proxy works. This [Caddy](https://caddyserver.com/) example is free software and obtains certificates by itself. It sends `/api/` to uvicorn and everything else to Streamlit, including Streamlit's WebSocket (`/_stcore/stream`), which Caddy forwards without extra settings. The Streamlit headers are the ones D-3 requires; the API sets its own.
+
+```
+findback.example.edu {
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8000
+    }
+    handle {
+        reverse_proxy 127.0.0.1:8501
+        header {
+            Strict-Transport-Security "max-age=31536000"
+            X-Frame-Options "DENY"
+            X-Content-Type-Options "nosniff"
+            Referrer-Policy "strict-origin-when-cross-origin"
+        }
+    }
+}
+```
+
+Keep `.streamlit/config.toml` at `address = "localhost"` so that only the proxy reaches Streamlit, and start uvicorn on `127.0.0.1` (D-2). Because forwarded headers are never trusted, every signed-out visitor is counted under the proxy's address by the rate limits (known issue "AI limits are simple, in-memory counts").
+
+### Health checks and monitoring
+
+- **Liveness:** `GET /api/v1/health` answers `{"status":"ok"}` while the process runs.
+- **Readiness:** `GET /api/v1/ready` answers 503 with `Retry-After` when Firestore cannot be read. Point the host's health check or an uptime monitor at it.
+- **Errors:** with `--log-config deploy/uvicorn-logging.json`, the app's warnings and errors reach stderr with timestamps; alert on `ERROR` lines. The logs never contain tokens, cookies, emails or photo data (checked in Phases 12 and 13 on local logs), but the access log keeps paths and client addresses (D-10).
+- `GET /diagnostics` does not exist in production; it is not a monitoring endpoint.
+
+### Backups
+
+- Firestore holds all application data; photos are stored inside item documents as approved thumbnails, so there are no separate files to back up.
+- Firestore's managed export and scheduled backups need a project with billing enabled, so they **cannot be guaranteed free** and are not set up (no billing change is approved). On the free plan the only option is a manual export with the Admin SDK by the owner.
+- A backup copies personal data. Account deletion (`POST /me/delete`) does not reach existing backups, so their retention must be part of the B6 decision.
+
+### What cannot be guaranteed free
+
+- **Hosting:** a machine that runs uvicorn, Streamlit and the proxy all the time. FindBack needs no paid software, but the host itself usually costs money.
+- **Firebase:** Firestore and Firebase Authentication have free quotas on the Spark plan; heavy use, scheduled backups and TTL policies at scale may need the Blaze plan. Check current Firebase pricing before a launch.
+- **Local AI on a server:** Ollama and the photo model need a machine with enough memory (the photo model was run on a 6 GB GPU); on a small server, leave `FINDBACK_AI_PROVIDERS_ENABLED=false` and the app works without AI.
+- **Gemini:** optional, off unless a key is set; any use is billed by Google under its own terms (B3).
+- **Domain name** for the HTTPS certificate.
+
+### Production checklist (in order)
+
+1. Owner decisions: hosting (D7, B5), retention and log keeping (B6), whether to enable detection and local AI for real users (B1, B3).
+2. Set the environment from section 1 in the host's secret store; run the settings check command below.
+3. `firebase deploy --only firestore` (D-7) and the TTL policies once B6 is decided (D-8).
+4. Start uvicorn and Streamlit with the commands below, behind the proxy above.
+5. Point monitoring at `/api/v1/ready`.
+6. Carry out section 4.
 
 ## 3. Production sign-in audit (code review, 2026-12-17)
 

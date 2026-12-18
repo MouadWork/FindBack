@@ -2,7 +2,9 @@
 
 An OWASP-style checklist of the security controls in FindBack-Python, with evidence for each.
 Written for Phase 13 (item A4), 2026-12-17, against branch `phase-11` at commit `203dc2f` plus
-the uncommitted A2 and A3 documentation changes.
+the uncommitted A2 and A3 documentation changes. Updated 2026-12-18 for account export and
+deletion (AZ-7, AZ-8), per-use cloud consent in matching and photo suggestions (AI-6), the
+person filter on photo suggestions (AI-9) and the CI workflow (DS-4, DS-5).
 
 ## How to read this checklist
 
@@ -27,7 +29,9 @@ the uncommitted A2 and A3 documentation changes.
   (deployment is deferred, decision D7).
 - Live Firebase and Google checks L1 to L8 passed on 2026-12-13 against a separate
   verification project (`docs/live_verification.md`). L9 and 6B-2 have not been run live.
-- No AI provider (Gemini or Ollama) has been called live. All AI evidence is from fakes.
+- Gemini has never been called live. Ollama (`qwen2.5:1.5b`, `qwen3-vl:2b-instruct`) was called
+  live on loopback outside the suites (`docs/phase12_acceptance_report.md`,
+  `docs/phase13_acceptance_report.md`); the automated AI evidence is from fakes.
 
 ## Summary
 
@@ -36,7 +40,7 @@ the uncommitted A2 and A3 documentation changes.
 | 1. Authentication | 8 | 2 | 0 | 1 |
 | 2. Session cookies | 4 | 1 | 1 | 0 |
 | 3. CSRF and Origin checks | 6 | 1 | 0 | 0 |
-| 4. Authorization | 6 | 0 | 0 | 0 |
+| 4. Authorization | 8 | 0 | 0 | 0 |
 | 5. Private resources answer 404 | 5 | 0 | 0 | 0 |
 | 6. Input validation and output encoding | 5 | 1 | 0 | 0 |
 | 7. Upload limits | 5 | 0 | 0 | 0 |
@@ -46,9 +50,9 @@ the uncommitted A2 and A3 documentation changes.
 | 11. Rate limits | 3 | 2 | 0 | 0 |
 | 12. Secrets and configuration | 6 | 0 | 0 | 1 |
 | 13. Logging and telemetry | 3 | 0 | 1 | 0 |
-| 14. AI prompt injection and AI privacy | 7 | 1 | 0 | 0 |
-| 15. Dependency security | 3 | 2 | 1 | 0 |
-| **Total** | **72** | **13** | **3** | **2** |
+| 14. AI prompt injection and AI privacy | 7 | 2 | 0 | 0 |
+| 15. Dependency security | 3 | 3 | 0 | 0 |
+| **Total** | **74** | **15** | **2** | **2** |
 
 ## 1. Authentication
 
@@ -107,6 +111,9 @@ Architecture sections 5.7 and 7.2 (OWASP A01, Broken Access Control).
 | AZ-4 | Firestore client access is denied completely. Only the backend, through the Admin SDK, reads or writes. | Implemented | `firestore.rules`; `tests/backend/integration/test_rules_deny_all.py::test_client_reads_and_writes_are_denied` |
 | AZ-5 | Policy rule IDs never reach clients. | Implemented | `src/findback_backend/api/errors.py`; `tests/architecture/test_api_boundaries.py::test_rule_ids_are_found_by_the_leak_check`; `tests/backend/api/test_errors.py::test_every_deny_reason_is_mapped` |
 | AZ-6 | Development-only routes (dev login, Diagnostics) do not exist in production, and Diagnostics require sign-in. The frontend hides their links in production. | Implemented | `tests/architecture/test_routes.py::test_diagnostics_do_not_exist_in_production`, `::test_diagnostics_require_sign_in`; `tests/frontend/test_production_links.py::test_the_production_sidebar_hides_every_dev_link` |
+
+| AZ-7 | Account export returns only the caller's own data: their posts and proof notes, the claims they made, their chats with only their own messages, their notifications and their reports. | Implemented (2026-12-18) | `src/findback_backend/services/account.py`; `tests/backend/api/test_account.py::test_export_returns_the_callers_own_data_only`, `::test_export_and_delete_need_sign_in`; `tests/backend/integration/test_account_sessions.py::test_export_holds_the_users_own_data_and_nobody_elses` |
+| AZ-8 | Account deletion needs sign-in, the client header and the exact word `DELETE`; it revokes every session before it changes data, keeps the other side of shared claims and chats (anonymised), and the reserved `deleted-account` ID can never be a session's user. | Implemented (2026-12-18) | `src/findback_backend/api/routers/me.py`; `tests/backend/api/test_account.py::test_only_the_exact_confirmation_word_deletes`, `::test_delete_needs_the_client_header`, `::test_delete_revokes_then_deletes_data_then_the_sign_in_record`, `::test_an_auth_outage_before_revocation_deletes_nothing`; `tests/backend/integration/test_account_sessions.py::test_deletion_removes_her_data_and_keeps_the_others_side`, `::test_the_sign_in_record_is_gone_and_a_new_sign_in_is_a_new_account` |
 
 Streamlit's `session_state` is never used for authorization: the frontend may import only
 `streamlit`, `httpx`, `findback_contracts` and the standard library
@@ -229,8 +236,8 @@ OWASP A09, Security Logging and Monitoring Failures.
 Architecture sections 8.1 to 8.3 (OWASP Top 10 for LLM Applications: LLM01 Prompt Injection,
 LLM02 Sensitive Information Disclosure and LLM05 Improper Output Handling).
 
-No AI provider is active, and none has been called live. These controls are proven against fakes
-only (known issue "No AI provider is active yet").
+AI is off by default. These controls are proven against fakes in the suites; the local models
+were also run live on loopback (acceptance reports), and Gemini never was.
 
 | ID | Control | Status | Evidence |
 |---|---|---|---|
@@ -239,9 +246,10 @@ only (known issue "No AI provider is active yet").
 | AI-3 | Model output is limited: invented IDs are dropped, the model's free advice is never shown, and keywords are shown as plain text. | Implemented | `tests/backend/unit/ai/test_tasks.py::test_invented_and_repeated_ids_are_dropped`, `::test_a_warning_keeps_its_reasons_but_never_the_models_advice`; `tests/frontend/test_smart_search.py::test_keywords_from_a_model_are_shown_as_plain_text` |
 | AI-4 | Content marked `PRIVATE` never reaches a cloud provider. The router checks first and the Gemini provider checks again. A violation is never turned into a fallback. | Implemented | `src/findback_backend/ai/privacy_guard.py`; `src/findback_backend/ai/router.py`; `tests/backend/unit/ai/test_router.py::test_cloud_modes_refuse_a_private_part_before_any_call`, `::test_a_privacy_violation_is_never_turned_into_a_fallback`; `tests/backend/unit/ai/test_gemini.py::test_private_content_never_reaches_the_sdk` |
 | AI-5 | Item secrets and claim answers can never enter a prompt: AI code cannot load stored documents, and only public item fields are sent. | Implemented | `tests/architecture/test_ai_boundaries.py::test_ai_code_never_reaches_stored_documents`; `tests/backend/unit/ai/test_tasks.py::test_only_public_item_fields_are_sent`; `tests/backend/api/test_ai_endpoints.py::test_a_secret_cannot_even_be_sent_to_ownership_questions` |
-| AI-6 | Cloud smart search needs explicit consent for each search. Consent is withdrawn after every search, whether it succeeded or failed. | Implemented | `tests/backend/api/test_ai_endpoints.py::test_search_without_consent_stays_local`, `::test_search_without_consent_falls_back_to_keywords_never_to_the_cloud`; `tests/frontend/test_smart_search.py::test_consent_is_withdrawn_after_a_successful_search`, `::test_consent_is_withdrawn_after_a_failed_search` |
+| AI-6 | Cloud AI needs explicit consent for each use: each smart search, each AI match check and each photo suggestion (owner decision Q7, 2026-12-18). Without it these stay on the server's own AI. Consent is withdrawn after every use, whether it succeeded or failed. | Implemented | `tests/backend/api/test_ai_endpoints.py::test_matches_are_public_and_stay_on_the_server_without_consent`, `::test_consent_lets_one_check_prefer_the_cloud`, `::test_only_a_json_true_is_consent`, `::test_m0_matching_never_reaches_gemini_without_consent`; `tests/backend/unit/ai/test_tasks.py::test_task_modes`; `tests/frontend/test_pages.py::test_consent_covers_one_ai_check_only`; `tests/frontend/test_photo_review.py::test_cloud_consent_covers_one_suggestion_only`; `tests/backend/api/test_ai_endpoints.py::test_search_without_consent_stays_local`, `::test_search_without_consent_falls_back_to_keywords_never_to_the_cloud`; `tests/frontend/test_smart_search.py::test_consent_is_withdrawn_after_a_successful_search`, `::test_consent_is_withdrawn_after_a_failed_search` |
 | AI-7 | Ollama may run only on loopback, or on a private network when a flag allows it. Public, link-local and metadata addresses are always refused, and the Gemini SDK refuses environment variables that redirect it. | Implemented | `src/findback_backend/security/ollama_url.py`; `tests/backend/unit/test_settings.py::test_ollama_public_address_is_always_refused`, `::test_ollama_special_addresses_are_always_refused`; `tests/backend/unit/ai/test_gemini.py::test_sdk_client_refuses_an_environment_that_steers_the_sdk` |
 | AI-8 | A model can still be misled within its own answer, for example by ranking a match wrongly or missing a scam. | Partial: residual risk; outputs are advisory and checked by the rules above | Known issues "An AI can still be fooled" and "Ollama must not use its own cloud" |
+| AI-9 | A photo suggestion never names a person: a title or description that mentions one is left empty and listed in `withheldFields` (found live 2026-12-18: the local photo model named the hiker in 3 of 3 photos with people). | Partial: a whole-word list, so an unusual word can pass; measured 0 of 10 suggestions mentioning a person after the fix (`docs/vision_evaluation.md`) | `src/findback_backend/ai/tasks/describe_photo.py`; `tests/backend/unit/ai/test_describe_people.py::test_the_task_reader_applies_the_rule_to_the_models_answer`, `::test_person_words_count_only_as_whole_words`; `tests/frontend/test_photo_review.py::test_the_caption_says_which_fields_were_left_out_for_naming_a_person` |
 
 ## 15. Dependency security
 
@@ -252,8 +260,8 @@ OWASP A06 (Vulnerable and Outdated Components) and A08 (Software and Data Integr
 | DS-1 | Dependencies are pinned in `uv.lock`, which holds a SHA-256 hash for each package. Tests check that the lock matches `pyproject.toml`. | Implemented | `uv.lock`; `tests/architecture/test_locked_dependencies.py`; `uv lock --check --offline` (resolved 91 packages, lock unchanged, Phase 8.8 criterion I1) |
 | DS-2 | The test run cannot reach the network except loopback (`--allow-hosts`). Live suites need an explicit opt-in. | Implemented | `pyproject.toml`; `tests/test_network_guard.py`; `tests/architecture/test_infrastructure.py::test_the_test_run_keeps_its_guards`; `tests/architecture/test_live_suite.py` |
 | DS-3 | Optional SDKs (Gemini) are loaded only by their provider, and the app starts with cloud AI off without them. | Implemented | `tests/architecture/test_ai_boundaries.py::test_the_gemini_sdk_is_loaded_only_by_the_gemini_provider`; `tests/backend/api/test_ai_endpoints.py::test_without_the_sdk_the_app_starts_with_cloud_ai_off` |
-| DS-4 | A known-vulnerability scan (for example `pip-audit`). | Partial (2026-12-17): `uv audit --frozen` (built into uv 0.13, no new dependency; experimental) checked `uv.lock` against OSV: "no known vulnerabilities … in 90 packages". It was run once by hand; running it regularly is part of the CI decision (DS-5, `docs/pending_decisions.md`) | `docs/pending_decisions.md` section B7 |
-| DS-5 | Continuous integration that runs these checks on every push. | Open: no CI exists; every check is run locally | n/a |
+| DS-4 | A known-vulnerability scan (for example `pip-audit`). | Partial: `uv audit --frozen` (built into uv 0.13, no new dependency; experimental) checks `uv.lock` against OSV; run by hand before each release and in the CI workflow (DS-5), which has not run on GitHub yet | `docs/pending_decisions.md` section B7; `.github/workflows/checks.yml` |
+| DS-5 | Continuous integration that runs these checks on every push. | Partial (2026-12-18, owner decision B7 option a): `.github/workflows/checks.yml` runs Ruff, the format check, strict mypy, the offline suite and `uv audit` with read-only permissions and every action pinned to a commit SHA. It has not run on GitHub yet (not pushed), and the suite has only run on Windows. The emulator suite stays local | `tests/architecture/test_infrastructure.py::test_every_action_is_pinned_to_a_commit_sha`, `::test_ci_runs_the_offline_checks_only_with_read_access` |
 | DS-6 | Integrity of downloaded model weights (YOLOX). | Built and tested (V2); exercised with the real OpenCV Zoo YOLOX-S file on 2026-12-17, whose SHA-256 matched the published value. `scripts/fetch_detector_model.py` checks size and SHA-256 before the file is put in place. The model file is read once (at most 256 MB), its SHA-256 is compared in constant time with the pinned `FINDBACK_DETECTOR_MODEL_SHA256`, and only those same bytes are loaded; a missing, oversized, mismatching or unloadable file gives no detector. The app never downloads a model | `src/findback_backend/vision/factory.py`; `tests/backend/unit/vision/test_onnx_yolox.py::test_a_verified_model_is_loaded_from_the_hashed_bytes`, `::test_an_oversized_model_is_never_hashed_or_loaded`; `tests/backend/unit/vision/test_null_detector.py::test_a_model_whose_checksum_does_not_match_is_never_loaded` |
 
 ## Remaining risks, in priority order
@@ -267,8 +275,8 @@ OWASP A06 (Vulnerable and Outdated Components) and A08 (Software and Data Integr
 3. **Browser hardening headers only on the API (IV-6).** The API sends CSP, `X-Frame-Options`
    and, over HTTPS, HSTS (2026-12-17). Streamlit's own headers are not controlled by this
    project, and no deployment has shown the headers to a real browser.
-4. **No regular vulnerability scanning and no CI (DS-4, DS-5).** `uv audit` found nothing on
-   2026-12-17 but runs only by hand; CI is a GitHub change that needs approval.
+4. **CI has not run yet (DS-4, DS-5).** The workflow exists locally (2026-12-18) and runs
+   `uv audit` on every push once it is pushed; until then the scan runs only by hand.
 5. **No audit trail or alerting (LG-4).** uvicorn's access log no longer prints query strings
    (LG-2, 2026-12-17), but it still shows paths and client addresses.
 6. **Documented design limits:**
@@ -277,8 +285,10 @@ OWASP A06 (Vulnerable and Outdated Components) and A08 (Software and Data Integr
      created in the same second as a logout survives it").
    - Requests without `Origin` or `Referer` are accepted (CS-7).
    - Peak memory per upload is high (MH-5).
-7. **AI behaviour is proven against fakes only (section 14).** Prompt-injection resistance
-   against a real model has not been measured.
+7. **AI behaviour is proven against fakes in the suites (section 14).** The local models were
+   run live but prompt-injection resistance against a real model has not been measured, and
+   the local photo model's privacy check missed every person in its test photos (AI-9 and
+   `docs/vision_evaluation.md`), so the user's own photo review stays the protection.
 8. **MH-1 has no test.** That uploads stay in memory rests on the source and on Starlette's
    behaviour. A Starlette upgrade could change it unnoticed.
 
