@@ -171,4 +171,6 @@ FINDBACK_OLLAMA_VISION_MODEL=qwen3-vl:2b-instruct
 | `Not found: ...node.exe` or `firebase.js` when starting the backend | Node.js or firebase-tools are elsewhere | Pass `-Node` and `-FirebaseCli` to `run_backend.ps1` |
 | `.env found: the demo backend must not read it` | A `.env` file is in the project folder | Move it out of the folder; the demo uses emulators only |
 | Port 8000, 8080, 9099 or 8501 in use | Another backend, emulator or Streamlit is still running | Close that window, or pass `-Port` to `run_backend.ps1` |
+| The backend window shows `WARNING: Ollama does not answer` or `does not have <model>` | Checked before start; nothing is downloaded | Start Ollama, or `ollama pull` the approved model named in the warning; the backend picks it up without a restart |
+| `Java not found` or `Port … is already in use` when starting | The emulators need Java; another backend or app is still running | Install Java 11+; close the other window with Ctrl+C |
 | Signed out after restarting the backend | Emulator data (accounts, sessions) lives in memory and is gone after a restart | Sign in again; run `scripts\seed_demo_data.py` for demo posts |

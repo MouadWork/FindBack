@@ -4,6 +4,8 @@ Python rewrite of the FindBack campus lost-and-found app: a **Streamlit** fronte
 
 The approved design is in [docs/architecture.md](docs/architecture.md). Work proceeds phase by phase.
 
+**To run it on Windows, follow [docs/launch_guide.md](docs/launch_guide.md)**: three PowerShell commands, no account or key, optional local AI and object detection.
+
 ## Status
 
 | Phase | Contents | State |
