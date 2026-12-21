@@ -28,18 +28,48 @@ from findback_contracts.enums import ItemCategory
 MODE: Final = AIMode.LOCAL_ONLY
 CONSENTED_MODE: Final = AIMode.PREFER_LOCAL
 
-INSTRUCTIONS: Final = (
-    "Look at this lost-and-found photo, which its owner approved for publishing. Return "
-    "JSON only with: title (a short object name of 3 to 8 words), category (one of "
-    + ", ".join(ItemCategory)
-    + "), color (the main color), and description (1 or 2 concise sentences about visible "
-    "traits, without guessing private information)." + IMAGE_RULE
+CATEGORY_GUIDE: Final = (
+    "Categories: electronics = phones, laptops, tablets, earbuds, headphones, chargers, "
+    "cables, cameras, calculators; keys = keys, key rings, car fobs, access badges; "
+    "bags = backpacks, handbags, suitcases, pouches, wallets; clothing = jackets, coats, "
+    "sweaters, hats, scarves, gloves, shoes; books = books, notebooks, folders, papers; "
+    "accessories = glasses, watches, jewellery, umbrellas, bottles, mugs, ties; "
+    "sports = balls, rackets, skateboards, sports gear; other = anything else. Pick "
+    "electronics only for a device that is clearly electronic. If unsure, pick other."
 )
+INSTRUCTIONS: Final = (
+    "Look at this lost-and-found photo, which its owner approved for publishing. Name the "
+    "main object and return JSON only with: title (a short, specific object name of 3 to 8 "
+    "words, for example 'Blue canvas backpack', not 'Item'), category (one of "
+    + ", ".join(ItemCategory)
+    + "), color (the main color of the object), and description (1 or 2 concise sentences "
+    "about visible traits only: material, shape, brand or text if readable, marks, damage, "
+    "attachments), brand (only a brand or name printed on the object and clearly readable, "
+    "otherwise an empty string; never guess a brand, model, serial number or specification "
+    "from the shape), and confidence ('high' if the object is clearly visible and you are "
+    "sure what it is, 'low' if it is blurred, tiny, cut off or unclear, else 'medium'). "
+    "Describe only what is visible; do not guess anything else, and leave a field empty "
+    "rather than invent it. " + CATEGORY_GUIDE + IMAGE_RULE
+)
+
+
+def focus_note(label: str) -> str:
+    """Added to the prompt when the user chose one detected object. ``label`` comes from
+    the detector's fixed vocabulary (checked by the caller), never from free text."""
+    return (
+        f" The picture is cropped to the item being reported, which object detection "
+        f"identified as: {label}. Describe that {label} only and ignore anything else "
+        "partly visible."
+    )
+
+
 SCHEMA: Final = json_object(
     title=TEXT,
     category={"type": "string", "enum": list(ItemCategory)},
     color=TEXT,
     description=TEXT,
+    brand=TEXT,
+    confidence={"type": "string", "enum": ["high", "medium", "low"]},
 )
 REQUIRED: Final = {"title": str, "category": str, "color": str, "description": str}
 PERSON_WORDS: Final = (
@@ -74,10 +104,25 @@ def _read(reply: AIReply, _fields: dict[str, Any]) -> DescribePhotoResponse:
 
 
 def describe_photo(
-    ai: AIRouters, approved_jpeg: bytes, *, cloud_consent: bool = False
+    ai: AIRouters,
+    approved_jpeg: bytes,
+    *,
+    cloud_consent: bool = False,
+    focus_label: str | None = None,
+    category_hint: ItemCategory | None = None,
 ) -> DescribePhotoResponse:
+    """Suggested details. With ``focus_label`` the image is the chosen object's crop.
+
+    ``category_hint`` is the category the detector's label maps to (``vision.labels``):
+    a fixed table, more reliable than a small model's guess, so it replaces the model's
+    category when there is one.
+    """
+    instructions = INSTRUCTIONS + (focus_note(focus_label) if focus_label else "")
     request = AIRequest(
-        "describe_photo", INSTRUCTIONS, (ImagePart(approved_jpeg, Sensitivity.PUBLIC),), SCHEMA
+        "describe_photo", instructions, (ImagePart(approved_jpeg, Sensitivity.PUBLIC),), SCHEMA
     )
     mode = CONSENTED_MODE if cloud_consent else MODE
-    return ask(ai.for_mode(mode), request, REQUIRED, _read)
+    suggestion = ask(ai.for_mode(mode), request, REQUIRED, _read)
+    if category_hint is not None and suggestion.category is not category_hint:
+        return suggestion.model_copy(update={"category": category_hint})
+    return suggestion

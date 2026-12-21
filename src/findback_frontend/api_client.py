@@ -20,6 +20,7 @@ from findback_contracts.account import (
     AccountExport,
 )
 from findback_contracts.ai import (
+    DescribeFocus,
     DescribePhotoRequest,
     DescribePhotoResponse,
     OwnershipQuestionsRequest,
@@ -274,7 +275,12 @@ class FindBackApi:
         )
 
     def describe_photo(
-        self, thumbnail_data_url: str, approval_token: str, *, cloud_consent: bool = False
+        self,
+        thumbnail_data_url: str,
+        approval_token: str,
+        *,
+        cloud_consent: bool = False,
+        focus: DescribeFocus | None = None,
     ) -> DescribePhotoResponse:
         """Suggested details for a thumbnail approved by ``/photos/redact``.
 
@@ -287,7 +293,8 @@ class FindBackApi:
             thumbnail_data_url=thumbnail_data_url,
             approval_token=approval_token,
             cloud_consent=cloud_consent,
-        ).model_dump(mode="json")
+            focus=focus,
+        ).model_dump(mode="json", exclude_none=True)
         return self._model(DescribePhotoResponse, "POST", "/photos/describe", json=body)
 
     def update_item(self, item_id: str, request: ItemUpdateRequest) -> ItemPublic:

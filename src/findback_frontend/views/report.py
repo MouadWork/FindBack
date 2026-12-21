@@ -28,6 +28,7 @@ by a "use" button and never applied by itself; the server detects again on the a
 thumbnail when the item is saved, and never takes a detection from this page.
 """
 
+import base64
 import datetime
 import hashlib
 import uuid
@@ -35,7 +36,8 @@ from dataclasses import dataclass
 
 import streamlit as st
 
-from findback_contracts.ai import OwnershipQuestionsResponse
+from findback_contracts.ai import DescribeFocus, OwnershipQuestionsResponse
+from findback_contracts.detections import DetectedObject
 from findback_contracts.enums import ItemCategory, ItemType, PhotoCheckResult
 from findback_contracts.limits import (
     CAMPUS_AREA_MAX,
@@ -56,14 +58,16 @@ from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.presentation import (
     CATEGORY_LABELS,
     DETECTION_CAPTION,
+    PREVIEW_TYPES,
     build_report,
     described_caption,
     detection_lines,
     error_text,
     fill_empty_fields,
     merge_questions,
-    preview_html,
+    object_option,
     question_lines,
+    ranked_objects,
     region_problem,
     region_text,
     suggestion_caption,
@@ -73,15 +77,37 @@ from findback_frontend.ui import icons
 from findback_frontend.ui.components import (
     note,
     page_header,
-    sign_in_button,
-    sign_in_note,
+    sign_in_prompt,
     sub_heading,
 )
+from findback_frontend.ui.photo_tools import blur_editor, object_picker
 
 KEY_STATE = "report-idempotency-key"
 CHECK_STATE = "report-photo-check"
 PHOTO_STATE = "report-photo-approved"
 CREATED_STATE = "report-created"
+FOCUS_KEY = "report-focus"  # + photo digest: which detected object is being reported
+BLUR_KEY = "report-blur"  # + photo digest: the blur editor
+DESCRIBED_VALUES_STATE = "report-described-values"  # field -> text the last suggestion filled
+LOW_CONFIDENCE = (
+    "The AI is not sure what this object is (the photo may be unclear or the object small). "
+    "Nothing was filled in: please describe it yourself, or choose another object."
+)
+CHOOSE_OBJECT_FIRST = "Choose the object you are reporting on the photo first."
+CATEGORY_MISSING = "Choose a category."
+SUGGESTED_CATEGORY_STATE = "report-suggested-category"  # from "Suggest details"
+KIND_KEY = "report-kind"  # the "What happened?" choice; the dashboard can preset it
+HEADERS: dict[object, tuple[str, str]] = {
+    None: ("Report an item", "Tell the campus what you lost or found. It takes about a minute."),
+    ItemType.LOST: (
+        "Report a lost item",
+        "Describe what you lost and where. Finders on campus will see your post.",
+    ),
+    ItemType.FOUND: (
+        "Report a found item",
+        "Describe what you found. Keep one detail private so the owner can prove it is theirs.",
+    ),
+}
 QUESTIONS_KEY = "report-questions"  # the questions text box
 SUGGESTED_STATE = "report-suggested"  # the last OwnershipQuestionsResponse
 PENDING_STATE = "report-questions-pending"  # merged questions, written before the box is drawn
@@ -186,10 +212,10 @@ def sign_in_gate(api: FindBackApi) -> str | None:
                 st.error(error_text(error))
                 return None
     with st.container(key="fbpanel-signin"):
-        sub_heading("1", "Sign in to report", "So that only you can manage your report.")
-        note(f"Reporting an item needs an account. {sign_in_note()}", icons.LOCK)
-        st.write("")
-        sign_in_button()
+        sign_in_prompt(
+            "Sign in to report an item",
+            "Reporting needs an account, so that only you can edit or close your post.",
+        )
     return None
 
 
@@ -283,7 +309,14 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
     )
     upload = st.file_uploader("Add a photo of the item", type=PHOTO_TYPES)
     if upload is None:
-        for state in (CHECK_STATE, PHOTO_STATE, REGIONS_STATE, DESCRIBED_STATE):
+        for state in (
+            CHECK_STATE,
+            PHOTO_STATE,
+            REGIONS_STATE,
+            DESCRIBED_STATE,
+            SUGGESTED_CATEGORY_STATE,
+            DESCRIBED_VALUES_STATE,
+        ):
             st.session_state.pop(state, None)
         return None
     photo = upload.getvalue()
@@ -295,7 +328,11 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
 
     approved = st.session_state.get(PHOTO_STATE)
     if isinstance(approved, ApprovedPhoto) and approved.digest == digest:
-        return show_approved(approved.result)
+        shown = show_approved(approved.result)
+        checked = st.session_state.get(CHECK_STATE)
+        if isinstance(checked, CheckedPhoto) and checked.digest == digest:
+            choose_object(digest, checked.result, photo_src(photo, content_type))
+        return shown
 
     checked = st.session_state.get(CHECK_STATE)
     if not (isinstance(checked, CheckedPhoto) and checked.digest == digest):
@@ -326,34 +363,40 @@ def photo_step(api: FindBackApi) -> PhotoRedactResponse | None:
         st.warning(CHECK_OK_BUT_MARKED)
     else:
         note(CHECK_OK, icons.CHECK)
-    preview, review = st.columns([1, 1.6], gap="medium")
-    with review:
-        st.html(
-            '<div class="fb-fact">' + icons.EYE_OFF + "Your review</div>"
-            '<p style="color:#4a5a70;font-size:.9rem;margin:.3rem 0 .6rem 0">Make sure no face, '
-            "document, card number or name tag can be read. Only a blurred thumbnail is "
-            "published.</p>"
-        )
-        regions = list(check.suggested_regions)
-        blur = False
-        if regions:
-            blur = st.checkbox(
-                f"Blur the {len(regions)} area(s) the server marked as possibly private",
-                value=True,
-            )
-        chosen = [*(regions if blur else []), *region_editor(digest, check, len(regions) * blur)]
-        show_detections(check)
-        # wrap: in a column Streamlit cuts long labels with an ellipsis (seen in Chrome).
-        reviewed = st.checkbox(
-            "I reviewed this photo: it shows no face, document or card number.", wrap=True
-        )
-        approve = st.button(
-            "Approve photo", disabled=not reviewed, type="primary", icon=":material/verified:"
-        )
-    preview.html(
-        preview_html(photo, content_type, check.width, check.height, chosen, check.detection)
+    src = photo_src(photo, content_type)
+    selected = choose_object(digest, check, src)
+    st.html(
+        '<div class="fb-fact" style="margin-top:.9rem">' + icons.EYE_OFF + "Review privacy "
+        "and blur</div>"
+        '<p style="color:#4a5a70;font-size:.9rem;margin:.3rem 0 .6rem 0">Drag on the photo to '
+        "cover any face, document, card number or name tag. Drag an area to move it, use its "
+        "corners to resize it. Orange dashed areas are the server's suggestions: they may miss "
+        "things or mark too much, so check each one. Only a blurred thumbnail is published.</p>"
     )
-    preview.caption(PREVIEW_CAPTION)
+    chosen = blur_editor(
+        f"{BLUR_KEY}-{digest}",
+        digest,
+        src,
+        check.width,
+        check.height,
+        check.suggested_regions,
+        PHOTO_REGIONS_MAX,
+    )
+    st.caption(
+        f"{len(chosen)} area(s) will be blurred. {PREVIEW_CAPTION}"
+        + (
+            f" Object {selected_number(digest, check)} is the one you are reporting."
+            if selected is not None
+            else ""
+        )
+    )
+    # wrap: in a column Streamlit cuts long labels with an ellipsis (seen in Chrome).
+    reviewed = st.checkbox(
+        "I reviewed this photo: it shows no face, document or card number.", wrap=True
+    )
+    approve = st.button(
+        "Approve photo", disabled=not reviewed, type="primary", icon=":material/verified:"
+    )
     if not approve:
         return None
     if len(chosen) > PHOTO_REGIONS_MAX:
@@ -379,11 +422,88 @@ def show_detections(check: PhotoCheckResponse) -> None:
     st.caption(DETECTION_CAPTION)
 
 
-def detected_category() -> ItemCategory | None:
-    """The category suggested by detection on the photo being reported, if any."""
+def photo_src(photo: bytes, content_type: str) -> str:
+    """The uploaded photo as a ``data:`` URL for the in-page tools (never stored)."""
+    mime = content_type if content_type in PREVIEW_TYPES else "image/jpeg"
+    return f"data:{mime};base64,{base64.b64encode(photo).decode('ascii')}"
+
+
+def _focus_key(digest: str) -> str:
+    return f"{FOCUS_KEY}-{digest}"
+
+
+def choose_object(digest: str, check: PhotoCheckResponse, src: str) -> DetectedObject | None:
+    """Which detected object the user is reporting. Suggestions then describe only it.
+
+    Two or more objects: the user clicks one (no preselection) or "Not in this list".
+    One object: it is used without a question. None: the whole photo, nothing to choose.
+    Detection is a hint only: this choice never approves or blurs anything.
+    """
+    objects = ranked_objects(check.detection)
+    if not objects:
+        return None
+    if len(objects) == 1:
+        st.html('<div class="fb-fact">' + icons.SEARCH + "Detected in this photo</div>")
+        st.caption(
+            f"{object_option(1, objects[0])}. Suggestions will describe this object. "
+            + DETECTION_CAPTION
+        )
+        return objects[0]
+    st.html(
+        '<div class="fb-fact">' + icons.SEARCH + "Which object are you reporting?</div>"
+        '<p style="color:#4a5a70;font-size:.9rem;margin:.3rem 0 .6rem 0">'
+        f"Local detection found {len(objects)} objects. Choose yours so that suggestions "
+        "describe the right one.</p>"
+    )
+    choice = object_picker(_focus_key(digest), src, objects, check.width, check.height)
+    if choice is None:
+        st.info('Choose the object you lost or found, or "Not in this list".')
+    st.caption(DETECTION_CAPTION)
+    return objects[choice] if choice is not None and choice >= 0 else None
+
+
+def selected_number(digest: str, check: PhotoCheckResponse) -> int | None:
+    objects = ranked_objects(check.detection)
+    if len(objects) == 1:
+        return 1
+    choice = st.session_state.get(_focus_key(digest) + "-value")
+    return choice + 1 if isinstance(choice, int) and choice >= 0 else None
+
+
+def needs_object_choice() -> bool:
+    """Two or more objects were detected and the user has not chosen yet."""
+    checked = st.session_state.get(CHECK_STATE)
+    if not isinstance(checked, CheckedPhoto):
+        return False
+    if len(ranked_objects(checked.result.detection)) < 2:
+        return False
+    return not isinstance(st.session_state.get(_focus_key(checked.digest) + "-value"), int)
+
+
+def selected_object() -> DetectedObject | None:
+    """The object chosen for the photo being reported (see :func:`choose_object`)."""
     checked = st.session_state.get(CHECK_STATE)
     if not isinstance(checked, CheckedPhoto):
         return None
+    objects = ranked_objects(checked.result.detection)
+    if len(objects) == 1:
+        return objects[0]
+    choice = st.session_state.get(_focus_key(checked.digest) + "-value")
+    if isinstance(choice, int) and 0 <= choice < len(objects):
+        return objects[choice]
+    return None
+
+
+def detected_category() -> ItemCategory | None:
+    """The category suggested by detection: the chosen object's, else the photo's."""
+    checked = st.session_state.get(CHECK_STATE)
+    if not isinstance(checked, CheckedPhoto):
+        return None
+    chosen = selected_object()
+    if chosen is not None:
+        return chosen.category_hint
+    if len(ranked_objects(checked.result.detection)) > 1:
+        return None  # no choice yet, or "not in this list": no object's category applies
     return checked.result.detection.suggested_category
 
 
@@ -421,9 +541,11 @@ def describe_details(api: FindBackApi, photo: PhotoRedactResponse, current: dict
     """
     consent = st.session_state.get(DESCRIBE_CONSENT_KEY) is True
     st.session_state[DESCRIBE_CONSENT_RESET] = True
+    chosen = selected_object()
+    focus = None if chosen is None else DescribeFocus(label=chosen.label, box=chosen.box)
     try:
         suggestion = api.describe_photo(
-            photo.thumbnail_data_url, photo.approval_token, cloud_consent=consent
+            photo.thumbnail_data_url, photo.approval_token, cloud_consent=consent, focus=focus
         )
     except ApiError as error:
         # Shown next to the button on the next run, not below "Publish report", where it
@@ -433,9 +555,33 @@ def describe_details(api: FindBackApi, photo: PhotoRedactResponse, current: dict
         else:
             st.session_state[DESCRIBE_NOTICE_STATE] = ("error", error_text(error))
         st.rerun()
-    merged = fill_empty_fields(current, suggestion)
-    st.session_state[DESCRIBED_STATE] = described_caption(suggestion, merged)
-    st.session_state[DETAILS_PENDING_STATE] = merged.filled
+    if suggestion.confidence == "low":
+        st.session_state[DESCRIBE_NOTICE_STATE] = ("info", LOW_CONFIDENCE)
+        st.rerun()
+    # A field still holding the previous suggestion, unedited, counts as empty: choosing
+    # another object and asking again then describes that object. Text the user typed or
+    # edited is never replaced.
+    last = st.session_state.get(DESCRIBED_VALUES_STATE)
+    last = last if isinstance(last, dict) else {}
+    untouched = {
+        name: ("" if value.strip() and value == last.get(name) else value)
+        for name, value in current.items()
+    }
+    merged = fill_empty_fields(untouched, suggestion)
+    filled = dict(merged.filled)
+    brand = suggestion.brand.strip()
+    if brand and "description" in filled and brand.lower() not in filled["description"].lower():
+        filled["description"] = f"{filled['description']} Visible brand: {brand}."[:DESCRIPTION_MAX]
+    st.session_state[DESCRIBED_VALUES_STATE] = {
+        name: value for name, value in {**last, **filled}.items() if name in current
+    }
+    st.session_state[DESCRIBED_STATE] = described_caption(suggestion, merged, chosen)
+    # The category box is filled too, unless the user picked a category themselves.
+    previous = st.session_state.get(SUGGESTED_CATEGORY_STATE)
+    if st.session_state.get(CATEGORY_KEY) in (None, previous):
+        st.session_state[CATEGORY_PENDING_STATE] = suggestion.category
+    st.session_state[SUGGESTED_CATEGORY_STATE] = suggestion.category
+    st.session_state[DETAILS_PENDING_STATE] = filled
     st.rerun()
 
 
@@ -459,7 +605,11 @@ def apply_pending() -> None:
 def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[str, object] | None:
     sub_heading("3", "Describe the item", "Clear details help the right person recognise it.")
     apply_pending()
-    hinted = detected_category() if photo is not None else None
+    suggested = st.session_state.get(SUGGESTED_CATEGORY_STATE) if photo is not None else None
+    from_ai = isinstance(suggested, ItemCategory)
+    hinted = suggested if isinstance(suggested, ItemCategory) else None
+    if hinted is None and photo is not None:
+        hinted = detected_category()
     with st.form("report-form", border=False):
         describe = False
         use_hint = False
@@ -467,11 +617,15 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
             described = st.session_state.get(DESCRIBED_STATE)
             if isinstance(described, str):
                 st.caption(described)
+            waiting = needs_object_choice()
             describe = st.form_submit_button(
                 DESCRIBE,
                 icon=":material/image_search:",
+                disabled=waiting,
                 help="Only empty fields are filled. Nothing you wrote is replaced.",
             )
+            if waiting:
+                st.caption(CHOOSE_OBJECT_FIRST)
             st.checkbox(DESCRIBE_CONSENT, key=DESCRIBE_CONSENT_KEY, help=DESCRIBE_CONSENT_HELP)
             notice = st.session_state.pop(DESCRIBE_NOTICE_STATE, None)
             if isinstance(notice, tuple):
@@ -483,22 +637,41 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
                 "I lost something" if value is ItemType.LOST else "I found something"
             ),
             horizontal=True,
+            key=KIND_KEY,
         )
         title = st.text_input(
             "Title", max_chars=TITLE_MAX, placeholder="e.g. Black wireless earbuds", key=TITLE_KEY
         )
         left, right = st.columns(2)
-        category = left.selectbox(
-            "Category",
-            list(ItemCategory),
-            format_func=lambda value: CATEGORY_LABELS[value],
-            key=CATEGORY_KEY,
-        )
+        # No preselected category: Electronics (the first) was taken by default far too
+        # often. ``index`` only when the box has no value yet (else Streamlit warns).
+        category: ItemCategory | None
+        if CATEGORY_KEY in st.session_state:  # set already: no index, or Streamlit warns
+            category = left.selectbox(
+                "Category",
+                list(ItemCategory),
+                format_func=lambda value: CATEGORY_LABELS[value],
+                key=CATEGORY_KEY,
+                placeholder="Choose a category",
+            )
+        else:
+            category = left.selectbox(
+                "Category",
+                list(ItemCategory),
+                index=None,
+                format_func=lambda value: CATEGORY_LABELS[value],
+                key=CATEGORY_KEY,
+                placeholder="Choose a category",
+            )
         if hinted is not None and hinted is not category:
             use_hint = left.form_submit_button(
-                f"Use detected category: {CATEGORY_LABELS[hinted]}",
+                f"Use {'suggested' if from_ai else 'detected'} category: {CATEGORY_LABELS[hinted]}",
                 icon=":material/auto_fix_high:",
-                help="Suggested by object detection on your photo. A hint, not a decision.",
+                help=(
+                    "Suggested from your photo. Check it: a hint, not a decision."
+                    if from_ai
+                    else "Suggested by object detection on your photo. A hint, not a decision."
+                ),
             )
         color = right.text_input(
             "Colour", max_chars=COLOR_MAX, placeholder="e.g. Black", key=COLOR_KEY
@@ -554,6 +727,9 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
         return None
     if not publish:
         return None
+    if category is None:
+        st.error(CATEGORY_MISSING)
+        return None
     fields: dict[str, object] = {
         "type": kind,
         "title": title,
@@ -571,13 +747,20 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
     return fields
 
 
+def start_report(kind: ItemType) -> None:
+    """Open the report page with "I lost" or "I found" already chosen."""
+    st.session_state[KIND_KEY] = kind
+    routes.go(routes.REPORT)
+
+
+def _header() -> None:
+    kind = st.session_state.get(KIND_KEY)
+    title, text = HEADERS.get(kind, HEADERS[None])
+    page_header(title, text, icons.TAG, ("My activity", "Report"))
+
+
 def render() -> None:
-    page_header(
-        "Report an item",
-        "Tell the campus what you lost or found. It takes about a minute.",
-        icons.TAG,
-        ("My activity", "Report"),
-    )
+    _header()
     progress = st.empty()
     created = st.session_state.get(CREATED_STATE)
     if isinstance(created, str):
@@ -623,6 +806,8 @@ def render() -> None:
         SUGGESTED_STATE,
         REGIONS_STATE,
         DESCRIBED_STATE,
+        SUGGESTED_CATEGORY_STATE,
+        DESCRIBED_VALUES_STATE,
         CATEGORY_KEY,
     ):
         st.session_state.pop(state, None)

@@ -17,7 +17,7 @@ first, so a reply with a missing or mistyped field never reaches those defaults.
 
 import json
 from collections.abc import Collection, Mapping
-from typing import Any, Final, NoReturn
+from typing import Any, Final, Literal, NoReturn
 
 from findback_backend.ai.results import AIParseError, SensitiveCheckResult
 from findback_backend.ai.untrusted import extract_json_string
@@ -141,6 +141,24 @@ def parse_sensitive_check(
     )
 
 
+NO_BRAND: Final = frozenset({"unknown", "none", "n/a", "na", "no brand", "unbranded", "-"})
+
+
+def _brand(value: object) -> str:
+    """A readable brand, or empty: placeholders such as "unknown" are dropped."""
+    text = _text(value, max_len=60) or ""
+    return "" if text.strip().lower() in NO_BRAND else text
+
+
+def _confidence(value: object) -> Literal["high", "medium", "low"]:
+    text = value.strip().lower() if isinstance(value, str) else ""
+    if text == "high":
+        return "high"
+    if text == "low":
+        return "low"
+    return "medium"
+
+
 def parse_item_description(
     raw: str,
     source: InferenceSource | None,
@@ -155,6 +173,8 @@ def parse_item_description(
         color=_text(parsed.get("color"), max_len=40) or DEFAULT_COLOR,
         description=_text(parsed.get("description"), min_len=5, max_len=1500)
         or DEFAULT_DESCRIPTION,
+        brand=_brand(parsed.get("brand")),
+        confidence=_confidence(parsed.get("confidence")),
         source=source,
         model=model,
         latency_ms=latency_ms,

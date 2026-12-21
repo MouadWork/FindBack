@@ -7,12 +7,13 @@ frontend can use it).
 
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 
 from pydantic import Field, StrictBool, StringConstraints
 
 from findback_contracts import limits
 from findback_contracts.common import ReadModel, WriteModel
+from findback_contracts.detections import DetectionBox
 from findback_contracts.enums import InferenceSource, ItemCategory, RiskLevel
 from findback_contracts.items import Thumbnail, Title
 
@@ -48,6 +49,26 @@ class OwnershipQuestionsResponse(AIResult):
     questions: list[str] = Field(default_factory=list)
 
 
+DetectedLabel = Annotated[
+    str,
+    StringConstraints(
+        min_length=1, max_length=limits.DETECTION_LABEL_MAX, pattern=r"^[a-z]+( [a-z]+)*$"
+    ),
+]
+
+
+class DescribeFocus(WriteModel):
+    """The detected object the user chose to report (from ``/photos/check``).
+
+    ``box`` is in fractions of the photo, so it fits the approved thumbnail too. The server
+    accepts only labels of its own detector, never ``person``, and crops the approved
+    thumbnail to the box: the AI then sees that object and nothing new.
+    """
+
+    label: DetectedLabel
+    box: DetectionBox
+
+
 class DescribePhotoRequest(WriteModel):
     """``POST /photos/describe``: an approved thumbnail and its approval token.
 
@@ -58,6 +79,7 @@ class DescribePhotoRequest(WriteModel):
     thumbnail_data_url: Thumbnail
     approval_token: str
     cloud_consent: StrictBool = False
+    focus: DescribeFocus | None = None
 
 
 class DescribePhotoResponse(AIResult):
@@ -70,6 +92,9 @@ class DescribePhotoResponse(AIResult):
     category: ItemCategory = ItemCategory.OTHER
     color: str = ""
     description: str = ""
+    brand: str = ""  # only a brand or name printed on the object and readable; else empty
+    # high: the object is clearly visible; low: unclear, so the page fills nothing in.
+    confidence: Literal["high", "medium", "low"] = "medium"
     withheld_fields: list[str] = Field(default_factory=list)
 
 

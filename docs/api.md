@@ -401,16 +401,24 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
   - `422 validation_failed`, for example for an area entirely outside the image
 
 **`POST /photos/describe`** (rate limited)
-- Body: `{thumbnailDataUrl, approvalToken, cloudConsent?}`. Only the caller's approved thumbnail
-  is accepted. `cloudConsent` accepts only a JSON `true` (owner decision Q7, option b).
+- Body: `{thumbnailDataUrl, approvalToken, cloudConsent?, focus?}`. Only the caller's approved
+  thumbnail is accepted. `cloudConsent` accepts only a JSON `true` (owner decision Q7, option b).
+- `focus`: `{label, box}`, the detected object the user chose on `/photos/check` (box in
+  fractions). The label must be one of the detector's own labels and never `person`, else
+  `422 validation_failed`. The server crops the approved thumbnail to the box (plus a 15%
+  margin) and tells the AI which object it is; the label's mapped category replaces the AI's
+  category guess.
 - Response: suggested `title`, `category`, `color` and `description`, with `source`, `model`,
-  `latencyMs` and `withheldFields`.
+  `latencyMs` and `withheldFields`. Also `brand` (only a readable brand on the object, else
+  empty; placeholders such as "unknown" are dropped) and `confidence` (`high`, `medium` or
+  `low`; on `low` the report page fills nothing in and asks the user to describe the item).
 - `withheldFields`: `title` and/or `description` when the AI's text for them named a person.
   That text is dropped and the field is empty (`ai/tasks/describe_photo.py`, `PERSON_WORDS`).
 - AI: the server's own (local) AI only. With `cloudConsent: true`, Gemini is tried if the local
   AI cannot answer and Gemini is switched on (`docs/privacy.md` section 5).
 - Errors:
   - `422 thumbnail_not_approved`
+  - `422 validation_failed` for an unknown or `person` focus label
   - `503 temporarily_unavailable` without an AI answer
 
 ### 3.8 Search, matching and writing help (AI)

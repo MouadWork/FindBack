@@ -14,6 +14,7 @@ privacy check. Person boxes become advisory blur suggestions and are never liste
 """
 
 import base64
+import io
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
@@ -42,9 +43,11 @@ from findback_backend.security.photo_tokens import (
 from findback_backend.security.tokens import TokenSigner
 from findback_backend.services.errors import ServiceError
 from findback_backend.vision.base import Inspection, ObjectDetector
+from findback_backend.vision.labels import category_hint
 from findback_backend.vision.null import NullDetector, NullReason
 from findback_contracts.ai import DescribePhotoRequest, DescribePhotoResponse
-from findback_contracts.enums import PhotoCheckResult
+from findback_contracts.detections import PERSON_LABEL, DetectionBox
+from findback_contracts.enums import ItemCategory, PhotoCheckResult
 from findback_contracts.errors import ErrorCode
 from findback_contracts.limits import PHOTO_REGIONS_MAX
 from findback_contracts.photos import (
@@ -73,6 +76,32 @@ class PreparedPhoto:
     image: Image.Image
     regions: list[Box]
     inspection: Inspection
+
+
+FOCUS_MARGIN: Final = 0.15  # context kept around the chosen object, per side
+FOCUS_MIN_PIXELS: Final = 24  # a smaller crop says nothing; the whole thumbnail is used
+
+
+def focused(approved_jpeg: bytes, box: DetectionBox) -> bytes:
+    """The approved thumbnail cropped to ``box`` plus a margin, as a clean JPEG.
+
+    Only pixels of the already approved, blurred thumbnail are kept, so the AI can see
+    nothing that the user did not approve. A box too small to show anything leaves the
+    thumbnail whole.
+    """
+    with Image.open(io.BytesIO(approved_jpeg)) as image:
+        width, height = image.size
+        mx, my = box.width * FOCUS_MARGIN, box.height * FOCUS_MARGIN
+        left = max(0, round((box.x - mx) * width))
+        top = max(0, round((box.y - my) * height))
+        right = min(width, round((box.x + box.width + mx) * width))
+        bottom = min(height, round((box.y + box.height + my) * height))
+        if right - left < FOCUS_MIN_PIXELS or bottom - top < FOCUS_MIN_PIXELS:
+            return approved_jpeg
+        try:
+            return export_jpeg(image.crop((left, top, right, bottom)))
+        except ThumbnailTooLargeError:  # cannot happen for a crop of a thumbnail; be safe
+            return approved_jpeg
 
 
 def _refused(rule: str, code: ErrorCode) -> ServiceError:
@@ -160,8 +189,26 @@ class PhotoService:
             )
         except InvalidPhotoTokenError:
             raise _refused("photos.describe.approved", ErrorCode.THUMBNAIL_NOT_APPROVED) from None
+        focus = request.focus
+        label: str | None = None
+        hint: ItemCategory | None = None
+        if focus is not None:
+            try:
+                hint = category_hint(focus.label)  # only this detector's own labels
+            except KeyError:
+                raise _refused("photos.describe.focus_label", ErrorCode.VALIDATION_FAILED) from None
+            if focus.label == PERSON_LABEL:
+                raise _refused("photos.describe.focus_label", ErrorCode.VALIDATION_FAILED)
+            label = focus.label
+            jpeg = focused(jpeg, focus.box)
         try:
-            return describe_photo(self._ai, jpeg, cloud_consent=request.cloud_consent)
+            return describe_photo(
+                self._ai,
+                jpeg,
+                cloud_consent=request.cloud_consent,
+                focus_label=label,
+                category_hint=hint,
+            )
         except AIUnavailableError:
             raise _refused("photos.describe.ai", ErrorCode.TEMPORARILY_UNAVAILABLE) from None
 

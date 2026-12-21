@@ -15,7 +15,7 @@ from findback_contracts.ai import (
     DescribePhotoResponse,
     OwnershipQuestionsResponse,
 )
-from findback_contracts.detections import DetectionResult
+from findback_contracts.detections import DetectedObject, DetectionResult
 from findback_contracts.enums import (
     ClaimStatus,
     DetectionStatus,
@@ -331,10 +331,15 @@ def fill_empty_fields(
     return DescribedFields(filled=filled, kept=kept)
 
 
-def described_caption(suggestion: DescribePhotoResponse, result: DescribedFields) -> str:
-    """Fixed wording plus enum labels only: never the model's own text."""
+def described_caption(
+    suggestion: DescribePhotoResponse,
+    result: DescribedFields,
+    focus: DetectedObject | None = None,
+) -> str:
+    """Fixed wording, enum labels and detector labels only: never the model's own text."""
     who = INFERENCE_BADGE_LABELS[suggestion.source]
-    parts = [f"Suggested from the approved photo. {who}."]
+    where = f"the selected {focus.label} in" if focus is not None else ""
+    parts = [f"Suggested from {where} the approved photo. {who}.".replace("from  the", "from the")]
     if result.filled:
         names = ", ".join(DESCRIBED_FIELDS[name][0] for name in result.filled)
         parts.append(f"Filled in: {names}. Check them before publishing.")
@@ -350,7 +355,18 @@ def described_caption(suggestion: DescribePhotoResponse, result: DescribedFields
             f"Left empty because the suggestion described a person: {', '.join(withheld)}. "
             "Please describe the object yourself."
         )
-    parts.append(f"Suggested category: {CATEGORY_LABELS[suggestion.category]}.")
+    if suggestion.brand.strip():
+        parts.append("A brand was read from the photo and added to the description: check it.")
+    if suggestion.confidence != "high":
+        parts.append("Some details may be uncertain: check each one.")
+    category = CATEGORY_LABELS[suggestion.category]
+    if focus is not None and focus.category_hint is suggestion.category:
+        parts.append(
+            f"Suggested category: {category}, from the selected {focus.label}. "
+            "Change it if it is wrong."
+        )
+    else:
+        parts.append(f"Suggested category: {category} (an AI guess: please check it).")
     return " ".join(parts)
 
 
@@ -400,18 +416,49 @@ def detection_lines(result: DetectionResult | None) -> list[str]:
     return [f"{o.label} ({round(o.confidence * 100)}%)" for o in found]
 
 
-def detection_outlines(result: DetectionResult | None) -> str:
-    """Detected objects as outlined, unblurred boxes for the live preview."""
+def ranked_objects(result: DetectionResult | None) -> list[DetectedObject]:
+    """The objects of an ``ok`` result, most confident first (the order users see)."""
     if result is None or result.status is not DetectionStatus.OK:
-        return ""
-    return "".join(
-        '<div class="fb-detected" style="position:absolute;'
-        f"left:{100 * o.box.x:.3f}%;top:{100 * o.box.y:.3f}%;"
-        f"width:{100 * o.box.width:.3f}%;height:{100 * o.box.height:.3f}%;"
-        'outline:2px solid #2563eb;pointer-events:none" '
-        f'title="{escape(o.label)}"></div>'
-        for o in result.objects
-    )
+        return []
+    return sorted(result.objects, key=lambda o: -o.confidence)
+
+
+def object_option(number: int, found: DetectedObject) -> str:
+    """``2 · backpack (81%)``: the choice shown for one detected object."""
+    return f"{number} · {found.label} ({round(found.confidence * 100)}%)"
+
+
+def detection_outlines(
+    result: DetectionResult | None, selected: DetectedObject | None = None
+) -> str:
+    """Detected objects as outlined, unblurred boxes for the live preview.
+
+    Each box carries its number from :func:`ranked_objects`. With ``selected`` (the object
+    the user is reporting) that box is drawn thick and orange and the others fade.
+    """
+    html = []
+    for number, o in enumerate(ranked_objects(result), 1):
+        chosen = selected is not None and o == selected
+        if selected is None:
+            line, tag = "outline:2px solid #2563eb", "#2563eb"
+        elif chosen:
+            line, tag = (
+                "outline:3px solid #f59e0b;box-shadow:0 0 0 9999px rgba(15,23,42,.28)",
+                ("#d97706"),
+            )
+        else:
+            line, tag = "outline:2px dashed rgba(37,99,235,.55)", "rgba(37,99,235,.7)"
+        html.append(
+            f'<div class="{"fb-detected fb-selected" if chosen else "fb-detected"}" '
+            'style="position:absolute;'
+            f"left:{100 * o.box.x:.3f}%;top:{100 * o.box.y:.3f}%;"
+            f"width:{100 * o.box.width:.3f}%;height:{100 * o.box.height:.3f}%;"
+            f'{line};pointer-events:none" title="{escape(o.label)}">'
+            '<span style="position:absolute;left:0;top:0;line-height:1.25;font:600 11px/1.25 '
+            f"system-ui,sans-serif;color:#fff;background:{tag};padding:1px 5px;"
+            f'border-radius:0 0 6px 0">{number} {escape(o.label)}</span></div>'
+        )
+    return "".join(html)
 
 
 def preview_html(
@@ -421,6 +468,7 @@ def preview_html(
     height: int,
     regions: Sequence[Region],
     detection: DetectionResult | None = None,
+    selected: DetectedObject | None = None,
 ) -> str:
     """The photo with every chosen area blurred by the browser: a live preview.
 
@@ -443,7 +491,7 @@ def preview_html(
         'max-width:100%;line-height:0">'
         f'<img src="data:{mime};base64,{data}" alt="Live preview (not stored)" '
         'style="display:block;max-width:100%;width:320px">'
-        f"{boxes}{detection_outlines(detection)}</div>"
+        f"{boxes}{detection_outlines(detection, selected)}</div>"
     )
 
 
