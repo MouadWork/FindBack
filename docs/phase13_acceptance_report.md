@@ -185,13 +185,25 @@ The live rehearsal (`tests/architecture/test_live_rehearsal.py`, 555 tests) is e
 - **Live:** `GET /diagnostics` took 19 to 22 ms on five calls with the model configured, against about 320 ms before, and the backend logged no checksum warning.
 
 **Feature audit against the code and the original app.** Each of the 43 routes was matched against the Streamlit client. Two have no caller, and both are intended: `GET /claims/{claim_id}` (the pages read claim lists) and the `/ready` probe. The Google sign-in, dev login and logout-completion routes are opened as browser links or forms. Comparing the original app's pages turned up two gaps, both fixed:
-- **D9:** the original offers "Report post" on the item page. The Python item page had no report form, although `POST /reports` accepts items. Fixed with a shared form. In Chrome: offered to another user, refused without the confirmation box, sent and confirmed, absent for a guest, no JavaScript error (6 of 6, `p13
-un-report-post.json`). Live API: 201, the same ID on a repeat with the same key, 405 on reading, 401 for a guest, 422 for a too-short reason.
+- **D9:** the original offers "Report post" on the item page. The Python item page had no report form, although `POST /reports` accepts items. Fixed with a shared form. In Chrome: offered to another user, refused without the confirmation box, sent and confirmed, absent for a guest, no JavaScript error (6 of 6, `p13\run-report-post.json`). Live API: 201, the same ID on a repeat with the same key, 405 on reading, 401 for a guest, 422 for a too-short reason.
 - **D10:** the poster sees a pointer to My posts on their own post.
 
 **Text and vision models work independently.** A backend with only the photo model and the detector (no text model) answered the photo check ("ok", 9.0 s) and "Suggest details" (1.3 s, by `qwen3-vl:2b-instruct`). Search fell back to the keyword parser, "Compare details (no AI)" listed the earbuds and the AI check answered 503 `matching_unavailable`. Phase 12 covered the text model alone. The suggestion for the blurred hiker photo was again vague ("lost and found", category Other).
 
 **Logs** of these runs contained no token, key, email, test user's name, item text or photo data.
+
+## 9b. Final local acceptance (2026-12-18, launch-guide commands)
+
+The app was started exactly as `docs/launch_guide.md` says: `run_backend.ps1` with the text model, the photo model and the detector, then `run_frontend.ps1`, then `seed_demo_data.py` (12 posts). The backend printed no warning. Headless Chrome drove the browser checks.
+
+- **Run A again: 31 of 32.** The one failure, A-2h ("Suggest details fills the title"), is an outdated expectation in the script, not a defect. The test photo shows a hiker. Since the D5 fix, the app leaves the title and description empty when the suggestion describes a person, and says so: "Left empty because the suggestion described a person: Title, Description. Please describe the object yourself." This was reproduced twice in the browser. Everything else passed: two accounts, diagnostics, YOLOX finding the backpack without listing the person, the photo check warning about the marked areas, Approve held back until the review box is ticked, consent boxes, local smart search, "Compare details (no AI)", the hybrid AI check, claim, accept, chat, export, deletion with the exact word, and an empty account after signing in again.
+- **Report a post: 6 of 6** (`p13\run-final-report-post.json`).
+- **Launcher checks:** the backend launcher stopped with a clear message on a busy port and warned about a model that Ollama does not have; the frontend launcher warned while the backend was down.
+- **Hand-over:** the chat's `finderUid` is the poster of the item (`services/claims.py`), so the poster confirms the hand-over, as launch-guide step 7 says.
+- **API with the final stack:** "Suggest details" for the blurred hiker photo gave a vague answer ("lost and found", category Other), because the blur covers most of the backpack.
+- **Free to run:** no Gemini key, no Google credentials and no paid service were used. Only loopback services ran: the emulators, the backend, Streamlit and the owner's Ollama.
+
+No application code changed in this round. Earlier results in this file were not re-run.
 
 ## 10. Evidence
 

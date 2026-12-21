@@ -58,7 +58,8 @@ Use two browser profiles (or a normal and a private window) for two people.
 2. **Sign in** as person A: "Sign in (local demo)", any name and email.
 3. **Report a found item** with a photo: "Check this photo", look at the detected objects
    and the marked areas, add or remove blur areas, tick the review box, approve. Try
-   "Suggest details from the photo" (needs the photo model). Add an ownership question.
+   "Suggest details from the photo" (needs the photo model; it leaves the title and
+   description empty if the suggestion describes a person). Add an ownership question.
 4. **Sign in as person B** in the other window. Find the post, answer the question,
    send a claim. Try "Report this post" on someone else's post.
 5. **Person A:** Claims, accept the claim, open the chat, write a message.
