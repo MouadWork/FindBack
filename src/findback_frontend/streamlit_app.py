@@ -18,8 +18,10 @@ from findback_frontend.views.notifications import BADGE_SECONDS, sidebar_badge
 NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Discover", (routes.DASHBOARD, routes.BROWSE, routes.MATCHES)),
     ("My activity", (routes.REPORT, routes.MY_POSTS, routes.CLAIMS, routes.CHATS)),
-    ("Trust & safety", (routes.PRIVACY, routes.DIAGNOSTICS)),
+    ("Trust & safety", (routes.PRIVACY,)),
 )
+# Diagnostics is a developer page: it is never in the menu. On a dev/test backend it is
+# still reachable by its address (/diagnostics); a production app has no such page (D9).
 SIDEBAR_PAGES = tuple(name for _, names in NAV_GROUPS for name in names)
 LOGOUT_TICKET_STATE = "logout-ticket"
 SERVER_OFFLINE = "Server unreachable"  # users see this in production too: no developer jargon

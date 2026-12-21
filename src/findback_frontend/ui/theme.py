@@ -362,6 +362,25 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 .fb-chip small {{ color: #3c8f85; font-weight: 700; }}
 
 /* ===== notes, callouts and empty states ===== */
+/* The sign-in welcome card (components.sign_in_prompt). */
+.fb-signin {{ text-align: center; padding: .6rem .4rem .9rem;
+  animation: fb-rise .35s var(--fb-ease) both; }}
+.fb-signin-ico {{ width: 3.2rem; height: 3.2rem; margin: 0 auto .9rem; border-radius: 16px;
+  display: grid; place-items: center; font-size: 1.35rem; color: #fff;
+  background: linear-gradient(135deg, #7aa2ff 0%, {PRIMARY} 60%, {PRIMARY_DARK} 100%);
+  box-shadow: 0 10px 22px -10px rgba(47,91,234,.8); }}
+.fb-signin h3 {{ font-size: var(--fb-text-xl); font-weight: 800; letter-spacing: -.02em;
+  margin: 0 0 .35rem; padding: 0; color: var(--fb-ink); }}
+.fb-signin p {{ color: var(--fb-muted); margin: 0 auto .4rem; max-width: 30rem;
+  line-height: 1.55; }}
+.fb-signin p.fb-signin-how {{ font-size: var(--fb-text-sm); color: var(--fb-faint); }}
+.fb-signin-dev {{ display: inline-flex; align-items: center; gap: .4rem; margin-top: .5rem;
+  font-size: var(--fb-text-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: {WARNING}; background: {WARNING_SOFT}; border: 1px solid #f3d9a8;
+  border-radius: var(--fb-pill); padding: .25rem .65rem; }}
+.st-key-fbpanel-signin {{ max-width: 34rem; margin: 0 auto; }}
+@keyframes fb-rise {{ from {{ opacity: 0; transform: translateY(8px); }}
+  to {{ opacity: 1; transform: none; }} }}
 .fb-note {{ display: flex; gap: .7rem; align-items: flex-start; background: #f4f7fe;
   border: 1px solid #dde6f8; border-radius: 12px; padding: .85rem 1rem; color: #23324a;
   font-size: .92rem; line-height: 1.5; }}
@@ -510,8 +529,143 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
    dashboard's dark hero (Chrome, 2026-12-17). Start the page below it. */
 .stApp:has([data-testid="stExpandSidebarButton"]) [data-testid="stMainBlockContainer"] {{
   padding-top: 3.6rem; }}
+/* ===== polish layer (2026-12-19): one look on every page, after the sign-in page ===== */
+/* Page titles and banners ease in when a page opens. */
+.fb-head, .fb-hero, .fb-empty {{ animation: fb-rise .32s var(--fb-ease) both; }}
+.fb-head h1 {{ letter-spacing: -.025em; }}
+.fb-section h3 {{ letter-spacing: -.015em; }}
+/* Inputs: the sign-in page's fields, everywhere. */
+[data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div {{
+  background: #fff; border: 1.5px solid var(--fb-line-2);
+  transition: border-color .15s, box-shadow .15s; }}
+[data-baseweb="input"]:hover, [data-baseweb="textarea"]:hover,
+[data-baseweb="select"] > div:hover {{ border-color: #b8c3d6; }}
+[data-baseweb="input"] input, [data-baseweb="textarea"] textarea {{ font-size: var(--fb-text-md); }}
+[data-baseweb="input"] input::placeholder,
+[data-baseweb="textarea"] textarea::placeholder {{ color: var(--fb-faint); }}
+[data-testid="stWidgetLabel"] {{ margin-bottom: .15rem; }}
+/* Choices drawn as pills ("I lost something" / "I found something", filters). */
+[data-testid="stRadio"] [role="radiogroup"] {{ gap: .5rem; flex-wrap: wrap; }}
+[data-testid="stRadio"] [role="radiogroup"] > label {{ margin: 0; padding: .5rem .95rem;
+  border: 1.5px solid var(--fb-line-2); border-radius: var(--fb-pill); background: #fff;
+  font-weight: 600; transition: border-color .15s, background .15s, box-shadow .15s; }}
+[data-testid="stRadio"] [role="radiogroup"] > label:hover {{ border-color: var(--fb-primary); }}
+[data-testid="stRadio"] [role="radiogroup"] > label:has(input:checked) {{
+  border-color: var(--fb-primary); background: var(--fb-primary-soft);
+  box-shadow: 0 0 0 1px var(--fb-primary) inset; }}
+[data-testid="stRadio"] [role="radiogroup"] > label:has(input:checked) p {{
+  color: var(--fb-primary-dark); }}
+/* Photo upload: a large, friendly drop zone. */
+[data-testid="stFileUploaderDropzone"] {{ border-radius: var(--fb-radius); padding: 1.5rem 1.25rem;
+  background: linear-gradient(180deg, #fbfcff 0%, #f3f6fe 100%); }}
+[data-testid="stFileUploaderDropzoneInstructions"] svg {{ color: var(--fb-primary); }}
+[data-testid="stFileUploaderDropzone"] button {{ border-radius: var(--fb-radius-sm); }}
+[data-testid="stFileUploaderFile"] {{ background: #fff; border: 1px solid var(--fb-line);
+  border-radius: var(--fb-radius-sm); padding: .4rem .6rem; }}
+[data-testid="stImage"] img {{ border-radius: var(--fb-radius-sm); }}
+/* Alerts: a coloured edge, so success, warning and error read at a glance. */
+[data-testid="stAlertContainer"] {{ border: 1px solid transparent; box-shadow: var(--fb-shadow-sm);
+  border-left-width: 4px; }}
+[data-testid="stAlertContentSuccess"] {{ font-weight: 500; }}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {{
+  border-color: #bfe5d3; border-left-color: {SUCCESS}; }}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {{
+  border-color: #f5c2cc; border-left-color: {DANGER}; }}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {{
+  border-color: #f3d9a8; border-left-color: {WARNING}; }}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) {{
+  border-color: #cfdaf8; border-left-color: {PRIMARY}; }}
+[data-testid="stToast"] {{ border-radius: 14px; box-shadow: var(--fb-shadow-lg); }}
+/* Buttons: one height, a clear submit. */
+[data-testid^="stBaseButton"], [data-testid^="stBaseLinkButton"], a.fb-authlink {{
+  min-height: 2.6rem; border-radius: var(--fb-radius-sm); }}
+[data-testid="stFormSubmitButton"] [data-testid="stBaseButton-primaryFormSubmit"] {{
+  min-height: 2.9rem; padding-left: 1.4rem; padding-right: 1.4rem; font-size: 1rem; }}
+[data-testid="stSpinner"] {{ color: var(--fb-primary); font-weight: 600; }}
+[data-testid="stExpander"] details {{ background: #fff; box-shadow: var(--fb-shadow-sm); }}
+[data-testid="stExpander"] summary:hover p {{ color: var(--fb-primary); }}
+/* Dashboard shortcuts (views.dashboard.quick_bar): tiles with a big icon. */
+.st-key-fbquick {{ margin: .9rem 0 .3rem; }}
+.st-key-fbquick [data-testid="stBaseButton-secondary"] {{
+  min-height: 5.6rem; flex-direction: column; gap: .35rem; border-radius: var(--fb-radius);
+  border: 1px solid var(--fb-line); box-shadow: var(--fb-shadow); background: #fff;
+  transition: transform .18s var(--fb-ease), box-shadow .18s var(--fb-ease), border-color .18s; }}
+.st-key-fbquick [data-testid="stBaseButton-secondary"]:hover {{ transform: translateY(-2px);
+  box-shadow: var(--fb-shadow-lg); border-color: #c9d5f5; }}
+.st-key-fbquick [data-testid="stBaseButton-secondary"] [data-testid="stIconMaterial"] {{
+  font-size: 1.6rem; color: var(--fb-primary); background: var(--fb-primary-soft);
+  border-radius: 12px; padding: .35rem; margin: 0; }}
+.st-key-fbquick [data-testid="stBaseButton-secondary"] > div {{
+  flex-direction: column; gap: .4rem; }}
+/* Item cards: the photo zooms slightly on hover; titles stay on two lines. */
+[class*="st-key-fbcard"] .fb-media img {{ transition: transform .35s var(--fb-ease); }}
+[class*="st-key-fbcard"]:hover .fb-media img {{ transform: scale(1.03); }}
+.fb-card h4 {{ display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; }}
+/* Item page: a framed photo. */
+.fb-photo {{ border-radius: var(--fb-radius); overflow: hidden; box-shadow: var(--fb-shadow); }}
+@container (max-width: 640px) {{
+  .st-key-fbquick [data-testid="stBaseButton-secondary"] {{ min-height: 3.1rem;
+    flex-direction: row; }}
+  .st-key-fbquick [data-testid="stBaseButton-secondary"] > div {{ flex-direction: row; }}
+  .st-key-fbquick [data-testid="stBaseButton-secondary"] [data-testid="stIconMaterial"] {{
+    font-size: 1.2rem; padding: .2rem; }}
+}}
+/* ===== refinement layer (2026-12-19, round 2): calmer, more premium ===== */
+/* Page: a soft blue glow at the top, more breathing room, crisper text. */
+[data-testid="stAppViewContainer"] {{ background:
+  radial-gradient(900px 320px at 100% -80px, rgba(47,91,234,.10), transparent 70%),
+  radial-gradient(700px 260px at 0% -60px, rgba(122,162,255,.08), transparent 70%),
+  var(--fb-bg); }}
+.stApp {{ -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }}
+[data-testid="stMainBlockContainer"] {{ max-width: 1240px; padding-top: 2rem; }}
+/* Sidebar: pill-shaped links, a bright active item, quieter group labels. */
+[data-testid="stSidebar"] {{ border-right: 1px solid rgba(255,255,255,.06);
+  box-shadow: 8px 0 30px -20px rgba(12,26,58,.6); }}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] {{ padding: .55rem .8rem;
+  margin: 2px 0; border-radius: 12px; }}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover {{
+  background: rgba(255,255,255,.08); transform: translateX(2px); }}
+[data-testid="stSidebar"] .st-key-fb-nav-current [data-testid="stPageLink-NavLink"] {{
+  background: linear-gradient(90deg, rgba(122,162,255,.28), rgba(122,162,255,.08));
+  box-shadow: inset 3px 0 0 #a9c2ff, 0 6px 16px -10px rgba(0,0,0,.5); }}
+[data-testid="stSidebar"] .st-key-fb-nav-current [data-testid="stPageLink-NavLink"] p {{
+  font-weight: 700; }}
+.fb-side-label {{ color: #6c7fa3; letter-spacing: .16em; margin-top: 1.1rem; }}
+.fb-brand {{ padding-bottom: 1.4rem; }}
+.fb-brand .name {{ font-size: 1.28rem; }}
+.fb-avatar {{ box-shadow: 0 0 0 2px rgba(169,194,255,.35); }}
+/* Page titles: a larger title with a gradient icon tile. */
+.fb-head {{ margin-bottom: 1.8rem; }}
+.fb-head .chip {{
+  background: linear-gradient(135deg, #7aa2ff 0%, {PRIMARY} 60%, {PRIMARY_DARK} 100%);
+  color: #fff; box-shadow: 0 10px 22px -12px rgba(47,91,234,.9); border: none; }}
+.fb-head h1 {{ font-size: 2rem; letter-spacing: -.03em; }}
+.fb-head p {{ font-size: 1rem; }}
+.fb-section {{ margin-top: 2rem; padding-bottom: .6rem; border-bottom: 1px solid var(--fb-line); }}
+.fb-section h3 {{ font-size: 1.25rem; font-weight: 800; }}
+/* Surfaces: softer borders, a gentle lift on hover. */
+[class*="st-key-fbpanel"] {{ border-color: #e6ebf3; border-radius: 18px; padding: 1.5rem 1.6rem;
+  box-shadow: 0 1px 2px rgba(12,26,58,.04), 0 12px 32px -20px rgba(12,26,58,.22); }}
+[class*="st-key-fbcard"] {{ border-color: #e6ebf3; border-radius: 18px; }}
+[class*="st-key-fbcard"]:hover {{ border-color: #c9d5f5;
+  box-shadow: 0 2px 6px rgba(12,26,58,.05), 0 22px 40px -20px rgba(47,91,234,.35); }}
+.fb-stat {{ border-radius: 18px; border-color: #e6ebf3;
+  transition: transform .18s var(--fb-ease), box-shadow .18s var(--fb-ease); }}
+.fb-stat:hover {{ transform: translateY(-2px); box-shadow: var(--fb-shadow-lg); }}
+.fb-stat .value {{ letter-spacing: -.03em; }}
+.fb-empty {{ border-radius: 18px; background: linear-gradient(180deg, #fff 0%, #f8faff 100%); }}
+.fb-hero {{ border-radius: 24px; }}
+/* Footer: centred and quiet. */
+.fb-footer {{ justify-content: center; gap: 1.5rem; flex-wrap: wrap; text-align: center;
+  opacity: .9; }}
+@media (prefers-reduced-motion: reduce) {{
+  [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover,
+  .fb-stat:hover {{ transform: none; }}
+}}
 @media (prefers-reduced-motion: reduce) {{
   * {{ transition: none !important; animation: none !important; }}
+  [class*="st-key-fbcard"]:hover .fb-media img {{ transform: none; }}
   [class*="st-key-fbcard"]:hover {{ transform: none; }}
 }}
 </style>

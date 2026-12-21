@@ -93,6 +93,30 @@ def test_login_page_is_a_locked_down_form(client: TestClient) -> None:
     assert "<script" not in page
 
 
+def test_the_page_is_branded_and_says_it_is_a_development_sign_in(client: TestClient) -> None:
+    """The redesigned page (2026-12-19): FindBack branding, never mistaken for Google.
+
+    Everything is inline: the CSP allows no image, font, script or style sheet request.
+    """
+    page = client.get(LOGIN).text
+    assert "<title>Sign in · FindBack (development)</title>" in page
+    assert "Welcome back" in page
+    assert "Development sign-in &middot; Firebase emulator" in page
+    assert "Emulator only. No password" in page
+    assert "Google" not in page.replace("uses Google sign-in", "")  # no fake Google button
+    assert f'href="{FRONTEND}/"' in page  # "Back to FindBack" and the logo
+    for request in ("<script", "<img", "<link", "@import", "url(", "src="):
+        assert request not in page
+    assert 'name="viewport"' in page
+
+
+def test_an_error_is_shown_in_the_styled_alert(client: TestClient) -> None:
+    response = post(client, {"display_name": "   ", "email": "amine@example.edu"}, Origin=BACKEND)
+    assert response.status_code == 400
+    assert '<p class="error" role="alert">' in response.text
+    assert "Enter a display name" in response.text
+
+
 def test_the_page_lets_the_sign_in_redirect_reach_the_frontend_and_nothing_else(
     client: TestClient,
 ) -> None:

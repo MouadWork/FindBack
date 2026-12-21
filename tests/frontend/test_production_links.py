@@ -21,7 +21,11 @@ from findback_frontend.config import (
     GOOGLE_SIGN_IN_LABEL,
     FrontendConfig,
 )
-from findback_frontend.ui.components import DEV_SIGN_IN_NOTE, GOOGLE_SIGN_IN_NOTE
+from findback_frontend.ui.components import (
+    DEV_SIGN_IN_NOTE,
+    DEV_SIGN_IN_TAG,
+    GOOGLE_SIGN_IN_NOTE,
+)
 from findback_frontend.views.browse import CONSENT_LABEL
 from findback_frontend.views.diagnostics import NOT_AVAILABLE
 from findback_frontend.views.privacy import AI_FEATURES, AI_STATUS, DEMO_LIMITS, PRODUCTION_LIMITS
@@ -138,7 +142,8 @@ def test_the_production_sidebar_hides_every_dev_link() -> None:
 @pytest.mark.usefixtures("backend", "development")
 def test_the_development_sidebar_keeps_the_dev_links() -> None:
     at = app()
-    assert "Diagnostics" in sidebar_pages(at)
+    assert "Diagnostics" not in sidebar_pages(at)  # reachable by address only
+    assert routes.DIAGNOSTICS in routes.pages()
     assert any(DEV_LOGIN_PATH in link and DEV_SIGN_IN_LABEL in link for link in links(at))
 
 
@@ -179,6 +184,20 @@ def test_development_sign_in_gates_keep_the_local_demo(page: str) -> None:
     at = view(page)
     assert any(DEV_LOGIN_PATH in link for link in links(at))
     assert DEV_SIGN_IN_NOTE in page_text(at)
+
+
+@pytest.mark.parametrize("page", ["report", "claims"])
+@pytest.mark.usefixtures("backend", "development")
+def test_development_sign_in_card_is_tagged_as_development(page: str) -> None:
+    assert escape(DEV_SIGN_IN_TAG) in page_text(view(page))
+
+
+@pytest.mark.parametrize("page", ["report", "claims"])
+@pytest.mark.usefixtures("backend", "production")
+def test_production_sign_in_card_has_no_development_tag(page: str) -> None:
+    text = page_text(view(page))
+    assert "Development sign-in" not in text
+    assert "fb-signin-ico" in text  # the card is shown
 
 
 @pytest.mark.usefixtures("backend", "production")

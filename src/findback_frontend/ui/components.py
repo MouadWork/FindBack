@@ -169,6 +169,28 @@ def sign_in_button(width: Literal["content", "stretch"] = "content") -> None:
     auth_link(settings.sign_in_label, settings.sign_in_url, icon=icons.LOGIN, width=width)
 
 
+DEV_SIGN_IN_TAG = "Development sign-in · Firebase emulator"
+
+
+def sign_in_prompt(title: str, why: str) -> None:
+    """The welcome card shown where a page needs an account, with the sign-in link.
+
+    Outside production a small tag says the link opens the emulator's development
+    sign-in, so it is never mistaken for Google sign-in. Callers place it in a panel.
+    """
+    tag = (
+        f'<div class="fb-signin-dev">{icons.CPU}{escape(DEV_SIGN_IN_TAG)}</div>'
+        if config().dev_tools
+        else ""
+    )
+    st.html(
+        f'<div class="fb-signin"><div class="fb-signin-ico">{icons.LOCK}</div>'
+        f"<h3>{escape(title)}</h3><p>{escape(why)}</p>"
+        f'<p class="fb-signin-how">{escape(sign_in_note())}</p>{tag}</div>'
+    )
+    sign_in_button(width="stretch")
+
+
 def empty_state(
     title: str, text: str, icon: str = icons.BOX, action: str | None = None, key: str = ""
 ) -> bool:

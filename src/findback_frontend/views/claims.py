@@ -33,7 +33,7 @@ from findback_frontend.ui.components import (
     page_header,
     section,
     sign_in_button,
-    sign_in_note,
+    sign_in_prompt,
     sub_heading,
     timeline,
 )
@@ -62,9 +62,7 @@ def signed_in_user(api: FindBackApi, title: str, why: str) -> MeResponse | None:
                 st.error(error_text(error))
                 return None
     with st.container(key="fbpanel-signin"):
-        sub_heading("1", title, why)
-        note(sign_in_note(), icons.LOCK)
-        sign_in_button()
+        sign_in_prompt(title, why)
     return None
 
 

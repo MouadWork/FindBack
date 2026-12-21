@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import streamlit as st
 
-from findback_contracts.enums import ClaimStatus, ItemStatus
+from findback_contracts.enums import ClaimStatus, ItemStatus, ItemType
 from findback_contracts.search import ItemSearchFilters
 from findback_frontend import routes
 from findback_frontend.api_client import ApiError, FindBackApi
@@ -16,6 +16,7 @@ from findback_frontend.presentation import error_text, stats_of
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
 from findback_frontend.ui.components import empty_state, hero, item_grid, section, stat
+from findback_frontend.views import report
 
 RECENT_COUNT = 6
 ACTIVITY_TITLE = "Your activity"
@@ -69,6 +70,33 @@ def activity_panel(activity: Activity) -> None:
             routes.go(routes.NOTIFICATIONS)
 
 
+QUICK_ACTIONS: tuple[tuple[str, str, str], ...] = (
+    ("lost", "Report lost item", ":material/help:"),
+    ("found", "Report found item", ":material/volunteer_activism:"),
+    ("search", "Search items", ":material/search:"),
+    ("posts", "My posts", ":material/inventory_2:"),
+    ("notes", "Notifications", ":material/notifications:"),
+)
+
+
+def quick_bar() -> None:
+    """One row of large shortcuts to the main tasks (wraps on small screens)."""
+    with st.container(key="fbquick"):
+        columns = st.columns(len(QUICK_ACTIONS), gap="small")
+        for column, (name, label, icon) in zip(columns, QUICK_ACTIONS, strict=True):
+            if column.button(label, key=f"quick-{name}", icon=icon, width="stretch"):
+                if name == "lost":
+                    report.start_report(ItemType.LOST)
+                elif name == "found":
+                    report.start_report(ItemType.FOUND)
+                else:
+                    routes.go(
+                        {"search": routes.BROWSE, "posts": routes.MY_POSTS}.get(
+                            name, routes.NOTIFICATIONS
+                        )
+                    )
+
+
 def quick_actions() -> None:
     with st.container(key="fbpanel-actions"):
         st.html(
@@ -99,6 +127,7 @@ def render() -> None:
         )
     with actions:
         quick_actions()
+    quick_bar()
 
     try:
         with open_api() as api:

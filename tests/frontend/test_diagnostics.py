@@ -186,7 +186,8 @@ def test_unknown_fields_from_the_server_are_never_shown(backend: FakeBackend) ->
 
 
 @pytest.mark.usefixtures("signed_in", "backend")
-def test_the_sidebar_links_to_diagnostics() -> None:
+def test_the_sidebar_never_shows_diagnostics() -> None:
+    """Owner decision (2026-12-19): a developer page, kept out of the menu for users."""
     at = ok(AppTest.from_file(str(APP), default_timeout=TIMEOUT).run())
     labels = [link.proto.label for link in at.sidebar.get("page_link")]
-    assert "Diagnostics" in labels
+    assert "Diagnostics" not in labels
