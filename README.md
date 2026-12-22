@@ -189,4 +189,9 @@ firebase emulators:exec --only firestore,auth --project demo-findback-test "pyth
 
 The Streamlit frontend reads the same `FINDBACK_ENV` (default `dev`) to pick the session cookie's name: `findback_session` in dev and test, `__Host-findback_session` in production, where `FINDBACK_API_URL` must also use `https`. Start both sides with the same value. In production the backend and Streamlit must be served from **one host name** behind one reverse proxy, or Streamlit never receives the `__Host-` cookie (see [docs/known_issues.md](docs/known_issues.md)).
 
-The dev-only **Diagnostics** page (sidebar) shows whether the backend and Firestore are reachable and whether AI providers and object detection are switched on. It needs sign-in, shows status labels only, and never runs an AI model (for local AI it only asks Ollama which models it has). A production backend has no diagnostics route.
+The dev-only **Diagnostics** page (not in the menu: open `/diagnostics` on a dev backend) shows whether the backend and Firestore are reachable and whether AI providers and object detection are switched on. It needs sign-in, shows status labels only, and never runs an AI model (for local AI it only asks Ollama which models it has). A production backend has no diagnostics route.
+
+## Authors
+
+- **Mouad Talibi** ([@MouadWork](https://github.com/MouadWork))
+- **MAmine_azaouaghe** ([@MAminezzz](https://github.com/MAminezzz))
