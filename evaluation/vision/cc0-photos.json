@@ -1,0 +1,125 @@
+{
+ "name": "cc0-photos",
+ "version": 1,
+ "about": "Ten public-domain photos from Wikimedia Commons (the detector's compatibility set), labelled by one person (the developer) on 2026-12-18 by looking at each photo. 'categories' lists every FindBack category that fits; 'personVisible' and 'faceVisible' mark people and recognisable faces. The photos themselves are not in the repository: download them from 'source' and check 'sha256'.",
+ "photos": [
+  {
+   "file": "1935_45_Prada_handbag_tooled_and_gilded_leather_02_jpg.jpg",
+   "sha256": "49f1420629826dee2c9d6c1dbe15cc92d740319e5973814eb1aa1ebceb8905d9",
+   "categories": [
+    "bags"
+   ],
+   "personVisible": false,
+   "faceVisible": false,
+   "source": "https://commons.wikimedia.org/wiki/File:1935-45_Prada_handbag,_tooled_and_gilded_leather_02.jpg",
+   "licence": "CC0"
+  },
+  {
+   "file": "1935_45_Prada_handbag_tooled_and_gilded_leather_03_jpg.jpg",
+   "sha256": "dfbfe3246a50a39763b8546bf9b98f1dad0cc45459650187b421245db0e03cbd",
+   "categories": [
+    "bags",
+    "accessories",
+    "other"
+   ],
+   "personVisible": false,
+   "faceVisible": false,
+   "source": "https://commons.wikimedia.org/wiki/File:1935-45_Prada_handbag,_tooled_and_gilded_leather_03.jpg",
+   "licence": "CC0"
+  },
+  {
+   "file": "Action_Max_Stereo_Headphones_jpg.jpg",
+   "sha256": "b558633f5637ecaf5a25aa0ff22a574cfaa1a5eb028fa4ec5be13ae9245ba03d",
+   "categories": [
+    "electronics"
+   ],
+   "personVisible": false,
+   "faceVisible": false,
+   "source": "https://commons.wikimedia.org/wiki/File:Action-Max-Stereo-Headphones.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "file": "Android_Foldable_Phones_jpg.jpg",
+   "sha256": "f633d27c1db30bd7208b1f9f99ed329bad2ff0f8ff26b1667dc70088382a2912",
+   "categories": [
+    "electronics"
+   ],
+   "personVisible": false,
+   "faceVisible": false,
+   "source": "https://commons.wikimedia.org/wiki/File:Android_Foldable_Phones.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "file": "Art_backpacking_kid_hiking_BBaccus_NPS_photo_23061005462_jpg.jpg",
+   "sha256": "d89aa8eb399cf209d26e8201e1ef32f740f87e2f2c7334ac10e867cecd803b27",
+   "categories": [
+    "bags",
+    "sports"
+   ],
+   "personVisible": true,
+   "faceVisible": false,
+   "source": "https://commons.wikimedia.org/wiki/File:Art_backpacking_kid_hiking_BBaccus_NPS_photo_(23061005462).jpg",
+   "licence": "Public domain"
+  },
+  {
+   "file": "Audio_Technica_Headphones_Custom_Earpads_jpg.jpg",
+   "sha256": "9d6c5fe39a251cad51175a45012da2d00594385b4047169e34562f10b5c7afe7",
+   "categories": [
+    "electronics"
+   ],
+   "personVisible": false,
+   "faceVisible": false,
+   "source": "https://commons.wikimedia.org/wiki/File:Audio-Technica_Headphones_(Custom_Earpads).jpg",
+   "licence": "CC0"
+  },
+  {
+   "file": "Backpack_Electrofishing_6303041560_jpg.jpg",
+   "sha256": "203dcf9a2878b6f8029fef770a225709765727299138230f69ba6d3b3c0d2e9d",
+   "categories": [
+    "bags",
+    "sports",
+    "other"
+   ],
+   "personVisible": true,
+   "faceVisible": true,
+   "source": "https://commons.wikimedia.org/wiki/File:Backpack_Electrofishing_(6303041560).jpg",
+   "licence": "Public domain"
+  },
+  {
+   "file": "Christian_Krohg_The_umbrella_1902_jpg.jpg",
+   "sha256": "4e4b4826bc45a45fa1d9c06ccde86bf06bbfa0aaf522ce0c0d4dbf9676da4efe",
+   "categories": [
+    "accessories",
+    "other"
+   ],
+   "personVisible": true,
+   "faceVisible": false,
+   "source": "https://commons.wikimedia.org/wiki/File:Christian_Krohg_The_umbrella_1902.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "file": "Leaflet_at_Narita_arrival_Requirement_to_have_a_smartphone_t.jpg",
+   "sha256": "22601b1424c9f2e797b5bcc0dd2c323639843bf1504cc87dd7af709644da0a0e",
+   "categories": [
+    "other",
+    "books"
+   ],
+   "personVisible": false,
+   "faceVisible": false,
+   "source": "https://commons.wikimedia.org/wiki/File:Leaflet_at_Narita_arrival._Requirement_to_have_a_smartphone_to_enter_Japan_during_COVID-19_pandemic.jpg",
+   "licence": "CC0"
+  },
+  {
+   "file": "Les_Parapluies_de_Viborg_jpg.jpg",
+   "sha256": "2c8de346d5111f0de17a33239833cfb8cffd87ce258e9b2a46d3e55ec40dbf3b",
+   "categories": [
+    "accessories",
+    "other"
+   ],
+   "personVisible": false,
+   "faceVisible": false,
+   "source": "https://commons.wikimedia.org/wiki/File:Les_Parapluies_de_Viborg.jpg",
+   "licence": "Public domain"
+  }
+ ]
+}

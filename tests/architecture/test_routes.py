@@ -2,6 +2,7 @@
 
 Every route must be either declared public in the router registry or reject
 unauthenticated requests with 401. Dev-only routers must not exist in production.
+Public routes are declared by method and path (decision P5-5).
 """
 
 import re
@@ -12,12 +13,13 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
+from findback_backend.api.rate_limit import limit_ai_requests, limit_writes
 from findback_backend.api.registry import (
     API_PREFIX,
     ROUTER_SPECS,
     RouterSpec,
     mount_routers,
-    public_paths,
+    public_routes,
 )
 from findback_backend.main import DOCS_PATH, OPENAPI_PATH, create_app
 from findback_backend.settings import EMULATOR_PROFILES, Environment
@@ -69,17 +71,49 @@ def _non_api_paths(app: FastAPI) -> set[str | None]:
     }
 
 
+def _non_public(app: FastAPI) -> list[tuple[str, str]]:
+    public = public_routes(ROUTER_SPECS, _env(app))
+    return [
+        (method, path)
+        for path, methods in _api_routes(app).items()
+        for method in sorted(methods)
+        if (method, path) not in public
+    ]
+
+
 def test_every_route_is_public_or_requires_authentication(app: FastAPI) -> None:
-    public = public_paths(ROUTER_SPECS, _env(app))
     api_routes = _api_routes(app)
     assert api_routes, "no API routes found: the route inventory would check nothing"
+    protected = _non_public(app)
+    assert protected
     with TestClient(app) as client:
-        for path, methods in api_routes.items():
-            if path in public:
-                continue
-            for method in sorted(methods):
-                response = client.request(method, _concrete(path))
-                assert response.status_code == 401, f"{method} {path} is not protected"
+        for method, path in protected:
+            response = client.request(method, _concrete(path))
+            assert response.status_code == 401, f"{method} {path} is not protected"
+            assert response.json()["code"] == "unauthenticated"
+
+
+def test_authentication_is_checked_before_the_body_is_parsed(app: FastAPI) -> None:
+    """FastAPI decodes JSON before dependencies run; ApiRoute must answer 401 first (P5-4)."""
+    with TestClient(app) as client:
+        for method, path in _non_public(app):
+            for body in ('{"broken": ', '{"unknownField": 1}', "[]"):
+                response = client.request(
+                    method,
+                    _concrete(path),
+                    content=body,
+                    headers={"content-type": "application/json"},
+                )
+                assert response.status_code == 401, f"{method} {path} parsed {body!r} first"
+
+
+def test_any_bearer_token_is_refused_by_the_default_verifier(app: FastAPI) -> None:
+    """Until Phase 6 no token is accepted, in any environment."""
+    headers = {"Authorization": "Bearer anything", "X-FindBack-Client": "streamlit"}
+    with TestClient(app) as client:
+        for method, path in _non_public(app):
+            response = client.request(method, _concrete(path), headers=headers)
+            assert response.status_code == 401, f"{method} {path} accepted a token"
 
 
 def test_every_api_route_is_under_the_api_prefix(app: FastAPI) -> None:
@@ -94,8 +128,142 @@ def test_only_documentation_routes_exist_outside_the_api(app: FastAPI) -> None:
     assert _non_api_paths(app) == expected
 
 
-def test_declared_public_paths_exist(app: FastAPI) -> None:
-    assert public_paths(ROUTER_SPECS, _env(app)) <= set(_api_routes(app))
+def test_declared_public_routes_exist(app: FastAPI) -> None:
+    served = {(m, path) for path, methods in _api_routes(app).items() for m in methods}
+    declared = public_routes(ROUTER_SPECS, _env(app))
+    assert declared
+    assert declared <= served
+
+
+# The only public write: the dev login form (section 5.5, P6-7), which exists in
+# dev/test only. Every other public route must be a GET.
+DEV_ONLY_PUBLIC_WRITES = frozenset({("auth_dev", "POST", "/auth/dev/login")})
+
+
+# Public POST requests that change nothing (section 7.1 and A2, approved for Phase 8): they
+# carry a search text or start an AI ranking, and are rate limited. Nothing else is allowed.
+PUBLIC_AI_QUERIES = frozenset(
+    {
+        ("search", "POST", "/search/intent"),
+        ("matches", "POST", "/items/{item_id}/matches"),
+    }
+)
+
+
+def test_writes_are_never_public() -> None:
+    for spec in ROUTER_SPECS:
+        for method, path in spec.public_routes:
+            if (spec.name, method, path) in PUBLIC_AI_QUERIES:
+                continue
+            if (spec.name, method, path) in DEV_ONLY_PUBLIC_WRITES:
+                assert Environment.PROD not in spec.environments, spec.name
+                continue
+            assert method == "GET", f"{spec.name}: {method} {path} must not be public"
+
+
+def test_no_public_write_exists_in_production() -> None:
+    queries = {(method, API_PREFIX + path) for _, method, path in PUBLIC_AI_QUERIES}
+    public = public_routes(ROUTER_SPECS, Environment.PROD)
+    assert queries <= public
+    assert all(method == "GET" for method, _ in public - queries)
+
+
+AI_ROUTES = frozenset(
+    {
+        "/photos/check",
+        "/photos/describe",
+        "/search/intent",
+        "/ai/ownership-questions",
+        "/items/{item_id}/matches",
+        "/chats/{chat_id}/scam-check",
+    }
+)
+
+
+def test_exactly_the_ai_routes_are_rate_limited() -> None:
+    limited = {
+        route.path
+        for spec in ROUTER_SPECS
+        for route in spec.router.routes
+        if isinstance(route, APIRoute)
+        and any(sub.call is limit_ai_requests for sub in route.dependant.dependencies)
+    }
+    assert limited == AI_ROUTES
+
+
+# RL-5: every signed-in write outside the AI routes. Logout and marking notifications read
+# are left out on purpose: a limit must never stop someone signing out or clearing a badge.
+WRITE_ROUTES = frozenset(
+    {
+        ("POST", "/items"),
+        ("PUT", "/items/{item_id}"),
+        ("DELETE", "/items/{item_id}"),
+        ("PUT", "/items/{item_id}/secret"),
+        ("POST", "/items/{item_id}/claims"),
+        ("POST", "/claims/{claim_id}/decision"),
+        ("POST", "/chats/{chat_id}/messages"),
+        ("POST", "/chats/{chat_id}/block"),
+        ("POST", "/chats/{chat_id}/return"),
+        ("POST", "/reports"),
+        ("POST", "/photos/redact"),
+        ("POST", "/me/delete"),
+    }
+)
+
+
+def test_exactly_the_writes_have_the_write_limit() -> None:
+    limited = {
+        (method, route.path)
+        for spec in ROUTER_SPECS
+        for route in spec.router.routes
+        if isinstance(route, APIRoute)
+        and any(sub.call is limit_writes for sub in route.dependant.dependencies)
+        for method in route.methods or ()
+    }
+    assert limited == WRITE_ROUTES
+    assert not {path for _, path in WRITE_ROUTES} & AI_ROUTES  # never counted twice
+
+
+def test_dev_login_does_not_exist_in_production() -> None:
+    prod_app = create_app(settings_for(Environment.PROD))
+    paths = set(_api_routes(prod_app))
+    assert not any("/auth/dev" in path for path in paths)
+    with TestClient(prod_app) as client:
+        assert client.get(f"{API_PREFIX}/auth/dev/login").status_code == 404
+        assert client.post(f"{API_PREFIX}/auth/dev/login").status_code == 404
+
+
+DIAGNOSTICS = f"{API_PREFIX}/diagnostics"
+
+
+def test_diagnostics_do_not_exist_in_production() -> None:
+    """D9: the route is absent from the production app, not merely refused."""
+    prod_app = create_app(settings_for(Environment.PROD))
+    assert not any("diagnostics" in path for path in _api_routes(prod_app))
+    assert all(
+        "diagnostics" not in path for _, path in public_routes(ROUTER_SPECS, Environment.PROD)
+    )
+    with TestClient(prod_app) as client:
+        assert client.get(DIAGNOSTICS).status_code == 404
+        assert client.get(DIAGNOSTICS, headers={"Authorization": "Bearer x"}).status_code == 404
+
+
+def test_diagnostics_are_mounted_exactly_where_the_settings_enable_them() -> None:
+    """``Settings.diagnostics_enabled`` is ``env in EMULATOR_PROFILES`` (test_settings)."""
+    [spec] = [spec for spec in ROUTER_SPECS if spec.name == "diagnostics"]
+    assert spec.environments == EMULATOR_PROFILES
+    assert Environment.PROD not in spec.environments
+    assert spec.public_routes == frozenset()  # sign-in required
+
+
+def test_diagnostics_require_sign_in(app: FastAPI) -> None:
+    if _env(app) is Environment.PROD:
+        return  # not mounted at all (previous tests)
+    assert DIAGNOSTICS in _api_routes(app)
+    with TestClient(app) as client:
+        response = client.get(DIAGNOSTICS)
+    assert response.status_code == 401
+    assert response.json()["code"] == "unauthenticated"
 
 
 def test_health_is_public_and_reveals_nothing(app: FastAPI) -> None:

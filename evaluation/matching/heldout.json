@@ -1,0 +1,39 @@
+{
+  "name": "findback-matching-heldout",
+  "version": 1,
+  "about": "Synthetic, hand-written lost and found posts for measuring matching. Written for FindBack on 2026-12-17 together with the development set and before any matching change was tuned. Held-out set: never used to choose a change, only to report it. Not real user data; not a sample of real campus posts.",
+  "found": [
+    {"id": "TF01", "title": "MacBook Air", "category": "electronics", "color": "Silver", "campusArea": "Library", "date": "2026-10-05", "description": "13-inch laptop with stickers of planets on the lid."},
+    {"id": "TF02", "title": "Bunch of keys", "category": "keys", "color": "Silver", "campusArea": "Cafeteria", "date": "2026-10-07", "description": "Four keys on a ring with a blue bottle opener."},
+    {"id": "TF03", "title": "Purple backpack", "category": "bags", "color": "Purple", "campusArea": "Lecture hall C", "date": "2026-10-08", "description": "Backpack with a broken zip and a water bottle pocket."},
+    {"id": "TF04", "title": "Denim jacket", "category": "clothing", "color": "Blue", "campusArea": "Student union", "date": "2026-10-10", "description": "Light blue jean jacket, size S, pin badges on the collar."},
+    {"id": "TF05", "title": "Black headphones", "category": "electronics", "color": "Black", "campusArea": "Music room", "date": "2026-10-11", "description": "Sony over-ear headphones with a worn headband."},
+    {"id": "TF06", "title": "Wallet", "category": "accessories", "color": "Black", "campusArea": "Bus stop", "date": "2026-10-12", "description": "Black card holder wallet with a bus pass inside."},
+    {"id": "TF07", "title": "Chemistry lab coat", "category": "clothing", "color": "White", "campusArea": "Chemistry lab", "date": "2026-10-12", "description": "White lab coat, the name tag has been torn off."},
+    {"id": "TF08", "title": "Yoga mat", "category": "sports", "color": "Pink", "campusArea": "Gym", "date": "2026-10-13", "description": "Pink rolled yoga mat with a strap."},
+    {"id": "TF09", "title": "Power bank", "category": "electronics", "color": "White", "campusArea": "Library cafe", "date": "2026-10-14", "description": "Anker power bank, 10000mAh, white."},
+    {"id": "TF10", "title": "Bucket hat", "category": "clothing", "color": "Beige", "campusArea": "Garden", "date": "2026-10-15", "description": "Beige bucket hat."},
+    {"id": "TF11", "title": "Basketball", "category": "sports", "color": "Orange", "campusArea": "Basketball court", "date": "2026-10-15", "description": "Spalding basketball with initials on it."},
+    {"id": "TF12", "title": "Notebook", "category": "books", "color": "Red", "campusArea": "Lecture hall C", "date": "2026-10-16", "description": "Red spiral notebook with economics notes."},
+    {"id": "TF13", "title": "Silver bracelet", "category": "accessories", "color": "Silver", "campusArea": "Gym", "date": "2026-10-09", "description": "Thin chain bracelet."},
+    {"id": "TF14", "title": "Black cap", "category": "clothing", "color": "Black", "campusArea": "Student union", "date": "2026-10-11", "description": "Baseball cap with a small logo."}
+  ],
+  "lost": [
+    {"id": "TL01", "match": "TF01", "title": "Lost laptop", "category": "electronics", "color": "Space grey", "campusArea": "Library", "date": "2026-10-04", "description": "MacBook with planet stickers on the cover."},
+    {"id": "TL02", "match": "TF02", "title": "Keys", "category": "keys", "color": "Silver", "campusArea": "Canteen", "date": "2026-10-07", "description": "Keyring with four keys and a blue bottle opener."},
+    {"id": "TL03", "match": "TF03", "title": "Violet school bag", "category": "bags", "color": "Violet", "campusArea": "Lecture hall C", "date": "2026-10-07", "description": "Bag with a zip that is broken, side pocket for a bottle."},
+    {"id": "TL04", "match": "TF04", "title": "Jean jacket", "category": "clothing", "color": "Light blue", "campusArea": "Student union", "date": "2026-10-09", "description": "Denim jacket with pins on the collar, small size."},
+    {"id": "TL05", "match": "TF05", "title": "Headset", "category": "electronics", "color": "Black", "campusArea": "Music building", "date": "2026-10-10", "description": "Sony headphones, over the ear, headband is worn."},
+    {"id": "TL06", "match": "TF06", "title": "Card wallet", "category": "accessories", "color": "Black", "campusArea": "Bus station", "date": "2026-10-12", "description": "Slim black wallet holding my bus pass."},
+    {"id": "TL07", "match": "TF08", "title": "Exercise mat", "category": "sports", "color": "Pink", "campusArea": "Fitness room", "date": "2026-10-12", "description": "Pink yoga mat rolled up with a carrying strap."},
+    {"id": "TL08", "match": "TF09", "title": "Portable charger", "category": "electronics", "color": "White", "campusArea": "Library", "date": "2026-10-13", "description": "White Anker battery pack."},
+    {"id": "TL09", "match": "TF11", "title": "Ball", "category": "sports", "color": "Orange", "campusArea": "Basketball court", "date": "2026-10-14", "description": "Basketball with my initials written in marker."},
+    {"id": "TL10", "match": "TF12", "title": "Economics notebook", "category": "books", "color": "Red", "campusArea": "Lecture hall C", "date": "2026-10-15", "description": "Spiral notebook, red cover, econ notes."},
+    {"id": "TL11", "match": "TF07", "title": "Lab coat", "category": "clothing", "color": "White", "campusArea": "Chem lab", "date": "2026-10-11", "description": "White coat for lab sessions."},
+    {"id": "TL12", "match": null, "title": "Black laptop sleeve", "category": "bags", "color": "Black", "campusArea": "Library", "date": "2026-10-05", "description": "Neoprene sleeve for a 13-inch laptop."},
+    {"id": "TL13", "match": null, "title": "Blue water bottle", "category": "other", "color": "Blue", "campusArea": "Gym", "date": "2026-10-12", "description": "Plastic bottle with a straw."},
+    {"id": "TL14", "match": null, "title": "Earbuds", "category": "electronics", "color": "White", "campusArea": "Library cafe", "date": "2026-10-14", "description": "White wireless earbuds."},
+    {"id": "TL15", "match": null, "title": "Wedding ring", "category": "accessories", "color": "Gold", "campusArea": "Gym", "date": "2026-10-09", "description": "Gold ring with an engraving inside."},
+    {"id": "TL16", "match": null, "title": "Beanie", "category": "clothing", "color": "Grey", "campusArea": "Garden", "date": "2026-10-15", "description": "Grey knitted beanie."}
+  ]
+}

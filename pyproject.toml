@@ -10,7 +10,26 @@ dependencies = [
     "fastapi==0.166.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
-    "httpx==0.29.0",
+    # 0.28.1, not 0.29.0: firebase-admin 7.x requires exactly httpx 0.28.1 (Phase 6, option B).
+    "httpx==0.28.1",
+    # Phase 4: Firestore client (repositories), approved under A4.
+    "google-cloud-firestore==2.34.2",
+    # Phase 6: Firebase session cookies and revocation (P6-1, option B).
+    "firebase-admin==7.8.0",
+    # Already locked as transitive dependencies; pinned directly in Phase 6 (P6-1).
+    "google-auth==2.63.4",
+    "cryptography==51.0.1",
+    "requests==2.34.2",
+    # Phase 7: image privacy pipeline, approved 2026-12-14. OpenCV stays on 4.x.
+    "pillow==13.0.0",
+    "opencv-python-headless==4.14.0.94",
+    "numpy==2.5.5",
+    "python-multipart==0.0.34",
+    # Streamlit frontend and the backend's server runner, approved 2026-12-15 (20 new packages).
+    "streamlit==1.68.0",
+    "uvicorn==0.56.0",
+    # Phase 8.6: Gemini cloud AI (official SDK), approved 2026-12-15 (7 new packages on Windows).
+    "google-genai==3.9.0",
 ]
 
 [dependency-groups]
@@ -28,6 +47,8 @@ dev = [
 package = false
 # Reproducible resolution: identical to the approved A4 resolution.
 exclude-newer = "2026-12-09T21:01:32Z"
+# Phase 8.6: google-genai 3.9.0 was published 2026-12-10T00:04:04Z; only it may be newer.
+exclude-newer-package = { google-genai = "2026-12-10T00:05:00Z" }
 # Never download Python builds (they come from GitHub); use the installed 3.13.2.
 python-downloads = "never"
 python-preference = "only-system"
@@ -43,6 +64,8 @@ addopts = [
     "--import-mode=importlib",
     # Network guard, layer 1 (pytest-socket): connections only to loopback addresses.
     "--allow-hosts=127.0.0.1,::1",
+    # Emulator tests run only on request: pytest -m integration (decision P4-4).
+    "-m", "not integration",
 ]
 markers = [
     "integration: needs the local Firebase emulators (Phase 4+)",
@@ -88,6 +111,12 @@ explicit_package_bases = true
 namespace_packages = true
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
+
+# firebase-admin ships no py.typed marker. Follow its sources instead of skipping them;
+# calls into it stay confined to one adapter module with targeted ignores (Phase 6).
+[[tool.mypy.overrides]]
+module = ["firebase_admin", "firebase_admin.*"]
+follow_untyped_imports = true
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

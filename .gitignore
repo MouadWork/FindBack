@@ -30,6 +30,9 @@ firestore-debug.log
 .streamlit/secrets.toml
 *.pem
 *service-account*.json
+*-firebase-adminsdk-*.json
+*adminsdk*.json
+*.env
 
 # ML artifacts (optional stages)
 models/

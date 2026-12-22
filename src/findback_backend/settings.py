@@ -6,14 +6,27 @@ for example emulator variables in production or a real project in development,
 fails validation, so the backend refuses to start.
 """
 
-import ipaddress
 import os
+import re
+import secrets
 from enum import StrEnum
+from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from findback_backend.security.ollama_url import is_loopback_host, ollama_url_problem
+from findback_contracts.auth import PROD_SESSION_COOKIE, SESSION_COOKIE
+from findback_contracts.limits import DETECTIONS_MAX
 
 
 class Environment(StrEnum):
@@ -26,7 +39,24 @@ EMULATOR_PROFILES = frozenset({Environment.DEV, Environment.TEST})
 DEMO_PROJECT_PREFIX = "demo-"
 TEST_PROJECT_ID = "demo-findback-test"
 DEFAULT_DEV_FRONTEND_ORIGIN = "http://localhost:8501"
+DEFAULT_DEV_BACKEND_URL = "http://localhost:8000"
+# The Auth emulator accepts any API key; dev/test never hold a real one (P6-6).
+DEV_FIREBASE_WEB_API_KEY = "demo-api-key"
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+GEMINI_DAILY_CAP_DEFAULT = 200
+# The original's model (section 8.1); to be confirmed against Google's model list before use.
+GEMINI_MODEL_DEFAULT = "gemini-3.5-flash-lite"
+# A plain Gemini model name such as gemini-2.5-flash-lite: no path, query or spaces.
+GEMINI_MODEL_PATTERN = r"[a-z0-9][a-z0-9.\-]{0,63}"
+# Local object detection (architecture section 8.6, amendment Y1).
+DETECTOR_MIN_CONFIDENCE_DEFAULT = 0.35
+# The square size the model was exported for: 416 for YOLOX-Tiny, 640 for YOLOX-S.
+DETECTOR_INPUT_SIZE_DEFAULT = 416
+DETECTOR_INPUT_SIZE_MIN = 320
+DETECTOR_INPUT_SIZE_MAX = 1280
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+# P6-4 / D7-1: the HMAC master key for signed tokens (OAuth state, logout tickets).
+TOKEN_SIGNING_KEY_MIN_BYTES = 32  # counted as UTF-8 bytes
 
 SESSION_TTL_MIN_SECONDS = 5 * 60  # Firebase session cookie minimum
 SESSION_TTL_MAX_SECONDS = 14 * 24 * 3600  # Firebase session cookie maximum
@@ -43,18 +73,8 @@ ALL_EMULATOR_VARS = (
     "FIREBASE_EMULATOR_HUB",
 )
 
-LOOPBACK_HOST_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
 PROJECT_ID_MIN_LENGTH = 6
 PROJECT_ID_MAX_LENGTH = 30
-
-
-def _is_loopback_host(host: str) -> bool:
-    if host.lower() in LOOPBACK_HOST_NAMES:
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 def _split_host_port(value: str) -> tuple[str, int]:
@@ -83,6 +103,8 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="forbid",
         frozen=True,
+        # A refusal is printed at startup: name the problems, never the values (secrets).
+        hide_input_in_errors=True,
     )
 
     env: Environment
@@ -99,17 +121,50 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("firebase_auth_emulator_host", AUTH_EMULATOR_VAR),
     )
     frontend_origin: str | None = None
+    # P6-6: the backend's own public origin (OAuth redirect URI, dev login form origin)
+    # and the Firebase Web API key used for signInWithIdp. Both required in prod.
+    backend_public_url: str | None = None
+    firebase_web_api_key: SecretStr | None = None
     session_ttl_seconds: int = Field(
         default=SESSION_TTL_DEFAULT_SECONDS,
         ge=SESSION_TTL_MIN_SECONDS,
         le=SESSION_TTL_MAX_SECONDS,
     )
+    # P6-4: required in prod; dev/test use a random key per process when unset.
+    token_signing_key: SecretStr | None = None
     google_oauth_client_id: str | None = None
     google_oauth_client_secret: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
+    # Gemini calls per UTC day for all users together; 0 allows none. Counted in memory.
+    gemini_daily_cap: int = Field(default=GEMINI_DAILY_CAP_DEFAULT, ge=0)
+    gemini_model: str = Field(default=GEMINI_MODEL_DEFAULT, pattern=f"^{GEMINI_MODEL_PATTERN}$")
     ai_providers_enabled: bool | None = None
     ollama_base_url: str = DEFAULT_OLLAMA_BASE_URL
     ollama_allow_private_network: bool = False
+    # Which local models to use; none is chosen yet (that needs its own approval).
+    ollama_text_model: str | None = None
+    ollama_vision_model: str | None = None
+    # Local object detection (section 8.6). Off by default. The model is a local file whose
+    # SHA-256 must be pinned here; the app never downloads it (scripts/fetch_detector_model.py
+    # is a separate, manual setup step).
+    detector_enabled: bool = False
+    detector_model_path: Path | None = None
+    detector_model_sha256: str | None = None
+    detector_min_confidence: float = Field(
+        default=DETECTOR_MIN_CONFIDENCE_DEFAULT, gt=0.0, le=1.0, allow_inf_nan=False
+    )
+    detector_max_detections: int = Field(default=DETECTIONS_MAX, ge=1, le=DETECTIONS_MAX)
+    detector_input_size: int = Field(
+        default=DETECTOR_INPUT_SIZE_DEFAULT,
+        ge=DETECTOR_INPUT_SIZE_MIN,
+        le=DETECTOR_INPUT_SIZE_MAX,
+        multiple_of=32,
+    )
+    # Dev/test only, when no key is configured: lives as long as this Settings object
+    # (one per process), so tokens signed before a restart are refused afterwards.
+    _process_signing_key: bytes = PrivateAttr(
+        default_factory=lambda: secrets.token_bytes(TOKEN_SIGNING_KEY_MIN_BYTES)
+    )
 
     @field_validator("firebase_project_id")
     @classmethod
@@ -121,10 +176,26 @@ class Settings(BaseSettings):
             raise ValueError("Firebase project ID must be lowercase letters, digits and hyphens")
         return value
 
-    @field_validator("frontend_origin")
+    @field_validator("frontend_origin", "backend_public_url")
     @classmethod
     def _check_origin(cls, value: str | None) -> str | None:
         return None if value is None else _validate_origin(value)
+
+    @field_validator("detector_model_path", "detector_model_sha256", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        # An empty line in .env (as in .env.example) means "not set", not the current folder.
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("detector_model_sha256")
+    @classmethod
+    def _check_sha256(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().lower()
+        if _SHA256_HEX.fullmatch(value) is None:
+            raise ValueError("detector model SHA-256 must be 64 hexadecimal digits")
+        return value
 
     @model_validator(mode="after")
     def _check_profile_consistency(self) -> Self:
@@ -136,6 +207,8 @@ class Settings(BaseSettings):
         if self.env is Environment.TEST:
             problems += self._test_profile_problems()
         problems += self._ollama_problems()
+        problems += self._signing_key_problems()
+        problems += self._detector_problems()
         if problems:
             raise ValueError("unsafe configuration refused: " + "; ".join(problems))
         return self
@@ -158,7 +231,7 @@ class Settings(BaseSettings):
             except ValueError as exc:
                 problems.append(f"{var}: {exc}")
                 continue
-            if not _is_loopback_host(host):
+            if not is_loopback_host(host):
                 problems.append(f"{var} must point to a loopback address, got {value!r}")
             # The Firebase Admin SDK reads these from the process environment, not from
             # these settings, so a value supplied only through a .env file would be ignored
@@ -178,17 +251,48 @@ class Settings(BaseSettings):
             present.append("emulator host settings")
         if present:
             problems.append("prod must not have emulator configuration: " + ", ".join(present))
-        if self.frontend_origin is None:
-            problems.append("prod requires FINDBACK_FRONTEND_ORIGIN")
-        else:
-            origin = urlsplit(self.frontend_origin)
+        for label, variable, value in (
+            ("frontend origin", "FINDBACK_FRONTEND_ORIGIN", self.frontend_origin),
+            ("backend public URL", "FINDBACK_BACKEND_PUBLIC_URL", self.backend_public_url),
+        ):
+            if value is None:
+                problems.append(f"prod requires {variable}")
+                continue
+            origin = urlsplit(value)
             if origin.scheme != "https":
-                problems.append("prod frontend origin must use https")
-            if origin.hostname is not None and _is_loopback_host(origin.hostname):
-                problems.append("prod frontend origin must not be a loopback address")
+                problems.append(f"prod {label} must use https")
+            if origin.hostname is not None and is_loopback_host(origin.hostname):
+                problems.append(f"prod {label} must not be a loopback address")
         if not self.google_oauth_client_id or self.google_oauth_client_secret is None:
             problems.append("prod requires Google OAuth client ID and secret")
+        if self.firebase_web_api_key is None or not self.firebase_web_api_key.get_secret_value():
+            problems.append("prod requires FINDBACK_FIREBASE_WEB_API_KEY")
         return problems
+
+    def _signing_key_problems(self) -> list[str]:
+        # Checked here rather than in a field validator so that the refusal can never
+        # echo the key: only its length requirement is reported.
+        if self.token_signing_key is None:
+            if self.env is Environment.PROD:
+                return ["prod requires FINDBACK_TOKEN_SIGNING_KEY"]
+            return []
+        size = len(self.token_signing_key.get_secret_value().encode("utf-8"))
+        if size < TOKEN_SIGNING_KEY_MIN_BYTES:
+            return [
+                f"FINDBACK_TOKEN_SIGNING_KEY must be at least {TOKEN_SIGNING_KEY_MIN_BYTES} "
+                "bytes (UTF-8)"
+            ]
+        return []
+
+    def _detector_problems(self) -> list[str]:
+        if self.detector_enabled and (
+            self.detector_model_path is None or self.detector_model_sha256 is None
+        ):
+            return [
+                "FINDBACK_DETECTOR_ENABLED requires FINDBACK_DETECTOR_MODEL_PATH and "
+                "FINDBACK_DETECTOR_MODEL_SHA256 (a model is never used unverified)"
+            ]
+        return []
 
     def _test_profile_problems(self) -> list[str]:
         problems: list[str] = []
@@ -199,26 +303,10 @@ class Settings(BaseSettings):
         return problems
 
     def _ollama_problems(self) -> list[str]:
-        parsed = urlsplit(self.ollama_base_url)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            return [f"Ollama URL must be an absolute http(s) URL, got {self.ollama_base_url!r}"]
-        host = parsed.hostname
-        if _is_loopback_host(host):
-            return []
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError:
-            return [
-                "Ollama URL must be a loopback address, or a private IP address when "
-                "FINDBACK_OLLAMA_ALLOW_PRIVATE_NETWORK=true (host names are not accepted)"
-            ]
-        if address.is_private and self.ollama_allow_private_network:
-            return []
-        if address.is_private:
-            return [
-                "Ollama on a private network requires FINDBACK_OLLAMA_ALLOW_PRIVATE_NETWORK=true"
-            ]
-        return ["Ollama must never be reached over a public address"]
+        problem = ollama_url_problem(
+            self.ollama_base_url, allow_private_network=self.ollama_allow_private_network
+        )
+        return [problem] if problem is not None else []
 
     # Derived, read-only profile properties ------------------------------------------
 
@@ -232,7 +320,7 @@ class Settings(BaseSettings):
 
     @property
     def session_cookie_name(self) -> str:
-        return "__Host-findback_session" if self.env is Environment.PROD else "findback_session"
+        return PROD_SESSION_COOKIE if self.env is Environment.PROD else SESSION_COOKIE
 
     @property
     def dev_routes_enabled(self) -> bool:
@@ -251,6 +339,24 @@ class Settings(BaseSettings):
         if self.frontend_origin is not None:
             return self.frontend_origin
         return DEFAULT_DEV_FRONTEND_ORIGIN
+
+    @property
+    def effective_backend_public_url(self) -> str:
+        if self.backend_public_url is not None:
+            return self.backend_public_url
+        return DEFAULT_DEV_BACKEND_URL
+
+    @property
+    def effective_firebase_web_api_key(self) -> str:
+        if self.firebase_web_api_key is not None:
+            return self.firebase_web_api_key.get_secret_value()
+        return DEV_FIREBASE_WEB_API_KEY  # emulator profiles only: prod requires the key
+
+    @property
+    def effective_token_signing_key(self) -> bytes:
+        if self.token_signing_key is not None:
+            return self.token_signing_key.get_secret_value().encode("utf-8")
+        return self._process_signing_key  # emulator profiles only: prod requires the key
 
     @property
     def allowed_origins(self) -> tuple[str, ...]:

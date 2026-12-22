@@ -127,3 +127,27 @@ def test_checker_reports_denylist_violations(tmp_path: Path) -> None:
     probe.write_text("import streamlit\nimport fastapi\n", encoding="utf-8")
     found = violations("findback_backend", BOUNDARIES["findback_backend"], [probe], tmp_path)
     assert found == ["service.py imports streamlit"]
+
+
+# Narrow adapters: the Auth SDK and outgoing HTTP stay in the auth package (Phase 6), with
+# one approved exception, the local AI provider (Phase 8, decision 10).
+ADAPTERS: dict[str, frozenset[str]] = {
+    "firebase_admin": frozenset({"auth/sessions.py"}),
+    "httpx": frozenset(
+        {"auth/firebase_identity.py", "auth/google_oauth.py", "ai/providers/ollama.py"}
+    ),
+}
+
+
+def backend_files_importing(module: str) -> set[str]:
+    root = SRC / "findback_backend"
+    return {
+        path.relative_to(root).as_posix()
+        for path in package_files("findback_backend")
+        if module in imported_modules(path.read_text(encoding="utf-8"))
+    }
+
+
+@pytest.mark.parametrize("module", sorted(ADAPTERS))
+def test_sdk_is_used_only_by_its_adapter(module: str) -> None:
+    assert backend_files_importing(module) == ADAPTERS[module]

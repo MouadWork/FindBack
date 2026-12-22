@@ -1,0 +1,42 @@
+# FindBack frontend (architecture sections 5.3 and 10). No secrets belong here.
+
+[server]
+address = "localhost"
+port = 8501
+headless = true
+enableXsrfProtection = true
+maxUploadSize = 10 # MB, same as the backend's photo limit
+runOnSave = false
+
+[browser]
+# Never send usage statistics to Streamlit's servers.
+gatherUsageStats = false
+serverAddress = "localhost"
+
+[client]
+# Users see a short message, never a stack trace.
+showErrorDetails = "none"
+toolbarMode = "minimal"
+
+[theme]
+# Same tokens as src/findback_frontend/ui/theme.py. Local system fonts only (no web fonts).
+primaryColor = "#2f5bea"
+backgroundColor = "#f5f7fb"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#0b1220"
+font = "Segoe UI, Inter, system-ui, -apple-system, Roboto, Helvetica Neue, Arial, sans-serif"
+headingFont = "Segoe UI, Inter, system-ui, -apple-system, Roboto, Helvetica Neue, Arial, sans-serif"
+baseRadius = "0.65rem"
+buttonRadius = "0.65rem"
+borderColor = "#d3dbe7"
+showWidgetBorder = true
+showSidebarBorder = false
+linkColor = "#2f5bea"
+
+[theme.sidebar]
+backgroundColor = "#0c1a3a"
+secondaryBackgroundColor = "#1a2c57"
+textColor = "#d6deee"
+primaryColor = "#7aa2ff"
+borderColor = "#24376a"
+linkColor = "#a9c2ff"

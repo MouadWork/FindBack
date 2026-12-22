@@ -1,0 +1,599 @@
+{
+  "measuredAt": "2026-12-17T23:55:46+00:00",
+  "cases": {
+    "file": "heldout.json",
+    "name": "findback-matching-heldout",
+    "version": 1,
+    "sha256": "b7d2a28b957407236fc2c3b85aa1d14d0b8a4c857599cc5e6e18065be3cf8444"
+  },
+  "model": "qwen2.5:1.5b",
+  "environment": {
+    "python": "3.13.2",
+    "machine": "AMD64"
+  },
+  "results": {
+    "rule": {
+      "metrics": {
+        "queries": 16,
+        "queriesWithMatch": 11,
+        "queriesWithoutMatch": 5,
+        "failures": 0,
+        "recallAt": {
+          "1": 1.0,
+          "3": 1.0,
+          "5": 1.0
+        },
+        "precisionAt": {
+          "1": 1.0,
+          "3": 0.3333,
+          "5": 0.2
+        },
+        "mrr": 1.0,
+        "listedPrecision": 0.3667,
+        "listedRecall": 1.0,
+        "falsePositiveRate": 0.0892,
+        "falseAlarmRate": 1.0,
+        "meanListed": 1.875,
+        "latencyMs": {
+          "mean": 0.3,
+          "median": 0.3,
+          "max": 0.4
+        }
+      },
+      "perQuery": [
+        {
+          "query": "TL01",
+          "match": "TF01",
+          "listed": [
+            "TF01",
+            "TF09",
+            "TF05"
+          ],
+          "failed": false,
+          "latencyMs": 0.4
+        },
+        {
+          "query": "TL02",
+          "match": "TF02",
+          "listed": [
+            "TF02"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL03",
+          "match": "TF03",
+          "listed": [
+            "TF03"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL04",
+          "match": "TF04",
+          "listed": [
+            "TF04",
+            "TF14",
+            "TF07",
+            "TF10"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL05",
+          "match": "TF05",
+          "listed": [
+            "TF05",
+            "TF09"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL06",
+          "match": "TF06",
+          "listed": [
+            "TF06"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL07",
+          "match": "TF08",
+          "listed": [
+            "TF08",
+            "TF11"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL08",
+          "match": "TF09",
+          "listed": [
+            "TF09",
+            "TF01"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL09",
+          "match": "TF11",
+          "listed": [
+            "TF11"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL10",
+          "match": "TF12",
+          "listed": [
+            "TF12"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL11",
+          "match": "TF07",
+          "listed": [
+            "TF07",
+            "TF14",
+            "TF10"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL12",
+          "match": null,
+          "listed": [
+            "TF01",
+            "TF03"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL13",
+          "match": null,
+          "listed": [
+            "TF03",
+            "TF02"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL14",
+          "match": null,
+          "listed": [
+            "TF09",
+            "TF01"
+          ],
+          "failed": false,
+          "latencyMs": 0.2
+        },
+        {
+          "query": "TL15",
+          "match": null,
+          "listed": [
+            "TF13",
+            "TF06"
+          ],
+          "failed": false,
+          "latencyMs": 0.3
+        },
+        {
+          "query": "TL16",
+          "match": null,
+          "listed": [
+            "TF10"
+          ],
+          "failed": false,
+          "latencyMs": 0.2
+        }
+      ]
+    },
+    "ai": {
+      "metrics": {
+        "queries": 16,
+        "queriesWithMatch": 11,
+        "queriesWithoutMatch": 5,
+        "failures": 0,
+        "recallAt": {
+          "1": 0.9091,
+          "3": 0.9091,
+          "5": 0.9091
+        },
+        "precisionAt": {
+          "1": 0.9091,
+          "3": 0.303,
+          "5": 0.1818
+        },
+        "mrr": 0.9091,
+        "listedPrecision": 0.1471,
+        "listedRecall": 0.9091,
+        "falsePositiveRate": 0.2723,
+        "falseAlarmRate": 1.0,
+        "meanListed": 4.25,
+        "latencyMs": {
+          "mean": 3716.6,
+          "median": 1384.9,
+          "max": 14292.7
+        }
+      },
+      "perQuery": [
+        {
+          "query": "TL01",
+          "match": "TF01",
+          "listed": [
+            "TF12",
+            "TF11",
+            "TF09",
+            "TF08",
+            "TF07",
+            "TF06",
+            "TF14",
+            "TF05",
+            "TF04",
+            "TF13",
+            "TF02"
+          ],
+          "failed": false,
+          "latencyMs": 5941.3
+        },
+        {
+          "query": "TL02",
+          "match": "TF02",
+          "listed": [
+            "TF02",
+            "TF01"
+          ],
+          "failed": false,
+          "latencyMs": 1509.2
+        },
+        {
+          "query": "TL03",
+          "match": "TF03",
+          "listed": [
+            "TF03",
+            "TF08",
+            "TF07",
+            "TF06",
+            "TF04",
+            "TF13",
+            "TF02"
+          ],
+          "failed": false,
+          "latencyMs": 4536.1
+        },
+        {
+          "query": "TL04",
+          "match": "TF04",
+          "listed": [
+            "TF04",
+            "TF07"
+          ],
+          "failed": false,
+          "latencyMs": 7785.6
+        },
+        {
+          "query": "TL05",
+          "match": "TF05",
+          "listed": [
+            "TF05",
+            "TF08",
+            "TF06",
+            "TF09",
+            "TF07",
+            "TF04",
+            "TF14",
+            "TF02",
+            "TF13",
+            "TF01",
+            "TF03"
+          ],
+          "failed": false,
+          "latencyMs": 14292.7
+        },
+        {
+          "query": "TL06",
+          "match": "TF06",
+          "listed": [
+            "TF06",
+            "TF07",
+            "TF09",
+            "TF08",
+            "TF10",
+            "TF11",
+            "TF12",
+            "TF13"
+          ],
+          "failed": false,
+          "latencyMs": 4770.6
+        },
+        {
+          "query": "TL07",
+          "match": "TF08",
+          "listed": [
+            "TF08",
+            "TF07"
+          ],
+          "failed": false,
+          "latencyMs": 1877.1
+        },
+        {
+          "query": "TL08",
+          "match": "TF09",
+          "listed": [
+            "TF09"
+          ],
+          "failed": false,
+          "latencyMs": 868.5
+        },
+        {
+          "query": "TL09",
+          "match": "TF11",
+          "listed": [
+            "TF11"
+          ],
+          "failed": false,
+          "latencyMs": 632.0
+        },
+        {
+          "query": "TL10",
+          "match": "TF12",
+          "listed": [
+            "TF12"
+          ],
+          "failed": false,
+          "latencyMs": 840.4
+        },
+        {
+          "query": "TL11",
+          "match": "TF07",
+          "listed": [
+            "TF07"
+          ],
+          "failed": false,
+          "latencyMs": 1260.7
+        },
+        {
+          "query": "TL12",
+          "match": null,
+          "listed": [
+            "TF12",
+            "TF11",
+            "TF10",
+            "TF09",
+            "TF08",
+            "TF07",
+            "TF06",
+            "TF14",
+            "TF05",
+            "TF04",
+            "TF13",
+            "TF03",
+            "TF02",
+            "TF01"
+          ],
+          "failed": false,
+          "latencyMs": 11106.3
+        },
+        {
+          "query": "TL13",
+          "match": null,
+          "listed": [
+            "TF13"
+          ],
+          "failed": false,
+          "latencyMs": 793.6
+        },
+        {
+          "query": "TL14",
+          "match": null,
+          "listed": [
+            "TF09",
+            "TF14"
+          ],
+          "failed": false,
+          "latencyMs": 1232.1
+        },
+        {
+          "query": "TL15",
+          "match": null,
+          "listed": [
+            "TF14",
+            "TF13"
+          ],
+          "failed": false,
+          "latencyMs": 1016.3
+        },
+        {
+          "query": "TL16",
+          "match": null,
+          "listed": [
+            "TF08",
+            "TF07"
+          ],
+          "failed": false,
+          "latencyMs": 1002.8
+        }
+      ]
+    },
+    "hybrid": {
+      "metrics": {
+        "queries": 16,
+        "queriesWithMatch": 11,
+        "queriesWithoutMatch": 5,
+        "failures": 0,
+        "recallAt": {
+          "1": 1.0,
+          "3": 1.0,
+          "5": 1.0
+        },
+        "precisionAt": {
+          "1": 1.0,
+          "3": 0.3333,
+          "5": 0.2
+        },
+        "mrr": 1.0,
+        "listedPrecision": 0.9167,
+        "listedRecall": 1.0,
+        "falsePositiveRate": 0.0047,
+        "falseAlarmRate": 0.2,
+        "meanListed": 0.75,
+        "latencyMs": {
+          "mean": 256.9,
+          "median": 252.9,
+          "max": 501.6
+        }
+      },
+      "perQuery": [
+        {
+          "query": "TL01",
+          "match": "TF01",
+          "listed": [
+            "TF01"
+          ],
+          "failed": false,
+          "latencyMs": 403.0
+        },
+        {
+          "query": "TL02",
+          "match": "TF02",
+          "listed": [
+            "TF02"
+          ],
+          "failed": false,
+          "latencyMs": 147.0
+        },
+        {
+          "query": "TL03",
+          "match": "TF03",
+          "listed": [
+            "TF03"
+          ],
+          "failed": false,
+          "latencyMs": 139.2
+        },
+        {
+          "query": "TL04",
+          "match": "TF04",
+          "listed": [
+            "TF04"
+          ],
+          "failed": false,
+          "latencyMs": 501.6
+        },
+        {
+          "query": "TL05",
+          "match": "TF05",
+          "listed": [
+            "TF05"
+          ],
+          "failed": false,
+          "latencyMs": 249.1
+        },
+        {
+          "query": "TL06",
+          "match": "TF06",
+          "listed": [
+            "TF06"
+          ],
+          "failed": false,
+          "latencyMs": 146.1
+        },
+        {
+          "query": "TL07",
+          "match": "TF08",
+          "listed": [
+            "TF08"
+          ],
+          "failed": false,
+          "latencyMs": 256.8
+        },
+        {
+          "query": "TL08",
+          "match": "TF09",
+          "listed": [
+            "TF09"
+          ],
+          "failed": false,
+          "latencyMs": 246.0
+        },
+        {
+          "query": "TL09",
+          "match": "TF11",
+          "listed": [
+            "TF11"
+          ],
+          "failed": false,
+          "latencyMs": 142.8
+        },
+        {
+          "query": "TL10",
+          "match": "TF12",
+          "listed": [
+            "TF12"
+          ],
+          "failed": false,
+          "latencyMs": 145.0
+        },
+        {
+          "query": "TL11",
+          "match": "TF07",
+          "listed": [
+            "TF07"
+          ],
+          "failed": false,
+          "latencyMs": 447.7
+        },
+        {
+          "query": "TL12",
+          "match": null,
+          "listed": [],
+          "failed": false,
+          "latencyMs": 307.6
+        },
+        {
+          "query": "TL13",
+          "match": null,
+          "listed": [],
+          "failed": false,
+          "latencyMs": 300.5
+        },
+        {
+          "query": "TL14",
+          "match": null,
+          "listed": [
+            "TF09"
+          ],
+          "failed": false,
+          "latencyMs": 281.5
+        },
+        {
+          "query": "TL15",
+          "match": null,
+          "listed": [],
+          "failed": false,
+          "latencyMs": 262.0
+        },
+        {
+          "query": "TL16",
+          "match": null,
+          "listed": [],
+          "failed": false,
+          "latencyMs": 135.3
+        }
+      ]
+    }
+  }
+}

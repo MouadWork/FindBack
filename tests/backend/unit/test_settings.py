@@ -25,6 +25,9 @@ PROD_BASE: dict[str, Any] = {
     "env": "prod",
     "firebase_project_id": REAL_PROJECT_ID,
     "frontend_origin": "https://findback.example.edu",
+    "backend_public_url": "https://api.findback.example.edu",
+    "firebase_web_api_key": "web-api-key-value",
+    "token_signing_key": "test-signing-key-0123456789abcdefghij",
     "google_oauth_client_id": "client-id.apps.googleusercontent.com",
     "google_oauth_client_secret": "client-secret-value",
 }
@@ -110,6 +113,27 @@ def test_secrets_are_not_shown_in_repr() -> None:
     text = repr(settings) + str(settings.model_dump())
     assert "client-secret-value" not in text
     assert "gemini-secret-value" not in text
+    assert "web-api-key-value" not in text
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"frontend_origin": "http://findback.example.edu"},  # the startup check refuses
+        {"session_ttl_seconds": "not-a-number"},  # a field fails on its own
+        {"unknown_setting": "x"},  # extra="forbid"
+    ],
+)
+def test_a_refused_configuration_never_shows_secret_values(broken: dict[str, Any]) -> None:
+    """The refusal is printed at startup, so it must name problems, never input values."""
+    secrets = {"gemini_api_key": "gemini-secret-value"}
+    with pytest.raises(ValidationError) as refused:
+        prod_settings(**(secrets | broken))
+    text = str(refused.value)  # what the traceback prints when the backend refuses to start
+    for value in ("gemini-secret-value", "client-secret-value", "web-api-key-value"):
+        assert value not in text
+    assert "test-signing-key" not in text
+    assert "input_value" not in text
 
 
 # --- Development / test refusals -----------------------------------------------------
@@ -241,6 +265,117 @@ def test_prod_requires_oauth_client(missing: str) -> None:
     assert_refused("requires Google OAuth client", prod_settings, **{missing: None})
 
 
+# --- P6-6: backend public URL and Firebase Web API key -------------------------------
+
+
+def test_prod_requires_backend_public_url() -> None:
+    assert_refused("requires FINDBACK_BACKEND_PUBLIC_URL", prod_settings, backend_public_url=None)
+
+
+def test_prod_backend_public_url_must_use_https() -> None:
+    assert_refused(
+        "backend public URL must use https",
+        prod_settings,
+        backend_public_url="http://api.findback.example.edu",
+    )
+
+
+def test_prod_backend_public_url_must_not_be_loopback() -> None:
+    assert_refused(
+        "backend public URL must not be a loopback",
+        prod_settings,
+        backend_public_url="https://127.0.0.1:8000",
+    )
+
+
+@pytest.mark.parametrize("key", [None, ""])
+def test_prod_requires_firebase_web_api_key(key: str | None) -> None:
+    assert_refused(
+        "requires FINDBACK_FIREBASE_WEB_API_KEY", prod_settings, firebase_web_api_key=key
+    )
+
+
+@pytest.mark.parametrize(
+    "url", ["https://api.findback.example.edu/v1", "api.findback.example.edu", "ftp://x.example"]
+)
+def test_backend_public_url_format(url: str) -> None:
+    assert_refused("origin must be", prod_settings, backend_public_url=url)
+
+
+def test_prod_uses_the_configured_backend_url_and_key() -> None:
+    settings = prod_settings(backend_public_url="https://api.findback.example.edu/")
+    assert settings.effective_backend_public_url == "https://api.findback.example.edu"
+    assert settings.effective_firebase_web_api_key == "web-api-key-value"
+
+
+@pytest.mark.usefixtures("emulator_env")
+@pytest.mark.parametrize("env", ["dev", "test"])
+def test_emulator_profiles_default_backend_url_and_key(env: str) -> None:
+    settings = emulator_settings(env)
+    assert settings.effective_backend_public_url == "http://localhost:8000"
+    assert settings.effective_firebase_web_api_key == "demo-api-key"
+
+
+# --- P6-4 / D7-1: token signing key -------------------------------------------------
+
+SHORT_KEY = "k" * 31
+
+
+def test_prod_requires_token_signing_key() -> None:
+    assert_refused("requires FINDBACK_TOKEN_SIGNING_KEY", prod_settings, token_signing_key=None)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "",
+        SHORT_KEY,
+        # 10 two-byte characters: 20 UTF-8 bytes.
+        "\u00e9" * 10,
+    ],
+)
+def test_signing_key_shorter_than_32_utf8_bytes_is_refused(key: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        prod_settings(token_signing_key=key)
+    message = str(caught.value)
+    assert "FINDBACK_TOKEN_SIGNING_KEY must be at least 32 bytes" in message
+    if key:
+        assert key not in message  # the refusal never echoes the key
+
+
+def test_signing_key_length_is_counted_in_utf8_bytes() -> None:
+    key = "\u00e9" * 16  # 16 characters, 32 bytes
+    assert prod_settings(token_signing_key=key).effective_token_signing_key == key.encode()
+
+
+@pytest.mark.usefixtures("emulator_env")
+def test_short_signing_key_is_refused_in_emulator_profiles_too() -> None:
+    assert_refused("at least 32 bytes", emulator_settings, token_signing_key=SHORT_KEY)
+
+
+def test_prod_uses_the_configured_signing_key() -> None:
+    key = "p" * 40
+    settings = prod_settings(token_signing_key=key)
+    assert settings.effective_token_signing_key == key.encode()
+    assert key not in repr(settings)
+    assert key not in str(settings.model_dump())
+
+
+@pytest.mark.usefixtures("emulator_env")
+@pytest.mark.parametrize("env", ["dev", "test"])
+def test_emulator_profiles_use_a_random_key_per_settings_object(env: str) -> None:
+    first, second = emulator_settings(env), emulator_settings(env)
+    assert len(first.effective_token_signing_key) == 32
+    assert first.effective_token_signing_key == first.effective_token_signing_key
+    assert first.effective_token_signing_key != second.effective_token_signing_key
+
+
+@pytest.mark.usefixtures("emulator_env")
+def test_emulator_profiles_use_a_configured_key() -> None:
+    settings = emulator_settings(token_signing_key="d" * 32)
+    assert settings.effective_token_signing_key == b"d" * 32
+
+
 def test_all_problems_are_reported_together(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080")
     with pytest.raises(ValidationError) as caught:
@@ -248,6 +383,15 @@ def test_all_problems_are_reported_together(monkeypatch: pytest.MonkeyPatch) -> 
     message = str(caught.value)
     for fragment in ("demo-", "emulator configuration", "FINDBACK_FRONTEND_ORIGIN"):
         assert fragment in message
+
+
+# --- Daily cloud AI cap (Phase 8) ------------------------------------------------------
+
+
+def test_the_daily_gemini_cap_has_a_default_and_can_be_zero() -> None:
+    assert prod_settings().gemini_daily_cap == 200
+    assert prod_settings(gemini_daily_cap=0).gemini_daily_cap == 0
+    assert_refused("gemini_daily_cap", prod_settings, gemini_daily_cap=-1)
 
 
 # --- Ollama loopback rule (section 8.1) ----------------------------------------------
@@ -280,6 +424,47 @@ def test_ollama_public_address_is_always_refused(flag: bool) -> None:
         ollama_base_url="http://8.8.8.8:11434",
         ollama_allow_private_network=flag,
     )
+
+
+@pytest.mark.parametrize("flag", [False, True])
+@pytest.mark.parametrize(
+    "host", ["169.254.169.254", "0.0.0.1", "100.64.0.1", "192.0.2.1", "[fe80::1]", "[::]"]
+)
+def test_ollama_special_addresses_are_always_refused(host: str, flag: bool) -> None:
+    """``is_private`` would accept most of these, the cloud metadata address included."""
+    assert_refused(
+        "never be reached",
+        prod_settings,
+        ollama_base_url=f"http://{host}:11434",
+        ollama_allow_private_network=flag,
+    )
+
+
+@pytest.mark.parametrize("host", ["10.1.2.3", "172.31.0.1", "192.168.1.20", "[fd00::1]"])
+def test_ollama_private_addresses_are_accepted_with_the_flag(host: str) -> None:
+    url = f"http://{host}:11434"
+    allowed = prod_settings(ollama_base_url=url, ollama_allow_private_network=True)
+    assert allowed.ollama_base_url == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://user:hidden-pass@127.0.0.1:11434",
+        "http://127.0.0.1:11434/hidden-pass",
+        "http://127.0.0.1:11434?x=hidden-pass",
+        "http://127.0.0.1:11434#hidden-pass",
+        "http://127.0.0.1:hidden-pass",
+        "http://[hidden-pass",
+        "hidden-pass",
+    ],
+)
+def test_ollama_url_is_only_an_address_and_never_repeated_in_our_message(url: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        prod_settings(ollama_base_url=url)
+    (error,) = caught.value.errors()
+    assert "Ollama URL must be" in error["msg"]
+    assert "hidden-pass" not in error["msg"]
 
 
 def test_ollama_host_names_are_refused() -> None:
@@ -365,3 +550,42 @@ def test_emulator_values_from_env_file_alone_are_refused(
     )
     with pytest.raises(ValidationError, match="must be set in the process environment"):
         load_settings()
+
+
+# --- .env.example stays loadable (Phase 10 parity, audit follow-up) ---------------------------
+
+ENV_EXAMPLE = Path(__file__).resolve().parents[3] / ".env.example"
+PREFIX = "FINDBACK_"
+
+
+def example_lines() -> list[str]:
+    return ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
+
+
+def test_every_active_findback_variable_in_the_example_is_a_backend_setting() -> None:
+    """Settings refuse unknown FINDBACK_ variables in .env, so a copy must still load."""
+    active = [line.split("=", 1)[0] for line in example_lines() if line.startswith(PREFIX)]
+    assert active
+    unknown = [name for name in active if name[len(PREFIX) :].lower() not in Settings.model_fields]
+    assert unknown == []
+
+
+def test_every_backend_setting_is_documented_in_the_example() -> None:
+    """A setting missing from .env.example is a setting nobody knows how to turn."""
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+    missing = [
+        name
+        for name, field in Settings.model_fields.items()
+        if f"{PREFIX}{name.upper()}=" not in text
+        and not any(f"{alias}=" in text for alias in getattr(field.validation_alias, "choices", []))
+    ]
+    assert missing == []
+
+
+def test_the_frontend_address_is_documented_only_as_a_comment() -> None:
+    from findback_frontend.config import API_URL_VAR, DEFAULT_API_URL
+
+    lines = example_lines()
+    assert f"# {API_URL_VAR}={DEFAULT_API_URL}" in lines
+    assert not [line for line in lines if line.startswith(f"{API_URL_VAR}=")]
+    assert API_URL_VAR[len(PREFIX) :].lower() not in Settings.model_fields
