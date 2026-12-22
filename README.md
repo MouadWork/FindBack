@@ -196,4 +196,4 @@ The dev-only **Diagnostics** page (not in the menu: open `/diagnostics` on a dev
 - **Mouad Talibi** ([@MouadWork](https://github.com/MouadWork))
 - **MAmine_azaouaghe** ([@MAminezzz](https://github.com/MAminezzz))
 
-See also [AUTHORS.md](AUTHORS.md).
+See also [AUTHORS.md](AUTHORS.md) and [FEATURES.md](FEATURES.md) (every feature and how it is built).
