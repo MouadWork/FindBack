@@ -22,6 +22,9 @@ from findback_frontend.config import FrontendConfig, load_config
 LOCALHOST: Final = "localhost"
 IPV4_LOOPBACK: Final = "127.0.0.1"
 ACCOUNT_NAME_STATE: Final = "account-name"  # only for the greeting; never an authorization
+# Set while the server refuses this browser's cookie (expired, revoked, account gone). It
+# only withholds the cookie, so every page shows its guest version; it never grants anything.
+SESSION_REFUSED_STATE: Final = "session-refused"
 
 
 def session_token() -> str | None:
@@ -58,5 +61,17 @@ def config() -> FrontendConfig:
     return load_config()
 
 
+def forget_refusal() -> None:
+    """Try the browser's cookie again: the server decides anew on every page run."""
+    st.session_state.pop(SESSION_REFUSED_STATE, None)
+
+
+def session_refused() -> None:
+    """The server refused the cookie: the rest of this page run is a guest's."""
+    st.session_state[SESSION_REFUSED_STATE] = True
+    st.session_state.pop(ACCOUNT_NAME_STATE, None)
+
+
 def open_api() -> FindBackApi:
-    return client_factory(config(), session_token())
+    refused = st.session_state.get(SESSION_REFUSED_STATE) is True
+    return client_factory(config(), None if refused else session_token())

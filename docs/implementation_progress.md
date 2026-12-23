@@ -407,6 +407,10 @@ tests); `uv.lock`, `pyproject.toml` and the original project unchanged.
 **After the owner's first try:** a post showed every detected object with its score, even one under
 a blurred area. A post now stores, shows and compares only the object its owner chose.
 
+A browser whose session had ended still got the signed-in dashboard, without a name, because the
+site only looked for a cookie. A session the server refuses now gets the guest pages everywhere,
+and the sidebar says that the sign-in has ended.
+
 **Not checked:** a real Firebase project with email accounts, Google sign-in by a person, any Gemini
 call, Render, browsers other than Chrome, a physical phone.
 

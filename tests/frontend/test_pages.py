@@ -185,8 +185,29 @@ def test_an_expired_session_offers_sign_in_again(
 ) -> None:
     backend.user = None
     at = no_exceptions(app())
-    assert "Please sign in to continue." in [c.value for c in at.caption]
+    assert "Your sign-in has ended. Please sign in again." in [c.value for c in at.caption]
     assert "Sign out" not in [b.label for b in at.button]
+
+
+@pytest.mark.usefixtures("signed_in")
+def test_an_expired_session_sees_the_welcome_page_not_a_dashboard(backend: FakeBackend) -> None:
+    """Regression (2026-12-23): any cookie, even a refused one, got "Welcome back"."""
+    at = no_exceptions(app())
+    assert "Welcome back, Prof" in html(at)
+    backend.user = None  # the session ends while the page is open
+    page = html(no_exceptions(at.run()))
+    assert "Welcome back" not in page
+    assert "Lost &amp; found, anywhere" in page
+    backend.user = "Prof Demo"  # the server decides again on every run
+    assert "Welcome back, Prof" in html(no_exceptions(at.run()))
+
+
+@pytest.mark.usefixtures("signed_in")
+def test_a_server_problem_is_not_an_ended_session(backend: FakeBackend) -> None:
+    backend.fail["GET /me"] = error(503, "temporarily_unavailable")
+    at = no_exceptions(app())
+    assert "Your sign-in has ended. Please sign in again." not in [c.value for c in at.caption]
+    assert "Welcome back" in html(at)
 
 
 # --- browse -----------------------------------------------------------------------------

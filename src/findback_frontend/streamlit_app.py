@@ -7,7 +7,13 @@ import streamlit as st
 from findback_frontend import routes
 from findback_frontend.api_client import ApiError
 from findback_frontend.presentation import error_text
-from findback_frontend.session import ACCOUNT_NAME_STATE, config, open_api
+from findback_frontend.session import (
+    ACCOUNT_NAME_STATE,
+    config,
+    forget_refusal,
+    open_api,
+    session_refused,
+)
 from findback_frontend.ui import icons
 from findback_frontend.ui.components import auth_link, footer, register_button, sign_in_button
 from findback_frontend.ui.theme import apply_theme
@@ -24,6 +30,7 @@ NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # still reachable by its address (/diagnostics); a production app has no such page (D9).
 SIDEBAR_PAGES = tuple(name for _, names in NAV_GROUPS for name in names)
 LOGOUT_TICKET_STATE = "logout-ticket"
+SESSION_ENDED = "Your sign-in has ended. Please sign in again."
 SERVER_OFFLINE = "Server unreachable"  # users see this in production too: no developer jargon
 # Streamlit marks the current page link only with a generated class, so the theme finds it
 # through this container key instead.
@@ -44,6 +51,7 @@ def side_label(text: str) -> None:
 def account_box() -> None:
     st.html('<div class="fb-side-rule"></div>')
     side_label("Account")
+    forget_refusal()
     with open_api() as api:
         if not api.healthy():
             st.error(SERVER_OFFLINE)
@@ -56,8 +64,13 @@ def account_box() -> None:
         try:
             me = api.me()
         except ApiError as error:
-            st.caption(error_text(error))
+            ended = error.code == "unauthenticated"
+            if ended:
+                session_refused()  # this box runs before the page, which is then a guest's
+            st.caption(SESSION_ENDED if ended else error_text(error))
             sign_in_button(width="stretch")
+            if ended:
+                register_button(width="stretch")
             return
         st.session_state[ACCOUNT_NAME_STATE] = me.display_name
         initial = escape(me.display_name.strip()[:1].upper() or "?")
