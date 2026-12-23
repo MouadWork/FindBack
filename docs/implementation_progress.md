@@ -4,11 +4,10 @@ Tracks the "full project completion directive" batch by batch: what is done, wit
 what remains, what is blocked and the exact next task. Statements follow the project rule:
 nothing is called done, tested or verified without a run that shows it.
 
-- **Last updated:** 2026-12-18 (section 3f)
-- **Branch:** `phase-11` (PR #1 stays open and unmerged). Base commit `203f593`.
-- **State of this work:** everything up to `a947d29` (sections 3a to 3e and Phase 12) is
-  pushed to `origin/phase-11`, with approval. The Phase 13 pass (section 3f) is committed
-  locally and not pushed. PR #1 stays unmerged.
+- **Last updated:** 2026-12-23 (section 3g)
+- **Branch:** `phase-11`. PR #1 was merged into `main` before 2026-12-23. Base commit `203f593`.
+- **State of this work:** sections 3a to 3f are pushed and merged. Section 3g is the final pass on
+  `phase-11`. Statements in older sections describe the day they were written.
 
 ## 1. Batches
 
@@ -373,6 +372,41 @@ and photo models checked live on their own. Details: acceptance report, section 
 (9,406 statements, 1,916 branches); Ruff, format and strict mypy (337 files) clean;
 `uv audit` found no known vulnerabilities in 90 packages; Python share 99.30% (99.74% with
 tests); `uv.lock`, `pyproject.toml` and the original project unchanged.
+
+## 3g. Final pass for the submission (2026-12-23)
+
+**Built**
+
+- **Accounts:** registration, sign-in and password recovery by email; Google sign-in optional.
+- **AI for visitors:** Gemini, with consent, for ownership questions and the scam check too; fixed
+  scam rules without AI; `GET /ai/features`; daily limits for each user and address.
+- **Detection:** larger working photo, overlapping parts, merged repeats, an ID per object; choosing
+  or drawing one object; suggestions for that object only, with brand and a cautious category.
+- **Blur editor:** drawing on the photo, with move, resize, remove, undo, reset and live preview by
+  mouse and touch. Suggested areas start switched off.
+- **Design:** landing page, sign-in pages, dashboard, report, browse, matches, claims, chats,
+  notifications, my posts, privacy and diagnostics in one design, on desktop and phone.
+- **Deployment:** container, Render Blueprint and guide (`docs/deployment.md`).
+- **Documents:** new README; the phase table and the old measurements are in
+  [project_history.md](project_history.md).
+
+**Checked, on one Windows laptop**
+
+- Ruff, Ruff format and strict mypy over the whole project.
+- The test files of every changed area: frontend, API, AI, imaging, vision, settings, sign-in, rate
+  limits, contracts, routes and API document. Emulator tests: the cross-layer journey, AI, item
+  detection and development sessions. **The full suites were not run locally**, by the owner's
+  instruction; the coverage and Python-share figures were not measured again.
+- In Chrome, on the emulators: two people from registration to the confirmed hand-over, one of them
+  on a phone-sized screen, and a look at every page.
+- The production container with 512 MB of memory and throwaway keys.
+- Detection on 70 COCO photos (`docs/detector_evaluation.md`, section 0).
+
+**Not checked:** a real Firebase project with email accounts, Google sign-in by a person, any Gemini
+call, Render, browsers other than Chrome, a physical phone.
+
+**Failing before this pass, repaired in it:** 13 frontend tests (blur editor and object picker) and
+2 architecture tests (vision boundaries), left behind by the earlier picker and editor commit.
 
 ## 4. Remaining work (not blocked)
 

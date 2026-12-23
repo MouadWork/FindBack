@@ -1,5 +1,8 @@
 # Launch FindBack on Windows (local)
 
+This guide is for developers and for a demonstration on one computer. Visitors of a deployed
+FindBack install nothing: see [deployment.md](deployment.md).
+
 Everything runs on your computer: the Firebase emulators hold the data, FastAPI serves the
 API, Streamlit shows the app. No account, key or payment is needed. Data disappears when
 the backend stops.
@@ -55,15 +58,18 @@ Then open **http://localhost:8501** (use `localhost`, not `127.0.0.1`).
 Use two browser profiles (or a normal and a private window) for two people.
 
 1. **Guest:** open Browse, search "earbuds", open a post. Private details never show.
-2. **Sign in** as person A: "Sign in (local demo)", any name and email.
-3. **Report a found item** with a photo: "Check this photo", look at the detected objects
-   and the marked areas, add or remove blur areas, tick the review box, approve. Try
-   "Suggest details from the photo" (needs the photo model; it leaves the title and
-   description empty if the suggestion describes a person). Add an ownership question.
+2. **Sign in** as person A: "Create an account" with any email address and a password of 8
+   characters or more (nothing is sent; the account lives in the emulator), or "Sign in (local
+   demo)" without a password.
+3. **Report a found item** with a photo: "Check this photo", pick the numbered object the post
+   is about or draw a box around it, drag on the photo to blur areas, confirm the review and
+   approve. "Suggest details from the photo" needs the photo model or a Gemini key; it leaves
+   the title and description empty if the suggestion describes a person. Add an ownership
+   question.
 4. **Sign in as person B** in the other window. Find the post, answer the question,
    send a claim. Try "Report this post" on someone else's post.
 5. **Person A:** Claims, accept the claim, open the chat, write a message.
-6. **Person B:** reply in Chats; try "Check for scam signs" (needs the text model).
+6. **Person B:** reply in Chats; try "Check for scam signs" (fixed rules without an AI).
 7. **Person A:** confirm the hand-over in the chat; the post becomes Returned.
 8. **Matching:** open a lost post, press "Compare details (no AI)", then
    "Find possible matches" (needs the text model).

@@ -43,6 +43,7 @@
 | A6 | Save this document as `docs/architecture.md` | Approved (this file) |
 | Y1 | **Roadmap amendment, approved 2026-12-15** (added after the original approval above, which is unchanged). Local object detection becomes an official FindBack-Python feature: model family YOLOX, variant **YOLOX-Tiny**, preferred licence Apache-2.0 subject to verification at V0, runtime OpenCV DNN with ONNX if compatibility is confirmed, local CPU inference, **no new Python dependencies** for the first implementation. **Model download deferred:** no download is authorized yet. B1 is **not** part of Y1 and stays unapproved. Details: §8.6; phases: §11. | Approved as a plan. **Not implemented.** |
 | AD1 | **Amendment, owner decision 2026-12-18** (privacy Q2, option c; added after the original approval above, which is unchanged). Account export and deletion. `GET /me/export` returns the caller's own data as JSON (their posts and proof notes, the claims they made with their answers, their chats with only their own messages, their notifications and the reports they filed). `POST /me/delete` with `{"confirmation": "DELETE"}` revokes every session, then deletes what belongs only to the user (posts, proof notes, photos, pending claims and the finder's notice of each, notifications, idempotency records), then anonymises what is shared: the user's ID becomes the reserved `deleted-account` and their name "Deleted account" in decided claims (answers cleared), chats (an open chat becomes `blocked` for good), sent messages (text kept), claims on their posts and reports they filed. Finally the Firebase Auth user is deleted. This changes the data model of claims, chats and messages: a participant or sender may be `deleted-account`, which no session can claim. D4 is unchanged: deleting one item still leaves its claims and chats. | **Built 2026-12-18.** `services/account.py`, `repositories/account.py`, `policies/account.py`, `api/routers/me.py`; Privacy page "Your data". Tests: `tests/backend/api/test_account.py`, `tests/backend/integration/test_account_sessions.py` (Firestore and Auth emulators), `tests/frontend/test_privacy_wording.py`. Details: `docs/api.md` §3.2, `docs/privacy.md` §6. |
+| F1 | **Amendment, owner's final brief 2026-12-23** (added after the original approval above, which is unchanged). (1) **Email accounts** next to Google sign-in: script-free pages of the backend under `/auth/login`, `/auth/register` and `/auth/reset`, with passwords handled by Firebase Authentication only; the Google client becomes optional in production. (2) **Cloud AI for visitors, consent for each request:** ownership questions and the scam check gain a consented path (`cloudConsent`, `PREFER_LOCAL`; contact details and numbers are removed from chat messages first); without consent every task stays on the server. `GET /ai/features` tells the pages what works. The sensitive-photo check stays local-only. (3) **Scam rules without AI** (`safety/scam_rules.py`). (4) **Detection:** the photo check detects on up to 1,280 px, on the whole photo and on a 2 × 2 grid of overlapping parts (`FINDBACK_DETECTOR_TILES`), confidence 0.30, at most 25 objects, each with an ID; the user chooses one object or draws a box, and `/photos/describe` sees only that part (`focus`). (5) **Deployment:** one container with nginx, uvicorn and Streamlit (`docs/deployment.md`). Where the sections below differ from these points, this row applies |
 
 **Working process:** work proceeds one phase at a time. After every phase: test results, a measured Python share, and any issues are reported, and work stops until the next phase is explicitly approved.
 
@@ -694,7 +695,7 @@ M0–M4 and B1 above are unchanged by amendment Y1; M5 is added after them, not 
 
 Ollama, Gemini and Google OAuth are **always** fakes or offline in tests (Hugging Face models are planned for M1/M2, not implemented; they would be offline too); the only exception is the opt-in `tests_live/` suite, for Google and Firebase. Coverage target: ≥90% on `policies`, `services`, `api`, `auth`, `security`, `ai/router`, `ai/privacy_guard` and `imaging`.
 
-*Measured (Phase 13, A7, 2026-12-17; superseded by the re-measurement in the README, section "Measurements": 94.75% offline, 99.65% combined, 3,401 + 252 tests):*
+*Measured (Phase 13, A7, 2026-12-17; superseded by the re-measurement in `docs/project_history.md`, section "Measurements": 94.75% offline, 99.65% combined, 3,401 + 252 tests):*
 - **Configuration:** unchanged from `pyproject.toml` (`source = ["src", "scripts"]`, branch coverage, no `fail-under`, no omit list, no `pragma: no cover`).
 - **Total:** **94.37%** with the offline suite alone (3,223 tests). **99.65%** with the offline and emulator suites combined (plus 242 tests).
 - **Per package (combined):**
@@ -706,7 +707,7 @@ Ollama, Gemini and Google OAuth are **always** fakes or offline in tests (Huggin
 - **The target counts only with the emulator tests:** `services` reaches it only when the emulator tests are included (65% offline alone), because its tests run against Firestore on the emulators. `repositories` is likewise 76% offline.
 - **Not measured:** test code, the live rehearsal and `tests_live/`.
 
-Commands and limitations are in the README, section "Measurements".
+Commands and limitations are in `docs/project_history.md`, section "Measurements".
 
 ---
 
@@ -732,7 +733,7 @@ Commands and limitations are in the README, section "Measurements".
 - Raw physical line counts are reported alongside for transparency.
 - **No percentage will be claimed until the script has actually been run** on the code at that point. Every phase review includes the measured output.
 
-*Measured (Phase 13, A8, 2026-12-17 00:36:32 UTC; `scripts/measure_python_share.py`, exit 0; superseded by the README re-measurement after the completion directive: 99.49%, 13,735 of 13,806 code lines):*
+*Measured (Phase 13, A8, 2026-12-17 00:36:32 UTC; `scripts/measure_python_share.py`, exit 0; superseded by the re-measurement in `docs/project_history.md` after the completion directive: 99.49%, 13,735 of 13,806 code lines):*
 - **Application-source share: 99.43%** (12,414 of 12,485 code lines). This is 173 Python files plus 2 PowerShell scripts (61 lines) and `firestore.rules` (10 lines).
 - **Application-plus-tests share: 99.79%** (34,548 of 34,619 code lines). Tests are 138 Python files (22,134 lines).
 - **Sensitivity, for information only:**

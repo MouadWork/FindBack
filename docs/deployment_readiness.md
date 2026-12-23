@@ -1,8 +1,8 @@
 # Deployment readiness and production sign-in audit
 
-**Status (2026-12-17, reviewed 2026-12-18): no deployment exists.** Hosting is decision D7 and blocker B5. This document says what the code already enforces for production, what a deployment must provide, and which checks remain after deploying.
+**Status (2026-12-23): no deployment exists, and a container for one is ready.** The step-by-step guide, with the free hosting plan that was chosen, is **[deployment.md](deployment.md)**. This document is the audit behind it: what the code already enforces for production, what a deployment must provide, and which checks remain after deploying.
 
-Nothing here has been run against a real host.
+The container was started locally in production mode with throwaway keys. Nothing here has been run against a real host.
 
 ## 1. What the code already enforces
 
@@ -17,7 +17,8 @@ Nothing here has been run against a real host.
 - Both use **https**, and neither is a loopback address.
 
 **Credentials**
-- The Google OAuth client ID and secret are set, together with `FINDBACK_FIREBASE_WEB_API_KEY`.
+- `FINDBACK_FIREBASE_WEB_API_KEY` is set.
+- The Google OAuth client ID and secret are both set or both empty (optional since 2026-12-23, when email accounts were added).
 - `FINDBACK_TOKEN_SIGNING_KEY` is at least 32 bytes.
 
 **Object detection**
@@ -44,6 +45,8 @@ Nothing here has been run against a real host.
   Tests: `tests/backend/unit/test_deploy_logging.py`.
 
 ## 2. What a deployment must provide
+
+The container (`Dockerfile`, `deploy/start.sh`, `deploy/nginx.conf.template`) already provides D-1 to D-4 and the start flags of D-10. D-5 applies only with Google sign-in. D-6 and D-7 are steps of the guide; D-8 and D-9 stay open.
 
 | # | Requirement | Why | Source |
 |---|---|---|---|
@@ -80,9 +83,9 @@ python -m streamlit run src/findback_frontend/streamlit_app.py
 
 Both commands need `PYTHONPATH=src` and the same `FINDBACK_ENV=prod`. These commands are taken from `scripts/run_backend.ps1` and `scripts/run_frontend.ps1`. They have not been run against a real host.
 
-## 2a. Production preparation (written 2026-12-18, nothing run against a host)
+## 2a. Production preparation (written 2026-12-18, updated 2026-12-23, nothing run against a host)
 
-Everything in this section is a prepared example. None of it has been run, so none of it is production-verified.
+The Caddy file below is an alternative for a server of your own and has not been run. The container uses nginx instead.
 
 ### Locally verified versus production-verified
 
@@ -90,7 +93,9 @@ Everything in this section is a prepared example. None of it has been run, so no
 |---|---|---|
 | Items, claims, chats, notifications, account export and deletion | Yes: emulator suites and automated Chrome runs | No |
 | Dev sign-in, sessions, logout tickets | Yes | Not applicable (dev only) |
-| Google sign-in, the `__Host-` cookie over HTTPS, HSTS | No (code review, live checks L1 to L8 only) | No (B4, B5) |
+| Email accounts: register, sign in, wrong password, recovery | Yes, on the Auth emulator | No |
+| Google sign-in, the `__Host-` cookie over HTTPS | No (code review, live checks L1 to L8 only) | No (B4, B5) |
+| The container in production mode: start checks, health, headers (with HSTS), no dev routes, WebSocket from its own origin only | Yes, 2026-12-23, with throwaway keys and without a network | No |
 | Local AI (Ollama) and detection (YOLOX-S) | Yes, on one Windows laptop | No |
 | Gemini | No (fakes only, no key) | No (B3) |
 | Firestore TTL, backups, monitoring | No | No (B6, D7) |
@@ -133,13 +138,13 @@ Keep `.streamlit/config.toml` at `address = "localhost"` so that only the proxy 
 
 ### What cannot be guaranteed free
 
-- **Hosting:** a machine that runs uvicorn, Streamlit and the proxy all the time. FindBack needs no paid software, but the host itself usually costs money.
+- **Hosting:** Render's free plan fits a demonstration (limits in [deployment.md](deployment.md), section 5) and can change. A host that never sleeps usually costs money.
 - **Firebase:** Firestore and Firebase Authentication have free quotas on the Spark plan; heavy use, scheduled backups and TTL policies at scale may need the Blaze plan. Check current Firebase pricing before a launch.
-- **Local AI on a server:** Ollama and the photo model need a machine with enough memory (the photo model was run on a 6 GB GPU); on a small server, leave `FINDBACK_AI_PROVIDERS_ENABLED=false` and the app works without AI.
-- **Gemini:** optional, off unless a key is set; any use is billed by Google under its own terms (B3).
-- **Domain name** for the HTTPS certificate.
+- **Local AI on a server:** Ollama and the photo model need a machine with enough memory (the photo model was run on a 6 GB GPU); on a small server, use Gemini or no AI.
+- **Gemini:** optional, off unless a key is set. Use a key from a project without billing: its free quota is limited and can change (B3).
+- **An own domain name.** Render's address and certificate are included in its free plan.
 
-### Production checklist (in order)
+### Production checklist (in order, for a server of your own; for Render follow [deployment.md](deployment.md))
 
 1. Owner decisions: hosting (D7, B5), retention and log keeping (B6), whether to enable detection and local AI for real users (B1, B3).
 2. Set the environment from section 1 in the host's secret store; run the settings check command below.

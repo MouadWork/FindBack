@@ -145,17 +145,18 @@ With no AI switched on:
   without clear edges, and they can mark harmless objects. No release to real users before
   a local AI is connected and tested with real photos.
 - Search uses the keyword parser, ownership questions are the static ones, and the scam
-  check returns a tip with `riskLevel: null`.
+  check uses fixed word patterns (English and French). They can miss a scam and can mark an
+  innocent message, and "nothing found" never means "safe".
 - `POST /photos/describe` and `POST /items/{id}/matches` (with candidates) answer 503.
   `GET /items/{id}/matches/simple` always works without AI.
 
 Only `qwen2.5:1.5b` has been asked (live, loopback, 2026-12-17); no other model, and no
 cloud model, has answered a FindBack prompt.
 
-When Gemini is active, it serves only the cloud-allowed tasks: matching, photo
-descriptions (of the approved, blurred thumbnail) and search with consent. The photo
-check, ownership questions, the scam check and search without consent stay local-only, so
-they keep the fallbacks above unless a local model is switched on. The default model name
+When Gemini is active, it answers only requests the user agreed to: matching, photo
+descriptions (of the approved, blurred thumbnail), search and, since 2026-12-23, ownership
+questions and the scam check. The automatic photo check and everything without consent stay
+local-only, so they keep the fallbacks above unless a local model is switched on. The default model name
 (`gemini-3.5-flash-lite`, from the original) was not checked against Google's model list,
 because no network access was approved; set `FINDBACK_GEMINI_MODEL` if it differs. The
 request is tested against the real SDK over an in-memory transport, but Google's server
@@ -179,6 +180,8 @@ committed; `scripts/fetch_detector_model.py` fetches it on request. Without the 
 or with a file whose checksum differs (checked live on 2026-12-18 with a corrupted copy),
 detection is `unavailable`, the photo check still answers, and the backend logs only that
 the checksum does not match. These limits apply when it runs:
+- On 70 crowded COCO photos it found 49% of the labelled objects, and 36% of what it reported
+  was wrong or repeated (`docs/model_card.md`, section 6c). Real item photos were not measured.
 - Its 80 COCO classes miss many belongings: keys, wallets, ID cards, earbuds, glasses,
   chargers and jewellery, and every piece of clothing except ties.
 - It does not detect IDs or bank cards, so it does not remove the need for the user's review.
@@ -189,7 +192,8 @@ the checksum does not match. These limits apply when it runs:
 - A restart resets the per-minute limits and the daily Gemini cap. Several workers would
   each count on their own.
 - Signed-out users are counted by the address that connects to the backend. All of them
-  share 5 requests per minute when they come through one proxy or the Streamlit server.
+  share 5 requests per minute and 60 in 24 hours when they come through one proxy or the
+  Streamlit server, as in the deployed container. Signing in gives each user their own limit.
   Forwarded headers are ignored on purpose, because anyone can send them.
 - Uvicorn trusts forwarded headers from local proxies by default. It must be started with
   `--no-proxy-headers`, or the address limit can be bypassed.
@@ -350,6 +354,12 @@ detected phone, no button appears because nothing would change.
 
 ## Authentication (Phase 6)
 
+### Email accounts were checked on the emulator only (2026-12-23)
+Registration, sign-in, wrong passwords and password recovery work against the Auth emulator. No
+real Firebase project has sent a verification or recovery email for FindBack yet. The address
+does not have to be verified before posting. Firebase's own page, in its default design, asks
+for the new password.
+
 ### The production sign-in path is not fully verified (architecture A5)
 Phase 6A ran on the Auth emulator, with Google faked. Phase 6B-1 then checked parts of
 the path against real Google and a separate Firebase verification project: live checks
@@ -448,7 +458,7 @@ host that set it. The backend sets it and Streamlit must read it, so in producti
 must be served from **one host name over HTTPS**, for example a reverse proxy that sends
 `/api/v1/...` to FastAPI and everything else to Streamlit. On two host names (such as
 `api.example.edu` and `app.example.edu`) Streamlit never sees the cookie and nobody stays
-signed in. Deployment itself is still deferred (D7). Locally the same rule is why the
+signed in. The container of `docs/deployment.md` is built this way with nginx. Locally the same rule is why the
 demo must be opened on `localhost` and not `127.0.0.1` (`docs/demo.md`).
 
 ### The frontend's cookie name follows `FINDBACK_ENV` (fixed in Phase 11)
@@ -461,8 +471,8 @@ frontend and backend must therefore be started with the same `FINDBACK_ENV`.
 
 ### Development-only links are hidden in production (fixed in Phase 10 parity, R6)
 Until R6 the "Sign in (local demo)" button and the Diagnostics link appeared in every
-environment. With `FINDBACK_ENV=prod` the frontend now shows "Sign in with Google"
-(`/auth/google/start`, section 5.1) wherever it offered the local sign-in, and the
+environment. With `FINDBACK_ENV=prod` the frontend now shows "Sign in" and "Create an account"
+(`/auth/login` and `/auth/register`) wherever it offered the local sign-in, and the
 Diagnostics page is not registered at all. This only tidies the interface: the backend
 still refuses both dev routes on its own (404 in prod). The production Google sign-in
 itself is still unverified (6B-2). The Privacy page's "Current limitations" note
@@ -495,8 +505,7 @@ be told from the default: the suggested category is shown, never applied. Withou
 provider the server answers 503 and the page asks the user to fill the fields in.
 
 ### The blur-area preview is drawn by the browser (R5, decision D2)
-The user's own blur areas are entered as numbers (pixels of the resized photo whose size
-the check returns) and listed with a remove button each. The live preview is the photo
+The user draws blur areas on the photo with a mouse or a finger. The live preview is the photo
 with the areas blurred by CSS (`backdrop-filter`) in the browser: the frontend may not
 import Pillow (import-boundary test), and no preview image is ever made, kept in the
 session or saved. Only coordinates are kept in the session. A browser without

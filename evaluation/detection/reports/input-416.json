@@ -1,0 +1,351 @@
+{
+  "measuredAt": "2026-12-23T11:31:51+00:00",
+  "model": {
+    "file": "object_detection_yolox_2022nov.onnx",
+    "sha256": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+  },
+  "dataset": {
+    "manifest": "manifest.json",
+    "sha256": "97e4effbe1610d0b5597a279c3fac5d3ff695a0b586e566edf56eb539b992a55"
+  },
+  "settings": {
+    "minConfidence": 0.3,
+    "maxDetections": 25,
+    "inputSize": 416,
+    "tiles": 1,
+    "iouThreshold": 0.5
+  },
+  "environment": {
+    "python": "3.13.2",
+    "opencv": "4.14.0",
+    "machine": "AMD64"
+  },
+  "results": {
+    "iouThreshold": 0.5,
+    "images": 70,
+    "truths": 1093,
+    "predictions": 568,
+    "truePositives": 369,
+    "precision": 0.6496478873239436,
+    "recall": 0.3376029277218664,
+    "meanAveragePrecision": 0.3055472966458046,
+    "labels": {
+      "apple": {
+        "truths": 6,
+        "predictions": 1,
+        "truePositives": 1,
+        "averagePrecision": 0.16666666666666666
+      },
+      "backpack": {
+        "truths": 16,
+        "predictions": 9,
+        "truePositives": 5,
+        "averagePrecision": 0.2722222222222222
+      },
+      "banana": {
+        "truths": 4,
+        "predictions": 3,
+        "truePositives": 2,
+        "averagePrecision": 0.41666666666666663
+      },
+      "bed": {
+        "truths": 2,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "bench": {
+        "truths": 1,
+        "predictions": 1,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "bird": {
+        "truths": 1,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "book": {
+        "truths": 98,
+        "predictions": 16,
+        "truePositives": 8,
+        "averagePrecision": 0.04859086491739552
+      },
+      "bottle": {
+        "truths": 105,
+        "predictions": 58,
+        "truePositives": 42,
+        "averagePrecision": 0.38308948900573236
+      },
+      "bowl": {
+        "truths": 76,
+        "predictions": 63,
+        "truePositives": 40,
+        "averagePrecision": 0.41665282907081863
+      },
+      "broccoli": {
+        "truths": 3,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "cake": {
+        "truths": 18,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "carrot": {
+        "truths": 4,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "cat": {
+        "truths": 3,
+        "predictions": 3,
+        "truePositives": 3,
+        "averagePrecision": 1.0
+      },
+      "cell phone": {
+        "truths": 21,
+        "predictions": 7,
+        "truePositives": 5,
+        "averagePrecision": 0.18367346938775508
+      },
+      "chair": {
+        "truths": 87,
+        "predictions": 66,
+        "truePositives": 42,
+        "averagePrecision": 0.43062031550987356
+      },
+      "clock": {
+        "truths": 7,
+        "predictions": 3,
+        "truePositives": 2,
+        "averagePrecision": 0.2857142857142857
+      },
+      "couch": {
+        "truths": 6,
+        "predictions": 5,
+        "truePositives": 5,
+        "averagePrecision": 0.8333333333333334
+      },
+      "cup": {
+        "truths": 129,
+        "predictions": 86,
+        "truePositives": 51,
+        "averagePrecision": 0.3365847445093762
+      },
+      "dining table": {
+        "truths": 49,
+        "predictions": 29,
+        "truePositives": 21,
+        "averagePrecision": 0.3676454907982002
+      },
+      "dog": {
+        "truths": 1,
+        "predictions": 1,
+        "truePositives": 1,
+        "averagePrecision": 1.0
+      },
+      "donut": {
+        "truths": 11,
+        "predictions": 1,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "fork": {
+        "truths": 27,
+        "predictions": 3,
+        "truePositives": 3,
+        "averagePrecision": 0.1111111111111111
+      },
+      "handbag": {
+        "truths": 28,
+        "predictions": 7,
+        "truePositives": 3,
+        "averagePrecision": 0.08928571428571429
+      },
+      "horse": {
+        "truths": 1,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "keyboard": {
+        "truths": 25,
+        "predictions": 20,
+        "truePositives": 12,
+        "averagePrecision": 0.44676923076923075
+      },
+      "kite": {
+        "truths": 1,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "knife": {
+        "truths": 38,
+        "predictions": 13,
+        "truePositives": 9,
+        "averagePrecision": 0.20091093117408906
+      },
+      "laptop": {
+        "truths": 34,
+        "predictions": 26,
+        "truePositives": 22,
+        "averagePrecision": 0.6157710575869143
+      },
+      "microwave": {
+        "truths": 3,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "mouse": {
+        "truths": 15,
+        "predictions": 8,
+        "truePositives": 7,
+        "averagePrecision": 0.4666666666666667
+      },
+      "orange": {
+        "truths": 3,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "oven": {
+        "truths": 10,
+        "predictions": 3,
+        "truePositives": 2,
+        "averagePrecision": 0.2
+      },
+      "pizza": {
+        "truths": 15,
+        "predictions": 13,
+        "truePositives": 6,
+        "averagePrecision": 0.3696969696969697
+      },
+      "potted plant": {
+        "truths": 32,
+        "predictions": 13,
+        "truePositives": 5,
+        "averagePrecision": 0.08999542124542123
+      },
+      "refrigerator": {
+        "truths": 5,
+        "predictions": 3,
+        "truePositives": 2,
+        "averagePrecision": 0.4
+      },
+      "remote": {
+        "truths": 8,
+        "predictions": 5,
+        "truePositives": 2,
+        "averagePrecision": 0.125
+      },
+      "sandwich": {
+        "truths": 24,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "scissors": {
+        "truths": 1,
+        "predictions": 0,
+        "truePositives": 0,
+        "averagePrecision": 0.0
+      },
+      "sink": {
+        "truths": 8,
+        "predictions": 4,
+        "truePositives": 3,
+        "averagePrecision": 0.375
+      },
+      "spoon": {
+        "truths": 40,
+        "predictions": 9,
+        "truePositives": 5,
+        "averagePrecision": 0.10357142857142856
+      },
+      "sports ball": {
+        "truths": 2,
+        "predictions": 1,
+        "truePositives": 1,
+        "averagePrecision": 0.5
+      },
+      "suitcase": {
+        "truths": 9,
+        "predictions": 7,
+        "truePositives": 4,
+        "averagePrecision": 0.4444444444444444
+      },
+      "teddy bear": {
+        "truths": 3,
+        "predictions": 1,
+        "truePositives": 1,
+        "averagePrecision": 0.3333333333333333
+      },
+      "tennis racket": {
+        "truths": 8,
+        "predictions": 4,
+        "truePositives": 2,
+        "averagePrecision": 0.25
+      },
+      "tie": {
+        "truths": 17,
+        "predictions": 4,
+        "truePositives": 3,
+        "averagePrecision": 0.1323529411764706
+      },
+      "toothbrush": {
+        "truths": 1,
+        "predictions": 1,
+        "truePositives": 1,
+        "averagePrecision": 1.0
+      },
+      "train": {
+        "truths": 1,
+        "predictions": 1,
+        "truePositives": 1,
+        "averagePrecision": 1.0
+      },
+      "tv": {
+        "truths": 17,
+        "predictions": 21,
+        "truePositives": 14,
+        "averagePrecision": 0.8196078431372549
+      },
+      "umbrella": {
+        "truths": 15,
+        "predictions": 21,
+        "truePositives": 12,
+        "averagePrecision": 0.6573713323713325
+      },
+      "vase": {
+        "truths": 30,
+        "predictions": 15,
+        "truePositives": 12,
+        "averagePrecision": 0.3711111111111112
+      },
+      "wine glass": {
+        "truths": 24,
+        "predictions": 13,
+        "truePositives": 9,
+        "averagePrecision": 0.33945221445221446
+      }
+    },
+    "categoryCases": 0,
+    "categoryCorrect": 0,
+    "categoryAccuracy": null,
+    "latencyMsMedian": 179.5,
+    "latencyMsP95": 207.0,
+    "notes": [
+      "Confidences are the detector's own scores, not calibrated probabilities.",
+      "Precision and recall count only detections above the detector's threshold.",
+      "Small sample (70 photos, 1093 labelled objects): treat every number as indicative only."
+    ]
+  }
+}

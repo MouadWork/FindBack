@@ -1,6 +1,37 @@
 # Reproducing the detector evaluation (V6)
 
-This guide covers how to measure the local YOLOX detector, how to reproduce the measurement and how to record it in `docs/model_card.md`. **No evaluation has been run yet.** The model is chosen and verified (OpenCV Zoo YOLOX-S, `docs/model_card.md`); a labelled set of photos is still missing (blocker B2).
+This guide covers how to measure the local YOLOX detector, how to reproduce the measurement and how to record it in `docs/model_card.md`.
+
+**Measured on 2026-12-23 on 70 public COCO photos** (section 0). There is still no labelled set of real lost-item photos (blocker B2), so sections 2 to 5 remain the procedure for that.
+
+## 0. Repeating the measurement of 2026-12-23
+
+The labels and the reports are in [evaluation/detection](../evaluation/detection/README.md); the photos are not. In PowerShell, from the project folder, with `PYTHONPATH=src`:
+
+```powershell
+# 1. Download the 70 photos named in the manifest, outside the repository (about 12 MB)
+$photos = "D:\eval\coco"; New-Item -ItemType Directory -Force $photos | Out-Null
+(Get-Content evaluation\detection\manifest.json -Raw | ConvertFrom-Json).images | ForEach-Object {
+  Invoke-WebRequest "http://images.cocodataset.org/val2017/$($_.file)" -OutFile "$photos\$($_.file)" }
+
+# 2. Measure (about 90 seconds with the default settings)
+python -m findback_backend.tools.evaluate_detector `
+  --model D:\models\object_detection_yolox_2022nov.onnx `
+  --sha256 c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063 `
+  --input-size 640 --manifest evaluation\detection\manifest.json --photos $photos --out D:\eval\report.json
+```
+
+| Report | Extra options | Precision | Recall | mAP@0.5 | Found, of 1,093 |
+|---|---|---|---|---|---|
+| `before.json` (settings until 2026-12-23) | `--tiles 1 --min-confidence 0.35 --max-detections 10` | 0.766 | 0.380 | 0.377 | 415 |
+| `default.json` (now) | none | 0.640 | 0.492 | 0.442 | 538 |
+| `small-server.json` (Render Blueprint) | `--tiles 1` | 0.659 | 0.459 | 0.411 | 502 |
+| `input-416.json` | `--tiles 1 --input-size 416` | 0.650 | 0.338 | 0.306 | 369 |
+| `input-960.json` | `--tiles 1 --input-size 960` | 0.611 | 0.503 | 0.438 | 550 |
+
+The default and the small-server settings were run twice, the second time on the final code, with identical figures. The dataset's SHA-256 in each report is `97e4effb...2a55`; a different value means different photos or labels.
+
+**How to read it.** These are crowded scenes with small and partly hidden objects, not photos of one item. COCO photos are about 640 px wide, so they cannot show what the tiles gain on a large phone photo, where FindBack now detects on up to 1,280 px. YOLOX was trained on COCO's *train* photos, so results on other photos may be lower. Time per photo is in the reports, but several runs shared the computer.
 
 ## 1. Prerequisites
 
@@ -57,8 +88,9 @@ python -m uv run --no-sync python -m findback_backend.tools.evaluate_detector `
 
 | Option | Default |
 |---|---|
-| `--min-confidence` | 0.35 |
-| `--max-detections` | 10 |
+| `--min-confidence` | 0.30 |
+| `--max-detections` | 25 |
+| `--tiles` | 2: the whole photo and a 2 x 2 grid of overlapping parts. 1: the whole photo only |
 | `--input-size` | 416 (YOLOX-Tiny). Use 640 for the approved YOLOX-S. It must be a multiple of 32. |
 | `--iou` | 0.5 |
 

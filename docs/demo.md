@@ -41,10 +41,10 @@ Stop with Ctrl+C in each window.
 | Dashboard counts, recent items | Real API data (`GET /items`) from the emulator |
 | Browse, search, filters, item details | Real API (`GET /items`, `GET /items/{id}`) |
 | Smart search (Browse) | Real endpoint (`POST /search/intent`). With no AI provider the server's keyword parser reads the search, and the page says so. Arabic script needs the "Allow cloud AI help for this search" box (otherwise the server refuses it and the page explains why); with no cloud AI connected, a consented search is still read by the keyword parser. The box is unticked again after every search |
-| Sign-in | Development sign-in of the Auth emulator (any name, no password) |
+| Sign-in | Email accounts in the Auth emulator (register, sign in, reset), and a development sign-in without a password |
 | Report lost/found item | Real API (`POST /items`), validated by the shared contracts and the backend |
 | Photo | Real privacy pipeline: `/photos/check`, user review, `/photos/redact`, signed thumbnail |
-| Own blur areas | The user adds areas by position and size, removes them again, and sees a live preview drawn by the browser (nothing stored). The server blurs them into the published thumbnail |
+| Own blur areas | The user draws areas on the photo, moves, resizes and removes them, with undo and reset, and sees a live preview drawn by the browser (nothing stored). The server blurs them into the published thumbnail |
 | Suggest details from the photo | Real endpoint (`POST /photos/describe`, approved thumbnail only). With no AI provider it answers "unavailable" and the page asks the user to fill in the details; it would only ever fill empty fields |
 | Automatic sensitive-photo check | Answers "unavailable": it needs a local AI that reads photos, and none is set up |
 | Matching | "Compare details (no AI)": real deterministic comparison (`GET /items/{id}/matches/simple`) listing the details that agree. "Find possible matches": real AI endpoint; says "unavailable" when no AI is switched on, and nothing is shown in its place |
@@ -67,9 +67,8 @@ Stop with Ctrl+C in each window.
    that the AI check is unavailable. Nothing is invented.
 4. **Report (60 s).** "Sign in (local demo)", enter a name and any email, come back.
    Report a found item. Optional photo: "Check this photo" (automatic check unavailable,
-   so the user must review). Add a blur area (for example left 0, top 0, width 100,
-   height 100) and watch the preview, then remove it or keep it. Tick the review box,
-   "Approve photo": only the blurred, server-signed thumbnail is published. "Suggest
+   so the user must review). Drag on the photo to blur an area and watch the preview, then
+   remove it or keep it. Tick the review box, "Approve photo": only the blurred, server-signed thumbnail is published. "Suggest
    details from the photo" explains that no AI that reads photos is available. Submit an empty
    form once to show validation. Publish, then "View my report".
 5. **Privacy & AI (30 s).** What is protected, where each kind of AI runs (local AI on

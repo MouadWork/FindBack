@@ -1,8 +1,8 @@
 # FindBack-Python: privacy
 
 What FindBack-Python collects, stores, processes and sends, where it goes and how long it stays.
-Written for Phase 13 (item A5), 2026-12-17, against branch `phase-11` at commit `203dc2f` plus
-the uncommitted A2 to A4 documentation changes.
+Written for Phase 13 (item A5), 2026-12-17; updated on 2026-12-23 for email accounts, cloud AI with
+consent for each request, and larger working photos.
 
 This document describes the code as it is. It makes no new promises. Where something has not
 been checked, it says so.
@@ -27,7 +27,7 @@ Each statement has one of four labels:
 **Scope**
 - No production deployment exists (decision D7). Everything here describes the code and the
   local demo on the emulators.
-- No AI provider has been called live (known issue "No AI provider is active yet").
+- Gemini has never been called live. Ollama has, on one computer.
 
 ## 1. Who handles the data
 
@@ -37,15 +37,15 @@ Each statement has one of four labels:
 | The Streamlit server (frontend) | Everything the user types or uploads, and the session cookie, which it forwards as a bearer token | Always |
 | The FastAPI backend | Everything the frontend sends | Always |
 | Cloud Firestore (Google), or the emulator locally | The stored data listed in section 3 | Always |
-| Firebase Authentication and Google sign-in (Google) | The user's Google account sign-in | Production sign-in only. The local demo uses the Auth emulator. |
-| Google Gemini (cloud AI) | Only data marked public (section 5) | Only if an administrator sets a Gemini key. **Off by default.** |
+| Firebase Authentication (Google) | Email address, password and display name of an email account, or the Google account sign-in | Production only. The local demo uses the Auth emulator. |
+| Google Gemini (cloud AI) | What section 5.1 lists, for one request at a time | Only if an administrator sets a Gemini key **and** the user agrees to that request. **Off by default.** |
 | Ollama (local AI) | Private data such as chat messages and search text; original photos only with a vision model, which none is set up | Only if an administrator names a local model (`FINDBACK_OLLAMA_TEXT_MODEL`). **Off by default.** Runs on the same machine (loopback), or on a private-network address the administrator allows explicitly |
 
 ## 2. Data a user provides
 
 | Data | Where it comes from | Who can see it |
 |---|---|---|
-| Google account (user ID, name) | Google sign-in | The ID is internal. A cleaned display name is shown (see 3.2). |
+| Account: email address, password, display name; or a Google account | Sign-in pages of the backend | The email address and the password go to Firebase Authentication only: never to Firestore, the logs, the frontend or another user. The user ID is internal. A cleaned display name is shown (see 3.2). |
 | Item post: type, title, category, colour, description, campus area, date, status, verification questions | Report form | **Public**, including to signed-out visitors (`GET /items`) |
 | Item photo (an approved thumbnail only) | Report form, after the photo pipeline | **Public**, as part of the item |
 | Private details ("what only the owner knows") | Report form, found items | Only the item's owner |
@@ -99,14 +99,15 @@ publish with the item.
 |---|---|---|---|
 | Upload | The original goes browser → Streamlit server → backend, at most 10 MB, as JPEG, PNG or WebP. | Transmitted | `src/findback_backend/api/uploads.py`; `tests/backend/api/test_photos.py::test_file_limit_is_ten_megabytes` |
 | Original on the backend | Held in memory and never written to disk or Firestore. The upload parser never moves files to disk. | Never stored. The no-disk part is proven by the source only (`docs/security.md` MH-1). | `src/findback_backend/api/uploads.py` (`_InMemoryParser.spool_max_size = 0`); `docs/architecture.md` section 8.4 |
-| Original on the Streamlit server | The frontend's own session state never keeps the photo or its preview. Streamlit's upload widget holds the file while the page uses it. | Never stored in session state. Streamlit's internal handling is not verified. | `tests/frontend/test_photo_review.py::test_no_preview_or_photo_is_ever_kept_in_the_session`, `::test_saved_areas_are_coordinates_only` |
+| Original on the Streamlit server | The frontend's own session state never keeps the photo or its preview. Streamlit's upload widget holds the file while the page uses it. | Never stored in session state. Streamlit's internal handling is not verified. | `tests/frontend/test_photo_review.py::test_no_photo_is_ever_kept_in_the_session`, `::test_areas_from_the_browser_are_clipped_and_bad_ones_skipped` |
 | Metadata | The image is rebuilt from pixels, so EXIF, GPS, comments and colour profiles are dropped. | Never stored | `src/findback_backend/imaging/decode.py`; `src/findback_backend/imaging/export.py`; `tests/backend/unit/imaging/test_decode.py::test_no_metadata_survives_decoding`; `tests/backend/unit/imaging/test_redact_export.py::test_export_is_a_clean_jpeg` |
 | Automatic sensitive-photo check | Needs a local AI that reads photos (`FINDBACK_OLLAMA_VISION_MODEL`). Off by default: the check then answers `unavailable` and nothing is detected or blocked automatically, even with the local text model on. The approved optional model `qwen3-vl:2b-instruct` (2026-12-18) runs on the user's computer, but on test photos **it flagged none of the photos with people or a face** (`docs/vision_evaluation.md`). Either way the user must review the photo. | Current behaviour | `src/findback_backend/services/photos.py`; `tests/backend/api/test_photos.py::test_check_asks_for_a_manual_review`; `tests/backend/unit/ai/test_ollama.py::test_a_missing_model_is_unavailable_without_any_request` |
 | ID and bank-card blocking | Enforced only when a check returns `id_or_card`, which cannot happen until a local AI is connected. | Built, not active | `tests/backend/api/test_photos.py::test_ids_and_cards_are_blocked` (with a fake AI) |
 | Suggested areas | OpenCV suggests faces, QR codes, barcodes and card shapes. Advisory only: suggestions are never stored and never approve or block anything. | Never stored | `src/findback_backend/imaging/detectors.py`; `tests/backend/api/test_photos.py::test_check_returns_suggested_regions_inside_the_image` |
+| Working copy for detection | Up to 1,280 px, in memory during the photo check only; everything else uses at most 640 px. | Never stored | `src/findback_backend/imaging/decode.py` (`DETAIL_DIMENSION`) |
 | Object detection on the upload | Only when a checksum-verified model is configured (off by default; the approved OpenCV Zoo YOLOX-S file can be set up locally, `docs/local_setup.md`). Runs on the backend's CPU, never over the network. Objects are returned with the check; person boxes only become advisory blur suggestions and are never listed or kept. | Never stored | `src/findback_backend/services/photos.py`; `tests/backend/api/test_photo_detection.py::test_people_become_blur_suggestions_and_are_never_listed`, `::test_detections_are_returned_with_the_check_but_do_not_decide_it` |
 | Review and blur | The user must confirm the review. Only the areas the user keeps are blurred; **a photo with no areas is published unblurred** (still without metadata). | Current behaviour | `tests/backend/api/test_photos.py::test_no_region_is_fine_after_a_review`, `::test_check_then_redact_gives_an_approved_clean_thumbnail` |
-| Blur preview | Drawn by the browser from area coordinates. No preview image is made or stored. | Never stored | Known issue "The blur-area preview is drawn by the browser"; `tests/frontend/test_photo_review.py::test_the_preview_markup_holds_numbers_only` |
+| Blur preview | Drawn by the browser from area coordinates. No preview image is made or stored. | Never stored | Known issue "The blur-area preview is drawn by the browser"; `tests/frontend/test_photo_review.py::test_areas_from_the_browser_are_clipped_and_bad_ones_skipped` |
 | Published thumbnail | A JPEG of at most 640 px and 220 KB, stored as a data URL inside the item. It is **public**, also to signed-out visitors. Only a thumbnail with a valid approval token is accepted. | Stored | `src/findback_backend/services/items.py` (`verify_approval`); `tests/backend/integration/test_items_persistence.py::test_create_stores_an_approved_thumbnail`, `::test_create_refuses_a_thumbnail_without_a_valid_approval` |
 | Detection on the thumbnail | When an item is saved with an approved thumbnail, the server detects objects on that thumbnail and stores the result in the item: labels, confidences, boxes, model name, the first 12 hex digits of the model checksum and the latency. It is **public** like the thumbnail. People are never part of it; an unavailable result is not stored. Nothing the client sends is used. | Stored | `src/findback_backend/services/items.py` (`_detect_approved`); `tests/backend/integration/test_items_detection.py::test_the_approved_thumbnail_is_detected_and_stored`, `::test_an_unavailable_result_is_not_stored` |
 | Check and approval tokens | Hold the user ID and image hashes, never image data. They are not stored on the server. | Never stored | `src/findback_backend/security/photo_tokens.py`; `tests/backend/unit/test_photo_tokens.py::test_tokens_and_messages_hold_no_image_data` |
@@ -136,20 +137,24 @@ itself (`src/findback_backend/ai/privacy_guard.py`;
 | Task | Data sent | Label | May go to Gemini? | User consent asked? |
 |---|---|---|---|---|
 | Sensitive-photo check | The resized, metadata-free original | PRIVATE | Never (local only) | n/a |
-| Ownership questions | The item being reported | PRIVATE | Never (local only) | n/a |
-| Scam check | The other person's latest 10 messages | PRIVATE | Never (local only) | n/a |
+| Ownership questions, without consent | The title and description being written | PRIVATE | Never | n/a |
+| Ownership questions, with consent | The same text, which the post will show publicly | PUBLIC | **Yes**, when no local AI answers | **Yes, for one request** |
+| Scam check, without consent | The other person's latest 10 messages | PRIVATE | Never | n/a |
+| Scam check, with consent | The same messages with email addresses, links and numbers of four or more digits removed | PUBLIC | **Yes**, when no local AI answers | **Yes, for one check** |
 | Smart search, without consent | The search text | PRIVATE | Never | n/a |
 | Smart search, with consent | The search text | PUBLIC | **Yes, cloud only** | **Yes, for one search** |
-| Suggest details from the photo | The approved thumbnail, which will be public anyway | PUBLIC | **Yes**, when no local AI answers | No |
-| Matching | Public fields of the item and up to 20 candidates: ID, type, title, category, colour, description, campus area, date; plus, for items with a stored detection (M5), the detected labels and their overlap with the source item (never confidences, boxes, model details or people) | PUBLIC | **Yes** (cloud preferred) | No |
+| Suggest details from the photo | The approved thumbnail, cut to the chosen object, and that object's label | PUBLIC | **Yes**, when no local AI answers | **Yes, for one request** |
+| Matching | Public fields of the item and up to 20 candidates: ID, type, title, category, colour, description, campus area, date; plus, for items with a stored detection (M5), the detected labels and their overlap with the source item (never confidences, boxes, model details or people) | PUBLIC | **Yes** | **Yes, for one check** |
 
 Evidence for the main rows:
 - Matching: `tests/backend/unit/ai/test_tasks.py::test_only_public_item_fields_are_sent`;
   `tests/backend/unit/ai/test_match_detection.py::test_the_suggested_category_of_a_detection_is_never_sent`;
-  `tests/backend/api/test_ai_endpoints.py::test_matches_are_public_and_prefer_the_cloud`.
+  `tests/backend/api/test_ai_endpoints.py::test_matches_are_public_and_stay_on_the_server_without_consent`.
 - Describe: `tests/backend/unit/ai/test_tasks.py::test_describe_sends_only_the_approved_photo`;
   `tests/backend/api/test_ai_endpoints.py::test_describe_accepts_only_the_callers_approved_thumbnail`.
-- Local-only tasks: `tests/backend/api/test_ai_endpoints.py::test_local_only_tasks_never_reach_a_configured_gemini`.
+- Nothing without consent: `tests/backend/api/test_ai_endpoints.py::test_a_chat_never_reaches_a_configured_gemini_without_consent`,
+  `::test_the_cloud_reads_a_chat_only_with_consent_and_without_contact_details`,
+  `::test_ownership_questions_go_to_the_cloud_only_with_consent`.
 
 **What never reaches an AI:** item private details and claim answers. AI code cannot load stored
 documents.
@@ -167,14 +172,18 @@ documents.
 | Typing alone never calls smart search. | `tests/frontend/test_smart_search.py::test_typing_alone_never_calls_smart_search` |
 | Search text is not stored: the search route writes nothing. | `src/findback_backend/services/search.py`; `tests/backend/api/test_ai_endpoints.py::test_logs_hold_no_user_content` |
 
-Consent covers **smart search only**. Matching and "Suggest details" send public data to Gemini
-without asking, when Gemini is switched on (table 5.1). This follows the approved design
-(architecture section 8.3).
+Matching and "Suggest details" ask in the same way since 2026-12-18 (owner decision Q7), and
+ownership questions and the scam check since 2026-12-23. Where the server has no AI of its own, the
+button itself says that Google Gemini is used and what is sent, and pressing it is the consent for
+that one request. Where it has one, a box that is unticked after each use allows the cloud to help.
+The chat messages in a scam check were written by the other person, who is not asked; this is why
+contact details and numbers are removed first. The rules that run without AI send nothing.
 
 ### 5.3 What Google does with data sent to Gemini
 
-**Not verified.** How Google uses, logs or retains Gemini requests depends on Google's terms for
-the account and key in use. This project has not reviewed them (Q3).
+It depends on the terms of the key in use. When read in December 2026, the terms of the **free** plan
+allowed Google to use what it receives to improve its products and let people read it; the pages
+tell users so before they agree. How long Google keeps requests was **not verified** (Q3).
 
 ## 6. Retention and deletion
 
@@ -254,7 +263,7 @@ Each limit is described in `docs/known_issues.md`:
 - "Idempotency records keep personal data for a while" and "Idempotency records are cleaned up
   lazily"
 - "Deleting an item leaves its claims and chats"
-- "No AI provider is active yet": the photo check is always `unavailable`
+- "AI is off by default": without a local photo model, the photo check is always `unavailable`
 - "An approval can be used more than once"
 - "Cloud consent for smart search covers one search"
 - "The blur-area preview is drawn by the browser"
@@ -267,11 +276,11 @@ Each limit is described in `docs/known_issues.md`:
 |---|---|---|
 | Q1 | How long may claims, chats, messages, notifications, reports, idempotency records and used logout tickets be kept? | No retention period is defined, and no Firestore TTL policy is configured (a deployment task). |
 | Q2 | Should users be able to delete their account and data, or export them? | **Decided 2026-12-18: option (c).** Built as AD1 (export and deletion). |
-| Q3 | What do Google's terms allow for Gemini requests: logging, retention, use for training? | Not reviewed. It depends on the account and key used. |
+| Q3 | What do Google's terms allow for Gemini requests: logging, retention, use for training? | Partly answered (section 5.3). The owner of the key must accept the current terms. |
 | Q4 | What does Firebase Authentication keep about each user, and for how long? | Handled by Google and not reviewed here. |
 | Q5 | May the frontend wording in section 8 be corrected? | *Resolved 2026-12-17:* corrected as suggested in section 8. |
 | Q6 | Should the access log be switched off, or should query strings be filtered out of it? | *Resolved 2026-12-17 (completion directive):* query strings are filtered out; the log itself stays on. Switching it off remains possible. |
-| Q7 | Should matching and "Suggest details" ask for consent like smart search when Gemini is on? | The approved design sends public data to the cloud without asking. Changing that is a design decision. |
+| Q7 | Should matching and "Suggest details" ask for consent like smart search when Gemini is on? | **Decided 2026-12-18: yes.** Every cloud request now needs consent (section 5.2). |
 | Q8 | Does Streamlit keep uploaded files anywhere other than memory, and for how long? | *Answered from the installed source, 2026-12-17 (Streamlit 1.68, read locally; not observed at runtime):* the server stores an upload in memory (`runtime/memory_uploaded_file_manager.py`), per browser session, until the file is removed from the widget or the session ends (`AppSession.shutdown` calls `remove_session_files`). While the upload request is parsed, Starlette spools a file over 1 MB to an anonymous temporary file (`SpooledTemporaryFile`, `starlette/formparsers.py`), which the upload route closes right after reading it into memory (`web/server/starlette/starlette_routes.py`); an aborted oversized upload leaves that clean-up to garbage collection. `server.maxUploadSize` is 10 MB (`.streamlit/config.toml`). This may change with a Streamlit upgrade. |
 
 ## Verification

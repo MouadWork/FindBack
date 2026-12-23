@@ -1,5 +1,9 @@
 # Local setup: optional local AI and object detection
 
+For a developer's computer or a private server. **Visitors of a deployed FindBack need none of
+this**: detection runs on the server, and AI help comes from Gemini when the owner sets a key
+([deployment.md](deployment.md)).
+
 FindBack runs completely without AI: browsing, reporting, claims, chats, notifications and
 "Compare details (no AI)" all work. This guide adds two optional extras that also run on
 your own computer and cost nothing: **local AI** (Ollama) and **object detection**
@@ -17,7 +21,7 @@ once, on purpose.
 | Ollama + `qwen2.5:1.5b` | Smart search, ownership questions, the AI check of matches, chat safety check | Yes | No | Not applicable: runs on your computer | No | This is the local option |
 | Ollama + `qwen3-vl:2b-instruct` | Automatic photo check, "Suggest details from the photo" | Yes | No | Not applicable: runs on your computer | No | This is the local option |
 | OpenCV Zoo YOLOX-S model | Object detection hints on photos | Yes | No (downloaded from Hugging Face without signing in) | Not applicable | No | This is the local option |
-| Google Gemini API | Optional cloud AI, public data only | No | Yes (a Google account and an API key) | A free tier exists with lower rate limits that Google changes over time; check `ai.google.dev/gemini-api/docs/pricing`. Google's pricing page says free-tier content is used to improve its products | Not verified here; check before use | Ollama |
+| Google Gemini API | Optional cloud AI for visitors, only with their consent for each request | No | Yes (a Google account and an API key) | A free tier exists with lower rate limits that Google changes over time; check `ai.google.dev/gemini-api/docs/pricing`. Google's pricing page says free-tier content is used to improve its products | Not verified here; check before use | Ollama |
 
 A limited free tier is not "free forever": quotas and terms can change. FindBack keeps
 Gemini off unless you set a key, and never sends private content to it.
@@ -31,12 +35,12 @@ paid service. Streamlit's usage statistics and FastAPI's telemetry are switched 
 |---|---|---|
 | **Only this computer** (Python environment, Node.js, Java and `firebase-tools`, installed once; the first emulator start downloads the emulator files once) | Everything in local use: dev sign-in, browse, keyword search, reports with photo review and blur, "Compare details (no AI)", claims, chats, hand-over, notifications, My posts, reporting a post or chat, account export and deletion. No internet is needed afterwards | Free |
 | **Firebase emulators** (part of the line above) | All data and sign-in in local use; data is lost when they stop | Free |
-| **Ollama + `qwen2.5:1.5b`** (optional, local) | Smart search by AI, suggested ownership questions, the AI check of matches, the chat safety check. Without it: keyword search, fixed questions, a 503 that points to "Compare details (no AI)", no safety verdict | Free; about 1 GB of disk |
+| **Ollama + `qwen2.5:1.5b`** (optional, local) | Smart search by AI, suggested ownership questions, the AI check of matches, the chat safety check. Without it: keyword search, fixed questions, a 503 that points to "Compare details (no AI)", fixed rules for the safety check | Free; about 1 GB of disk |
 | **Ollama + `qwen3-vl:2b-instruct`** (optional, local) | Automatic photo check, "Suggest details from the photo". Without it: both say *unavailable* and you review the photo yourself | Free; about 1.9 GB of disk and a GPU for usable speed |
 | **YOLOX-S file** (optional, local) | Object hints and person boxes as blur suggestions. Without it: no hints, the face finder still suggests areas | Free; 36 MB |
-| **Gemini API key** (optional, cloud) | Only a fallback for matching, photo suggestions and smart search, and only when the user ticks the consent box for that one use | Free tier with limits, then billed by Google; never required |
-| **Production Firebase project** | Real Google sign-in, data that survives restarts, a deployment | Spark plan is free within quotas; backups and scheduled exports need billing (`docs/deployment_readiness.md`) |
-| **A host** | Running the app for other people over HTTPS | Usually costs money (server, domain); not needed for local use |
+| **Gemini API key** (optional, cloud) | Matching, photo suggestions, smart search, ownership questions and the scam check, only when the user agrees to that one use | Free quota with limits. Without billing on the key's project, a used-up quota is refused, not charged; never required |
+| **Production Firebase project** | Real email accounts and optional Google sign-in, data that survives restarts, a deployment | Spark plan is free within quotas; backups and scheduled exports need billing (`docs/deployment_readiness.md`) |
+| **A host** | Running the app for other people over HTTPS | A free Render web service is prepared (`docs/deployment.md`), with little power and a sleep after 15 minutes; not needed for local use |
 
 The app never downloads a model, never calls Gemini without a key, and never calls a
 cloud service in local use.
@@ -116,7 +120,7 @@ refuses Ollama's "cloud" models and refuses answers made on a remote host.
 ## 3. Object detection with YOLOX-S (optional)
 
 What you get: after a photo check, the server lists objects it recognises ("backpack
-(41%)") and may offer "Use detected category". These are hints: nothing is approved,
+(41%)") with a numbered box, and you pick the one your post is about. These are hints: nothing is approved,
 published or changed unless you choose to. People are never listed; their boxes become
 blur suggestions.
 

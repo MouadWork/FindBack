@@ -2,9 +2,9 @@
 
 Architecture §8.6 (amendment Y1), milestones V0 and V6.
 
-**Status (2026-12-17).** The owner chose the OpenCV Zoo export of YOLOX-S (option E in `docs/yolox_licence_review.md`, section 6). It was downloaded once to a folder outside the repository, and its SHA-256 matches the published value. It loads and runs through FindBack's unchanged decoder (section 6a). **No accuracy has been measured on FindBack data**: there is still no labelled evaluation set (B2). Every field in section 6b says **Not measured** until a report from `findback_backend.tools.evaluate_detector` exists.
+**Status (2026-12-23).** The owner chose the OpenCV Zoo export of YOLOX-S (option E in `docs/yolox_licence_review.md`, section 6). It was downloaded once to a folder outside the repository, and its SHA-256 matches the published value. It loads and runs through FindBack's decoder (section 6a). Its accuracy was measured on 70 public COCO photos (section 6c). **It has not been measured on FindBack data**: there is still no labelled set of real lost-item photos (B2), so section 6b says **Not measured**.
 
-Detection stays **off by default** (`FINDBACK_DETECTOR_ENABLED=false`). With it off, every workflow works and Diagnostics reads "No verified detection model can run on this server".
+Detection is **off by default** in a development setup (`FINDBACK_DETECTOR_ENABLED=false`) and on in the production container. With it off, every workflow works and Diagnostics reads "No verified detection model can run on this server".
 
 **Operational checks (2026-12-18, Phase 13, live on loopback; `docs/phase13_acceptance_report.md`).** These show the integration behaves safely, not that the model is accurate:
 - **Real file:** 35,858,002 bytes; SHA-256 matched the pinned value. On the hiker photo it reported "backpack" (0.41, hint Bags) and turned the person into a blur suggestion, never an object. Approve stayed disabled until the user ticked the review box.
@@ -21,6 +21,7 @@ Detection stays **off by default** (`FINDBACK_DETECTOR_ENABLED=false`). With it 
 | Source | `https://huggingface.co/opencv/object_detection_yolox` (the OpenCV Zoo). Contributed by Sri Siddarth Chakaravarthy (GSoC 2022, OpenCV); weights credited to `github.com/Megvii-BaseDetection/YOLOX` |
 | Input | **640 × 640** (`FINDBACK_DETECTOR_INPUT_SIZE=640`) BGR, top-left letterbox padded with 114, values 0–255 (`src/findback_backend/vision/onnx_yolox.py`) |
 | Output used | Raw grid output, 8,400 rows over strides 8, 16 and 32 (confirmed on the real file). Score = objectness × class score. Class-aware NMS at IoU 0.45 (the OpenCV demo uses 0.5). |
+| Looks per photo | With `FINDBACK_DETECTOR_TILES=2` (default) the whole photo and a 2 × 2 grid of parts that overlap by 20%. A part needs 0.15 more confidence, a box cut by an inner edge is dropped, and repeats are merged (`_without_repeats`). With 1, the whole photo only |
 | Runtime | OpenCV DNN (`cv2.dnn.readNetFromONNX`), local CPU. No new dependency. |
 | Integrity | The app loads the file only from `FINDBACK_DETECTOR_MODEL_PATH`, after its SHA-256 matches `FINDBACK_DETECTOR_MODEL_SHA256`, and only from the bytes it hashed. |
 | Installation | Manual, once: `python scripts/fetch_detector_model.py <folder outside the repository>`. It verifies size and SHA-256 before the file is put in place and prints the `.env` lines. The app never downloads anything. |
@@ -47,12 +48,12 @@ Detection stays **off by default** (`FINDBACK_DETECTOR_ENABLED=false`). With it 
 
 ## 3. Factors and known limitations
 
-- **Label coverage.** COCO lacks many campus belongings: keys, wallets, ID cards, earbuds, glasses, chargers and jewellery. Among clothing it has only "tie". Headphones are not a COCO class (section 6a shows what happens).
+- **Label coverage.** COCO lacks many belongings: keys, wallets, ID cards, earbuds, glasses, chargers and jewellery. Among clothing it has only "tie". Headphones are not a COCO class (section 6a shows what happens).
 - **Domain shift.** COCO photos differ from phone photos of lost items, which are often close-ups on desks or floors.
 - **Calibration.** Confidence scores are not calibrated probabilities. The app shows them rounded and labelled as hints.
-- **Input.** The detector sees the photo after the production decoder has resized it, at most 640 px, then letterboxes it to 640 × 640.
-- **Threshold.** 0.35 by default (`FINDBACK_DETECTOR_MIN_CONFIDENCE`), the same as the OpenCV demo. It was not tuned on FindBack data.
-- **Speed.** YOLOX-S is about 3.5 times the size of YOLOX-Tiny. On a laptop CPU one photo took about 0.2 to 0.35 seconds (section 6a).
+- **Input.** During the photo check the detector sees the photo at up to 1,280 px, so that each part fills the 640 × 640 network input. On the published thumbnail it sees 640 px.
+- **Threshold.** 0.30 by default (`FINDBACK_DETECTOR_MIN_CONFIDENCE`), and at most 25 objects. Chosen on the COCO photos of section 6c, not on FindBack data. It favours finding more objects over fewer wrong ones, because the user picks one.
+- **Speed.** YOLOX-S is about 3.5 times the size of YOLOX-Tiny. On a laptop CPU one look took about 0.3 seconds and the default five looks about 1.1 seconds (medians, section 6c). On a free host with a tenth of a CPU, one look takes an estimated 14 seconds ([deployment.md](deployment.md)).
 
 ## 4. Metrics
 
@@ -70,7 +71,9 @@ Run it with `--input-size 640` for this model (see `docs/detector_evaluation.md`
 
 ## 5. Evaluation data
 
-**None exists** (blocker B2, decision D6). A labelled set of campus photos must be collected with the photographers' consent. Photos must contain no people's faces and no ID or bank cards. Then label it as described in `docs/detector_evaluation.md`.
+**Public:** 70 COCO val2017 photos with 1,093 labelled objects, in [evaluation/detection](../evaluation/detection/README.md) (labels only).
+
+**FindBack's own: none exists** (blocker B2, decision D6). A labelled set of real item photos must be collected with the photographers' consent. Photos must contain no people's faces and no ID or bank cards. Then label it as described in `docs/detector_evaluation.md`.
 
 ## 6. Results
 
@@ -93,16 +96,39 @@ Ten CC0 or public-domain photos from Wikimedia Commons (two of them paintings), 
 
 What this shows: the file is the right format for the decoder (raw grid output, plausible boxes, no `unavailable`), and the detector timed itself at 193 to 352 ms per photo (the slowest was the first run). It also shows that wrong labels are common outside COCO's classes, which is why everything stays a hint. **These ten photos say nothing reliable about accuracy.**
 
-### 6b. Evaluation on labelled FindBack photos
+### 6b. Evaluation on labelled FindBack photos (none exist)
 
 | Metric | Value |
 |---|---|
 | mAP@0.5 | Not measured |
-| Precision / recall at 0.35 | Not measured |
+| Precision / recall | Not measured |
 | Category accuracy | Not measured |
 | Latency median / p95 | Not measured |
 | Evaluation set | Not measured (no set exists) |
 | Report file and its SHA-256 | Not measured |
+
+### 6c. Evaluation on 70 COCO photos (2026-12-23)
+
+| Setting | Precision | Recall | mAP@0.5 | Median time |
+|---|---|---|---|---|
+| Before: one look, confidence 0.35, at most 10 | 0.766 | 0.380 | 0.377 | not comparable |
+| **Default now: 2 × 2 parts, 0.30, at most 25** | 0.640 | 0.492 | 0.442 | 1.1 s |
+| Small server: one look, 0.30, at most 25 | 0.659 | 0.459 | 0.411 | 0.3 s |
+
+Overlap at least 0.5 with the right label, one laptop (Ryzen 7 4800HS). The method, the reports and the limits of this measurement are in `docs/detector_evaluation.md`, section 0.
+
+The parts find 123 more of the 1,093 objects than the old settings and report 175 more wrong or repeated ones. Half of the labelled objects are still missed.
+
+### 6d. Alternatives considered (2026-12-23)
+
+| Alternative | Why not |
+|---|---|
+| Input 960 instead of parts | Recall 0.503 and mAP 0.438 with one look of 0.8 s: as good on these photos. The file was exported for 640, and parts gain more on large photos in principle (not measured). A possible next step |
+| 3 × 3 parts | Ten looks per photo, too slow for a small server |
+| YOLOX-M or YOLOX-L | Two to six times the computation of YOLOX-S. The free host has a tenth of a CPU |
+| Transformer detectors such as D-FINE | More accurate on COCO according to their authors, Apache 2.0. They need another decoder and probably another runtime; none was downloaded or tried |
+| Ultralytics YOLO | AGPL-3.0, excluded by the project's licence rule |
+| Another dataset's classes (keys, wallets, glasses) | The real gap for lost items. It needs a model trained on such classes with clear weights and data licences, or an own labelled set. Until then the user draws the box |
 
 ## 7. Ethical and privacy considerations
 

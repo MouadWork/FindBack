@@ -1,199 +1,298 @@
-# FindBack-Python
+# FindBack
 
-Python rewrite of the FindBack campus lost-and-found app: a **Streamlit** frontend talking over HTTP to a **FastAPI** backend, with Firestore and Firebase Authentication on the server side.
+**Lost something? Found something?** FindBack is a lost-and-found platform. People post what
+they lost or found, the app helps to match the posts, the owner proves that an item is theirs,
+and both agree on a safe hand-over in a private chat.
 
-The approved design is in [docs/architecture.md](docs/architecture.md). Work proceeds phase by phase.
+It is written in Python: a **Streamlit** website on top of a **FastAPI** backend, with
+**Firebase** for accounts and data, **YOLOX** to detect objects in photos, and optional AI from
+**Google Gemini** or a local **Ollama**. Visitors only need a browser.
 
-**To run it on Windows, follow [docs/launch_guide.md](docs/launch_guide.md)**: three PowerShell commands, no account or key, optional local AI and object detection.
+![FindBack's welcome page](docs/images/landing.png)
 
-## Status
+| Browse | Chat and hand-over |
+|---|---|
+| ![Browsing lost and found items](docs/images/browse.png) | ![A chat about an accepted claim](docs/images/chat.png) |
+| **Sign-in** | **On a phone** |
+| ![The sign-in page](docs/images/sign-in.png) | ![FindBack on a phone](docs/images/mobile.png) |
 
-| Phase | Contents | State |
-|---|---|---|
-| 1 | Scaffold and tooling | Done |
-| 2 | Shared contracts, domain, validation | Done |
-| 3 | Authorization policies | Done |
-| 4 | Firestore repositories and services | Done |
-| 5 | FastAPI endpoints for items, claims, chats and reports | Done |
-| 6A | Google sign-in, sessions and logout, tested on the Firebase emulators | Done |
-| 6B-1 | Limited checks against real Google and a Firebase verification project | L1 to L8 passed live; L9 offline only |
-| 6B-2 | Real Google sign-in in a browser | Not started |
-| 7 | Photo privacy pipeline | Done |
-| 8.1 to 8.5 | AI infrastructure; Ollama connected on 2026-12-17 (off until a local model is named) | Done. Verified live on loopback with `qwen2.5:1.5b` ([docs/local_setup.md](docs/local_setup.md)) |
-| 8.6 | Gemini provider | Done: `google-genai` 3.9.0 installed, tested against the real SDK offline; off until `FINDBACK_GEMINI_API_KEY` is set. Never called live |
-| 8.7 | Local object detection (amendment Y1, approved 2026-12-15; see architecture section 8.6) | V1 to V5 built and tested offline and on the emulators. **V0 done 2026-12-17:** the owner chose the OpenCV Zoo YOLOX-S export (Apache 2.0 stated by the publisher; [docs/yolox_licence_review.md](docs/yolox_licence_review.md), section 6). `scripts/fetch_detector_model.py` downloads and verifies it outside the repository; `run_backend.ps1 -DetectorModel` switches it on locally. Verified in Chrome with the real model. Off by default. V6: tooling and [model card](docs/model_card.md) built; accuracy is not measured (no labelled photos, B2) |
-| 8.8 | Final infrastructure check | Done: lock, telemetry, network guard, settings, routes, boundaries, live-suite opt-ins, ignored secrets, versions and full suites (criteria I1 to I10 in architecture section 11). The live rehearsal was not run |
-| 9 | Notifications: in-app notices for claims, decisions, messages, blocked chats and returns; unread badge and notifications page | Done |
-| 10 (MVP) | Streamlit demo frontend: dashboard, browse, item details, report with photo, matches, privacy | Demo MVP, local emulators only. Parity tasks R3 to R6 done, tested with AppTest and against the real backend on the emulators: smart search with per-search cloud consent, "Suggest details from the photo" (fills only empty fields), own blur areas with a live preview, development links hidden in production. The blur preview was checked in headless Chrome on 2026-12-17 (`docs/browser_test_plan.md`). Detection display (V4) built: detected objects, preview outlines, an opt-in "Use detected category" button and "Detected in photo" on item details |
-| 11 | Claims, chats, Diagnostics, full workflow | Done: claims and chats pages; dev-only Diagnostics page (sign-in required, status labels only, absent in production); the cross-layer end-to-end test (`tests/backend/integration/test_cross_layer_e2e.py`) passes on the emulators. The session cookie and sign-in link (U2/U4) passed locally in headless Chrome on 2026-12-17 ([docs/browser_test_plan.md](docs/browser_test_plan.md)). Production is not verified |
-| 12 | Matching | M0 (parity) done, computed since 2026-12-17 as the **hybrid AI check** (architecture H1): the no-AI comparison picks at most 5 related candidates and the model rates each pair; `503 matching_unavailable` without AI. Measured on a synthetic held-out set: listed precision 0.92 against 0.15 for the old list ranking and 0.37 for the comparison alone, Recall@1 1.0 ([docs/matching_evaluation.md](docs/matching_evaluation.md)). Verified live with the local `qwen2.5:1.5b`. Cloud AI only with a consent box for each use (Q7). **B1:** "Compare details (no AI)", a deterministic comparison with its own endpoint and label, never a silent fallback. M5 (detection labels as weak public hints) built. M1 to M4 are not approved |
-| 13b | Account data, photo model, CI (2026-12-18) | Account export and deletion (Q2, amendment AD1), tested on the emulators and in Chrome. Optional local photo model `qwen3-vl:2b-instruct` ([docs/vision_evaluation.md](docs/vision_evaluation.md)): good suggestions, but its privacy check misses people. A GitHub Actions workflow for the offline checks (`.github/workflows/checks.yml`, actions pinned to commit SHAs), not run on GitHub yet. Follow-up: Diagnostics no longer reload the detector model (D13), and posts can be reported from their page (parity). A final run with the launch-guide commands is in section 9b. Acceptance: [docs/phase13_acceptance_report.md](docs/phase13_acceptance_report.md) |
-| 13 | Hardening, docs, measurement | Done: documentation drift fixes (A2); infrastructure check (A3, row 8.8); security checklist (A4, [docs/security.md](docs/security.md)); privacy document and wording audit (A5, [docs/privacy.md](docs/privacy.md)); API reference with a route-inventory test (A6, [docs/api.md](docs/api.md), `tests/architecture/test_api_docs.py`); coverage (A7) and Python share (A8), see [Measurements](#measurements-2026-12-18-after-the-final-completion-pass). Since then (completion directive, seven local commits on `phase-11`): the privacy-page wording fixes, API security headers, query strings out of the access log, a per-user write rate limit (RL-5) and the Streamlit design-system redesign; progress and blockers are in [docs/implementation_progress.md](docs/implementation_progress.md) |
+The posts in the pictures are demo data.
 
-**Production sign-in is not fully verified**: no real user has signed in through Google yet. See [docs/live_verification.md](docs/live_verification.md). Other limits are in [docs/known_issues.md](docs/known_issues.md); the security controls and their evidence are in [docs/security.md](docs/security.md), and what happens to personal data is in [docs/privacy.md](docs/privacy.md).
+## Contents
 
-A local demonstration (Firebase emulators, FastAPI on uvicorn, Streamlit) is described in [docs/demo.md](docs/demo.md). Local AI (Ollama) and object detection are optional, free and local: [docs/local_setup.md](docs/local_setup.md).
+[Features](#features) ·
+[What needs AI](#what-works-without-ai-and-what-needs-it) ·
+[Architecture](#architecture) ·
+[Run it on your computer](#run-it-on-your-computer) ·
+[Firebase](#firebase) ·
+[Cloud AI](#cloud-ai-google-gemini) ·
+[Local AI](#local-ai-with-ollama-optional) ·
+[Object detection](#object-detection-yolox) ·
+[Deployment](#deployment) ·
+[Privacy and security](#privacy-and-security) ·
+[Limitations](#limitations) ·
+[Development](#development) ·
+[Authors](#authors)
 
-Before a release:
-- [docs/deployment_readiness.md](docs/deployment_readiness.md): what production enforces, what a deployment must add, and the production start commands (with `deploy/uvicorn-logging.json`). No deployment exists yet.
-- [docs/browser_test_plan.md](docs/browser_test_plan.md): the browser checks and the results of the Chrome run on 2026-12-17.
-- [docs/pending_decisions.md](docs/pending_decisions.md): the decisions only the owner can make.
-- [docs/yolox_licence_review.md](docs/yolox_licence_review.md): the YOLOX licence findings and the model decision (V0).
-- [docs/local_setup.md](docs/local_setup.md): optional local AI and detection, and the free-first service table.
-- [docs/phase12_acceptance_report.md](docs/phase12_acceptance_report.md): the local acceptance test of the whole app (Phase 12), with the two defects it found and fixed.
-- [docs/phase13_acceptance_report.md](docs/phase13_acceptance_report.md): the final completion pass (Phase 13): account data, the photo model, CI, runs with every component on and off, outages and recovery, and the defects found.
-- [docs/matching_evaluation.md](docs/matching_evaluation.md) and [docs/vision_evaluation.md](docs/vision_evaluation.md): the measured comparisons behind the matching design and the photo model.
+## Features
 
-## Measurements (2026-12-18, after the final completion pass)
+1. **Accounts.** Register with an email address, sign in, sign out, recover a password. Google
+   sign-in appears when it is configured.
+2. **Report** a lost or found item in guided steps, with or without a photo.
+3. **Choose the object.** Detected objects get numbered boxes on the photo. The visitor picks the
+   one the post is about, or draws around it if it was not detected.
+4. **Blur editor.** Draw, move, resize and remove blur areas on the photo with a mouse or a
+   finger, with undo, reset and a live preview. Suggested areas start switched off, and nothing is
+   published before the visitor approves the result.
+5. **Suggested details.** A vision model proposes a title, category, colour, brand and description
+   for the chosen object only. Everything stays editable, and what it cannot see stays empty.
+6. **Browse and search** by words and filters, or in a sentence with smart search.
+7. **Matching.** Compare a post with others by fixed rules, or ask an AI to check the best pairs.
+8. **Claims.** The claimant answers the finder's questions; the finder accepts or declines.
+9. **Chat, hand-over and safety.** A private chat opens for an accepted claim. It warns about
+   common scams, and the finder confirms the hand-over.
+10. **Notifications**, **My posts** (edit, mark returned, delete) and **reports** of bad posts.
+11. **Your data.** Download everything, or delete the account.
 
-These figures were re-measured on 2026-12-18 on branch `phase-11`, on the final tree of the Phase 13
-completion pass and its follow-up (D13 applied, "Report this post" added) ([docs/phase13_acceptance_report.md](docs/phase13_acceptance_report.md); progress in
-[docs/implementation_progress.md](docs/implementation_progress.md), section 3f). They replace the figures
-measured on `a3f6337` (section 3e).
+[FEATURES.md](FEATURES.md) says where each feature lives in the code.
 
-### Test coverage
+## What works without AI, and what needs it
 
-Coverage uses the configuration in `pyproject.toml`:
-- `source = ["src", "scripts"]`, with branch coverage on
-- `show_missing` and `skip_empty` (22 empty `__init__.py` files are skipped)
-- no `fail-under` threshold, no omit list and no `pragma: no cover` in the source
+| Feature | Without any AI | With cloud AI (Gemini) | With local AI (Ollama) |
+|---|---|---|---|
+| Accounts, posts, claims, chats, notifications, your data | Yes | | |
+| Object detection and blur editor | Yes: YOLOX runs inside the server | | |
+| Search | Words, filters and fixed rules | Smart search in a sentence | Smart search in a sentence |
+| Matching | "Compare details" by fixed rules | AI check of the best pairs | AI check of the best pairs |
+| Ownership questions | Ready-made questions | Questions about this item | Questions about this item |
+| Chat safety check | Fixed rules for known scam patterns | Reads the messages with email addresses, links and long numbers removed | Reads the messages |
+| Suggest details from the photo | Not available, the visitor types them | Yes | Yes |
+| Automatic check for sensitive photos | Not available, the visitor reviews the photo | Never sent to the cloud | Yes, but unreliable ([measured](docs/vision_evaluation.md)) |
 
-| Scope | Offline suite only | Offline + emulator suites |
-|---|---|---|
-| **Total** (9,406 statements, 1,916 branches) | **94.48%** | **99.65%** |
-| `src/findback_backend` | — | 99.96% |
-| `src/findback_frontend` | — | 99.61% |
-| `src/findback_contracts` | — | 100.00% |
-| `scripts/` | — | 95.16% |
+The website asks the server what is available and offers only that. When a feature has no AI,
+or the free allowance of the day is used up, the page says so. It never shows an invented result.
 
-"—": the offline run was not broken down by package this time.
+![The Privacy & AI page shows what works on this server right now](docs/images/privacy.png)
 
-**Architecture target** (section 9: at least 90% on `policies`, `services`, `api`, `auth`,
-`security`, `ai/router`, `ai/privacy_guard` and `imaging`): all eight are above it with both
-suites combined. `services` and `repositories` reach it only with the emulator tests, because
-their tests run against Firestore on the emulators.
+The picture shows a server without any AI: search, questions and the safety check still work.
 
-**Files below 100% (combined):**
-- `scripts/fetch_detector_model.py` (98.10%: the `if __name__ == "__main__"` line)
-- `scripts/seed_demo_data.py` (93.01%)
-- `scripts/measure_python_share.py` (95.17%)
-- `src/findback_backend/api/access_log.py` (96.30%: a record whose arguments are neither a
-  tuple nor a mapping, which `logging` does not produce)
-- `src/findback_backend/repositories/notifications.py` (95.00%)
-- `src/findback_frontend/streamlit_app.py` (98.94%: a navigation group with no page, which
-  cannot happen with the current pages)
-- `src/findback_frontend/views/diagnostics.py` (96.49%), `views/browse.py` (98.61%),
-  `views/matches.py` (98.90%), `views/report.py` (98.85%)
+## Architecture
 
-Commands (PowerShell; keep the data file outside the repository):
-
-```powershell
-# 1. Offline suite (3,757 passed)
-$env:COVERAGE_FILE = "<folder outside the repo>\coverage.offline"
-python -m uv run --no-sync pytest -q --cov --cov-report= tests --ignore=tests/architecture/test_live_rehearsal.py
-
-# 2. Emulator suite (260 passed), written to a second data file
-$env:COVERAGE_FILE = "<folder outside the repo>\coverage.integration"
-firebase emulators:exec --only firestore,auth --project demo-findback-test "python -m uv run --no-sync pytest -m integration tests/backend/integration --cov --cov-report="
-
-# 3. Combine and report
-$env:COVERAGE_FILE = "<folder outside the repo>\coverage.combined"
-python -m uv run --no-sync coverage combine --keep "<…>\coverage.offline" "<…>\coverage.integration"
-python -m uv run --no-sync coverage report --precision=2
-python -m uv run --no-sync coverage report --precision=2 --include="src/findback_backend/*"
+```mermaid
+flowchart LR
+    B[Browser] -->|HTTPS| N[nginx<br/>one public address]
+    N -->|"pages"| S[Streamlit<br/>findback_frontend]
+    N -->|"/api/v1"| A[FastAPI<br/>findback_backend]
+    S -->|HTTP and session| A
+    A --> P[Access policies] --> R[(Firestore)]
+    A --> F[Firebase Authentication]
+    A --> Y[YOLOX-S<br/>on the server's CPU]
+    A -->|only with consent| G[Gemini API]
+    A -.->|optional, local| O[Ollama]
 ```
 
-**Limitations:**
-- Only `src/` and `scripts/` are measured; test code is not.
-- Two exclusions, both deliberate: the live rehearsal
-  (`tests/architecture/test_live_rehearsal.py`, 555 tests, an offline rehearsal of the live
-  checks that takes about 55 minutes; the owner's standing instruction is not to run it) and
-  the opt-in `tests_live/` suite (real Google and Firebase, owner approval needed). No other
-  test is excluded or skipped.
-- In the test suites, Gemini, Ollama and Google are exercised only through fakes. Ollama and the detector were also checked live, outside the suites ([docs/browser_test_plan.md](docs/browser_test_plan.md), section 8).
-- The frontend is measured through Streamlit's AppTest. The one real-browser run (headless Chrome, `docs/browser_test_plan.md`) is not part of the test suite.
-- Coverage shows which lines and branches ran, not whether the tests check the right thing.
+- **Frontend** (`src/findback_frontend`): pages in `views/`, one design system in `ui/theme.py`. It
+  holds no business rule and no key. It calls the API with the visitor's session.
+- **Backend** (`src/findback_backend`): routers, then services, then access policies, then
+  Firestore repositories. AI, imaging, detection and sign-in are separate packages.
+- **Contracts** (`src/findback_contracts`): Pydantic models used by both sides.
 
-### Python share
-
-Measured with `python scripts/measure_python_share.py` on 2026-12-18, on the final tree of the
-Phase 13 pass. The methodology is in architecture section 10 and was not changed.
-
-| Figure | Result |
+| Area | Technology |
 |---|---|
-| **Application source** (the figure for the >90% requirement and the 95% target) | **99.30%** (15,550 of 15,660 code lines) |
-| **Application + tests** | **99.74%** (41,777 of 41,887 code lines) |
+| Language | Python 3.13, dependencies locked with [uv](https://docs.astral.sh/uv/) |
+| Website | Streamlit 1.68, with an own component for the photo editor |
+| API | FastAPI, Pydantic 2, uvicorn |
+| Accounts and data | Firebase Authentication, Cloud Firestore (Admin SDK on the server) |
+| Photos | Pillow, OpenCV |
+| Detection | YOLOX-S (ONNX) through OpenCV DNN |
+| AI | Google Gemini (`google-genai`), Ollama |
+| Quality | pytest, Ruff, mypy in strict mode, Firebase emulators, GitHub Actions |
 
-- **Application source:** 192 Python files. The only other code is two PowerShell scripts
-  (100 lines) and `firestore.rules` (10 lines).
-- **Tests:** 158 Python files (26,227 lines).
+Details: [docs/architecture.md](docs/architecture.md) and [docs/api.md](docs/api.md).
 
-**Limitations:**
-- **`tests_live/` is counted as application source.** The script treats only `tests/` as test
-  code, so the 13 opt-in live-check files (1,484 lines, all Python) fall into the first figure.
-  Without them it would be 99.22%.
-- **CSS and HTML inside Python strings count as Python.** The largest case is the theme's CSS
-  in `src/findback_frontend/ui/theme.py`: 472 non-blank lines inside triple-quoted strings
-  (mostly CSS, plus its docstrings). Counted as non-Python, the first figure would be about
-  96.28%, or 95.89% with `tests_live/` also removed. Both are still above 95%, but the margin is
-  smaller than before the redesign.
-- **Only this repository is measured.** It contains no TypeScript or JavaScript. The original
-  FindBack app (TypeScript and React) is a separate, read-only repository and is not part of
-  either figure. Streamlit's own browser frontend is a third-party package in the virtual
-  environment and is excluded.
+## Run it on your computer
 
-## Layout
+For development on Windows, without any account or key. Data lives in the Firebase emulators and
+disappears when they stop. The full guide is [docs/launch_guide.md](docs/launch_guide.md).
 
-| Path | Contents |
-|---|---|
-| `src/findback_contracts/` | Shared Pydantic request/response schemas (no logic) |
-| `src/findback_backend/` | FastAPI app: settings, sign-in, endpoints, services, policies, repositories |
-| `src/findback_frontend/` | Streamlit app: typed API client, pages (`views/`), theme and components |
-| `scripts/measure_python_share.py` | Measures the Python share of authored source code |
-| `scripts/seed_demo_data.py`, `run_backend.ps1`, `run_frontend.ps1` | Local demo: labelled demo items, backend on the emulators, frontend |
-| `tests/` | pytest suites (architecture, backend, scripts); offline or on local emulators |
-| `tests_live/` | Opt-in checks against a real Firebase verification project; never part of a normal run |
-
-## Local setup
-
-Requirements: Python 3.13 and [uv](https://docs.astral.sh/uv/) (installed with `python -m pip install --user uv`).
-
-The virtual environment is kept **outside** the repository. Each developer chooses its location; the example below uses a folder in your home directory. Set these in each PowerShell session:
+**Once:** install Python 3.13, Node.js, Java 11 or later, then:
 
 ```powershell
-$env:UV_PROJECT_ENVIRONMENT = "$HOME\.venvs\findback-python"   # any folder outside the repository
-$env:UV_LINK_MODE           = "copy"
-$env:UV_PYTHON_DOWNLOADS    = "never"
+npm install -g firebase-tools
+python -m pip install --user uv
+$env:UV_PROJECT_ENVIRONMENT = "$HOME\.venvs\findback-python"   # outside the repository
+$env:UV_LINK_MODE = "copy"
+python -m uv sync --locked
+
+# Optional, 36 MB: the detection model, checked against its published SHA-256
+& "$HOME\.venvs\findback-python\Scripts\python.exe" scripts\fetch_detector_model.py D:\models
 ```
 
-Then:
+**Every time,** in two windows:
 
 ```powershell
-python -m uv sync --locked                      # install the exact locked versions
-python -m uv run --no-sync pytest               # tests (network access is blocked)
-python -m uv run --no-sync ruff check .         # lint
+# 1. Emulators and API (leave out -DetectorModel to run without detection)
+pwsh -NoProfile -File scripts\run_backend.ps1 -DetectorModel D:\models\object_detection_yolox_2022nov.onnx
+
+# 2. Website
+pwsh -NoProfile -File scripts\run_frontend.ps1
+```
+
+Open **http://localhost:8501**. For demo posts, run `scripts\seed_demo_data.py` with the same Python.
+
+## Firebase
+
+| | Development | Production |
+|---|---|---|
+| Project | `demo-findback-dev`, on the local emulators | Your own project, free Spark plan |
+| Accounts | Auth emulator, plus a sign-in without password | Email and password; Google if configured |
+| Data | Firestore emulator, in memory | Cloud Firestore |
+
+The two never mix. With `FINDBACK_ENV=prod` the server refuses to start with an emulator address, a
+`demo-` project or a missing setting, and in development it refuses a real project. There is no
+fallback to another database.
+
+Production needs a Firebase project with **Email/Password** sign-in enabled, its project ID and web
+API key, a service account file on the server, and the rules and indexes of this repository:
+
+```powershell
+firebase deploy --only firestore --project <your project ID>
+```
+
+The [Firestore rules](firestore.rules) refuse every request from a browser. Only the backend reads
+and writes, after checking the session and the access policy.
+
+## Cloud AI: Google Gemini
+
+Set `FINDBACK_GEMINI_API_KEY` on the server, with a key from
+[Google AI Studio](https://aistudio.google.com/) in a project **without billing**. It serves smart
+search, the match check, ownership questions, the chat safety check and photo suggestions.
+
+- **Consent for each request.** The button or the box says that Gemini is used and what is sent.
+- **Never sent:** original photos, private details, claim answers, or who is asking.
+- **Limits:** 10 AI requests a minute and 40 in 24 hours per user, 200 Gemini calls a day for
+  everybody together (`FINDBACK_GEMINI_DAILY_CAP`), 25 seconds per call, small images only.
+- **Free quotas are limited and Google may change them.** On the free plan, Google may use what it
+  receives to improve its products. FindBack tells visitors so.
+
+The model is `gemini-3.5-flash-lite` unless `FINDBACK_GEMINI_MODEL` names another.
+
+## Local AI with Ollama (optional)
+
+Only for development or a private server. **Visitors never need it.** On the server's computer:
+
+```powershell
+ollama pull qwen2.5:1.5b            # text, about 1 GB
+ollama pull qwen3-vl:2b-instruct    # photos, about 1.9 GB
+pwsh -NoProfile -File scripts\run_backend.ps1 -OllamaTextModel qwen2.5:1.5b -OllamaVisionModel qwen3-vl:2b-instruct
+```
+
+Nothing then leaves the computer. If a cloud key is set too, the local model answers first. More in
+[docs/local_setup.md](docs/local_setup.md).
+
+## Object detection: YOLOX
+
+The server runs **YOLOX-S** on its own CPU. Photos are not sent anywhere for this. It looks at the
+whole photo and, by default, also at four overlapping parts of it, which finds more small objects.
+Duplicates are merged, and each object gets a category, a confidence, a box and its own number.
+
+Measured with the tool of this repository on 70 crowded photos of the public COCO val2017 set with
+1,093 labelled objects (a match is an overlap of at least 0.5 with the right label):
+
+| Setting | Precision | Recall | mAP@0.5 |
+|---|---|---|---|
+| Before: whole photo, confidence 0.35, at most 10 objects | 0.77 | 0.38 | 0.38 |
+| **Now: whole photo and 4 parts, confidence 0.30, at most 25** | 0.64 | **0.49** | **0.44** |
+| Small server: whole photo, confidence 0.30, at most 25 | 0.66 | 0.46 | 0.41 |
+
+So it finds more of the objects than before and also makes more wrong suggestions, which is why the
+visitor chooses. It still misses about half of the labelled objects in these crowded scenes. It
+knows only COCO's 80 kinds of object: backpacks, phones, laptops, bottles, umbrellas or books, but
+**not keys, wallets, glasses, earbuds or cards**. For those, the visitor draws around the object.
+
+Detection never publishes a post, approves a photo or decides who owns something. People are never
+listed as objects; they become suggested blur areas. The method, the licence and the alternatives
+are in [docs/model_card.md](docs/model_card.md) and
+[docs/detector_evaluation.md](docs/detector_evaluation.md).
+
+## Deployment
+
+The repository contains a [Dockerfile](Dockerfile) (nginx, API and website in one container) and a
+[Render Blueprint](render.yaml) for a free web service. **[docs/deployment.md](docs/deployment.md)**
+is the step-by-step guide, with every setting, the health checks and what to expect on a free plan.
+
+GitHub stores the code. It does not run the app, and GitHub Pages cannot.
+
+| | State on 2026-12-23 |
+|---|---|
+| All features on the Firebase emulators, in a real browser | Checked |
+| Production container, started locally with 512 MB of memory | Checked, with throwaway keys |
+| Email accounts against a real Firebase project | **Not checked** |
+| Google sign-in by a real person | **Not checked** |
+| Gemini, with a real key | **Not checked**: no call was ever made |
+| Public website | **Not deployed yet**: it needs the owners' Render and Firebase accounts |
+
+## Privacy and security
+
+- The original photo is never stored. Only the thumbnail that the visitor approved is, without
+  location or camera data, and with the chosen areas blurred.
+- Private details about an item are shown to its owner only, claim answers to the two people
+  concerned. Neither ever goes to an AI.
+- Passwords go to Firebase Authentication and are never stored or logged by FindBack.
+- The session cookie cannot be read by scripts; in production it is bound to one HTTPS address.
+- Every request is checked on the server: who is signed in, and whether they may do this.
+- Limits apply to sign-in, writing, uploads (10 MB) and AI.
+- No secret is in the repository or reaches the browser. `.env` files and models are ignored by Git.
+
+More in [docs/privacy.md](docs/privacy.md) and [docs/security.md](docs/security.md).
+
+## Limitations
+
+- See the table above for what has not been checked against real cloud services.
+- A free host sleeps when nobody visits (the next visit waits about a minute), has little memory and
+  takes several seconds to detect objects.
+- Faces, codes and cards are only suggested for blurring, and some are missed. The visitor's own
+  review is the real protection.
+- The chat safety check can miss a scam and can mark an innocent message.
+- AI suggestions can be wrong. They are never applied without the visitor.
+- Limits are counted in memory by one server process and start again when it restarts.
+- Nothing is deleted automatically after a time; owners must decide on retention periods.
+- The interface is in English.
+
+The complete list is in [docs/known_issues.md](docs/known_issues.md).
+
+## Development
+
+```powershell
+python -m uv run --no-sync ruff check .
 python -m uv run --no-sync ruff format --check .
-python -m uv run --no-sync mypy                 # strict type checking
-python -m uv run --no-sync python scripts/measure_python_share.py
+python -m uv run --no-sync mypy
+python -m uv run --no-sync pytest tests/backend/unit      # or any other part of tests/
 ```
 
-The `pytest` command above leaves out the integration tests, which need the local Firebase emulators:
+The offline tests block network access. Tests in `tests/backend/integration` need the emulators:
 
 ```powershell
 firebase emulators:exec --only firestore,auth --project demo-findback-test "python -m uv run --no-sync pytest -m integration"
 ```
 
-## Environment profiles
+`tests/architecture/test_live_rehearsal.py` takes about 55 minutes; leave it out with `--ignore`.
 
-`FINDBACK_ENV` selects `dev`, `test` or `prod`. The backend refuses to start with an unsafe or mixed configuration, for example emulator variables in production or a real Firebase project in development. See `.env.example` and section 4 of the architecture document.
+| Path | Contents |
+|---|---|
+| `src/findback_frontend/`, `src/findback_backend/`, `src/findback_contracts/` | Website, API, shared models |
+| `deploy/`, `Dockerfile`, `render.yaml` | Production container |
+| `scripts/` | Start scripts, demo data, model download |
+| `tests/`, `tests_live/` | Tests; opt-in checks against a real Firebase project |
+| `docs/` | Documentation. [Project history and measurements](docs/project_history.md), [progress](docs/implementation_progress.md) |
 
-The Streamlit frontend reads the same `FINDBACK_ENV` (default `dev`) to pick the session cookie's name: `findback_session` in dev and test, `__Host-findback_session` in production, where `FINDBACK_API_URL` must also use `https`. Start both sides with the same value. In production the backend and Streamlit must be served from **one host name** behind one reverse proxy, or Streamlit never receives the `__Host-` cookie (see [docs/known_issues.md](docs/known_issues.md)).
-
-The dev-only **Diagnostics** page (not in the menu: open `/diagnostics` on a dev backend) shows whether the backend and Firestore are reachable and whether AI providers and object detection are switched on. It needs sign-in, shows status labels only, and never runs an AI model (for local AI it only asks Ollama which models it has). A production backend has no diagnostics route.
+[.env.example](.env.example) lists every setting. Settings are named there and never filled in.
 
 ## Authors
 
 - **Mouad Talibi** ([@MouadWork](https://github.com/MouadWork))
 - **MAmine_azaouaghe** ([@MAminezzz](https://github.com/MAminezzz))
 
-See also [AUTHORS.md](AUTHORS.md) and [FEATURES.md](FEATURES.md) (every feature and how it is built).
+See also [AUTHORS.md](AUTHORS.md). Licence: Apache 2.0, as declared in `pyproject.toml`. The YOLOX-S
+model comes from the OpenCV Zoo, which publishes it under Apache 2.0
+([review](docs/yolox_licence_review.md)).

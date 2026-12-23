@@ -2,7 +2,7 @@
 
 Each entry is a decision that the code cannot make by itself. For each one, this document gives the facts, the options and a recommendation. Entries marked "decided" record the owner's choice; the others are still open.
 
-**Date:** 2026-12-17, updated 2026-12-18 (Q2, Q7, B3 models, B7 decided; D13 added).
+**Date:** 2026-12-17, updated 2026-12-18 (Q2, Q7, B3 models, B7 decided; D13 added) and 2026-12-23 (hosting and cloud AI, by the owner's final brief: public site on a free host, Gemini for visitors, Ollama optional; see `docs/deployment.md`).
 
 ## B1: YOLOX weights (V0) — decided 2026-12-17
 
@@ -53,7 +53,9 @@ against the Firestore and Auth emulators. What it does not cover is in `docs/kno
   - **(b)** Add a consent checkbox like smart search's.
 - While Gemini is off (it is off now, B3), the box changes nothing that is sent.
 
-## B3: live AI
+## B3: live AI — direction decided 2026-12-23
+
+The owner asked for cloud AI as the public default, within a free quota and with consent for each request. The code is ready. **Still needed from the owner:** a Gemini key from a project without billing, and acceptance of Google's terms for it. The text below is the earlier analysis; its advice to keep AI off in production no longer applies.
 
 Enabling Gemini needs an API key and approval of the provider terms (privacy Q3). Enabling Ollama needs a local installation. Both are off today.
 
