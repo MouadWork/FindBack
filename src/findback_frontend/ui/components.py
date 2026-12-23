@@ -4,6 +4,7 @@ Icons come from :mod:`findback_frontend.ui.icons` (constant markup) or are emoji
 chosen here; neither ever carries user input.
 """
 
+import json
 from collections.abc import Sequence
 from html import escape
 from typing import Final, Literal
@@ -204,6 +205,22 @@ def auth_link(
     is built from the validated configuration; it is escaped all the same.
     """
     st.html(auth_anchor(label, url, icon=icon, primary=primary, stretch=width == "stretch"))
+
+
+def leave_for(label: str, url: str, *, icon: str) -> None:
+    """Go to a backend page by itself, in this tab. The link stays for a browser without scripts.
+
+    ``url`` is built from the validated configuration. It is written into the script as JSON
+    with ``<`` escaped, so it can only ever be a string there. The guard keeps a second run of
+    the page from sending a single-use ticket twice.
+    """
+    target = json.dumps(url).replace("<", "\\u003c")
+    script = (
+        "<script>if (!window.findbackLeaving) { window.findbackLeaving = true; "
+        f"window.location.replace({target}); }}</script>"
+    )
+    anchor = auth_anchor(label, url, icon=icon, primary=False, stretch=True)
+    st.html(anchor + script, unsafe_allow_javascript=True)
 
 
 def auth_anchor(

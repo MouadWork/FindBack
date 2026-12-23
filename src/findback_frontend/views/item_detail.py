@@ -88,7 +88,7 @@ def render() -> None:
     with st.container(key="fbpanel-description"):
         sub_heading("✎", "Description")
         st.text(item.description)
-        if item.questions:
+        if item.questions and item.type is ItemType.FOUND:  # only a found item is claimed
             st.write("")
             sub_heading("?", "Ownership questions", "A claimant must answer these privately.")
             for question in item.questions:

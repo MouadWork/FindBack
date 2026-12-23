@@ -414,10 +414,14 @@ and the sidebar says that the sign-in has ended.
 **First real Gemini calls (2026-12-23, `run_backend.ps1 -Gemini`):** one smart search was answered
 correctly in 0.9 s. The first photo suggestion failed with a server error from Google, and the page
 wrongly said that no AI was available. FindBack now asks again up to twice after such an error and
-says that the AI did not answer.
+says that the AI did not answer. After that, the owner's photo suggestions worked.
 
-**Not checked:** a real Firebase project with email accounts, Google sign-in by a person, a photo
-suggestion from the real Gemini, Render, browsers other than Chrome, a physical phone.
+**From the owner's second try:** signing out takes one click and ends on the welcome page (it needed
+a second link, "Finish signing out"). Ownership questions are offered only for a found item, on the
+report, edit and item pages: a lost post cannot be claimed, so nobody would answer them.
+
+**Not checked:** a real Firebase project with email accounts, Google sign-in by a person, matching,
+ownership questions and the scam check with the real Gemini, Render, browsers other than Chrome, a physical phone.
 
 **Failing before this pass, repaired in it:** 13 frontend tests (blur editor and object picker) and
 2 architecture tests (vision boundaries), left behind by the earlier picker and editor commit.

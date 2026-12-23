@@ -39,7 +39,7 @@ Browser ──> Streamlit frontend (src/findback_frontend)
 | Suggest details | A photo model suggests title, category, colour, brand and description of the chosen object; it leaves empty what it cannot see | `POST /photos/describe` with `focus`; the approved thumbnail is cropped to the object; `ai/tasks/describe_photo.py` |
 | Search | Keyword search and filters; smart search in plain language | `services/search.py`, `search/basic_intent.py` (fixed rules), Gemini or Ollama |
 | Matching | "Compare details (no AI)" and an AI check that combines rules and a model | `matching/simple.py`, `services/matches.py`, `ai/tasks/` |
-| Ownership questions | The finder asks questions only the owner can answer; AI can suggest some | `POST /ai/ownership-questions` |
+| Ownership questions | For a found item, the finder asks questions only the owner can answer; AI can suggest some | `POST /ai/ownership-questions` |
 | Claims | Claim an item by answering its questions; the finder accepts or declines | `services/claims.py`, `views/claims.py` |
 | Chat and hand-over | A private chat opens on acceptance; the finder confirms the hand-over | `services/chats.py`, `views/chats.py` |
 | Scam check | Warns about requests for money, codes, bank details or another app; works without AI | `safety/scam_rules.py`, `services/safety.py`, `ai/tasks/scam_check.py` |

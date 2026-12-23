@@ -58,6 +58,7 @@ from findback_frontend.views.report import (
     CATEGORY_KEY,
     DESCRIBE,
     DESCRIBE_OFF,
+    KIND_KEY,
     PHOTO_STATE,
     QUESTIONS_KEY,
     TITLE_KEY,
@@ -363,6 +364,7 @@ def test_report_page_suggests_questions_and_publishes_them(
     """The report page's suggestions come from the real endpoint (static, no AI here)."""
     token = dev_sign_in(client, "Amine", "amine@example.edu")
     at = render(monkeypatch, connect, token, "report")
+    at.radio(key=KIND_KEY).set_value(ItemType.FOUND).run()  # only a finder asks questions
     labels = {"Title": "Red umbrella", "Colour": "Red", "Location": "Library entrance"}
     for field in at.text_input:
         field.set_value(labels.get(field.label, ""))
@@ -537,6 +539,7 @@ def test_describe_without_an_ai_provider_is_the_safe_fallback(
     assert DESCRIBE not in [b.label for b in at.button]  # nothing is offered that cannot work
     shown = "".join(html.unescape(e.proto.body) for e in at.get("html"))
     assert DESCRIBE_OFF.split(".")[0] in shown
+    at.radio(key=KIND_KEY).set_value(ItemType.FOUND).run()
     at.text_input(key=TITLE_KEY).set_value("My own title")
     press(at, "Suggest ownership questions")  # the rest of the form still works
     assert at.text_input(key=TITLE_KEY).value == "My own title"

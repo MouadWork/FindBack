@@ -72,7 +72,7 @@ Needs no Google account, no real Firebase and no new tool. Follow `docs/demo.md`
 2. **U4:** select "Sign in (local demo)". The browser must leave Streamlit for `http://localhost:8000/api/v1/auth/dev/login` in the same tab, show the form, and after "Sign in" come back to `http://localhost:8501/`.
 3. **U2:** the sidebar must now say "Signed in as" with the chosen name. Open "Diagnostics": all statuses show and Firestore is "Reachable". This proves the Streamlit server received the HttpOnly cookie and sent it on as a bearer token.
 4. In the browser's developer tools, Application > Cookies > `http://localhost:8501`: `findback_session` is listed with HttpOnly and SameSite=Lax, and without Secure (local http only).
-5. Select "Sign out", then "Finish signing out". The sidebar returns to "Browsing as a guest", and the cookie is gone.
+5. Select "Sign out". The page goes on by itself and the sidebar returns to "Browsing as a guest", and the cookie is gone.
 6. Write down the date, browser and version, and the result of each step. Do not copy the cookie's value anywhere.
 
 A pass settles U2 and U4 for local development only. The production `__Host-` cookie over HTTPS behind one host stays unverified until a deployment exists.

@@ -9,6 +9,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 import findback_frontend.session as session
+from findback_contracts.enums import ItemType
 from findback_frontend.ui import photo_tools
 from findback_frontend.ui.ai_help import GEMINI_TERMS, LIMIT_TEXT
 from findback_frontend.views import browse, chats, matches, report
@@ -180,6 +181,7 @@ def test_ownership_questions_go_to_the_cloud_only_when_announced(
 ) -> None:
     backend.ai = ai
     at = page("report")
+    at = ok(at.radio(key=report.KIND_KEY).set_value(ItemType.FOUND).run())  # only a finder asks
     assert (report.QUESTIONS_CLOUD in shown(at)) is consent
     at.text_input(key=report.TITLE_KEY).set_value("Black backpack")
     press(at, "Suggest ownership questions")

@@ -384,7 +384,17 @@ def test_view_details_from_my_posts(backend: FakeBackend) -> None:
 
 
 @pytest.mark.usefixtures("signed_in")
+def test_editing_a_lost_item_offers_no_ownership_questions(backend: FakeBackend) -> None:
+    backend.items[0] |= {"type": "lost", "questions": ["Kept as it is?"]}
+    at = ok(view("my_posts"))
+    assert "questions-a" not in [t.key for t in at.text_area]
+    ok(at.button(key="FormSubmitter:edit-a-Save changes").click().run())
+    assert '"questions":["Kept as it is?"]' in backend.last("PUT", "/items/a").content.decode()
+
+
+@pytest.mark.usefixtures("signed_in")
 def test_editing_an_item(backend: FakeBackend) -> None:
+    backend.items[0]["type"] = "found"
     at = ok(view("my_posts"))
     at.text_input(key="title-a").input("Black wireless earbuds")
     at.text_area(key="questions-a").input("Brand?\n\nCase colour?")

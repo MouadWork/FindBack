@@ -568,6 +568,16 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
         hinted = detected_category()
     photo_help = ai_help(api, photo=True)
     text_help = ai_help(api)
+    # Outside the form: the answer changes the form at once, not only when it is sent.
+    kind = st.radio(
+        "What happened?",
+        [ItemType.LOST, ItemType.FOUND],
+        format_func=lambda value: (
+            "I lost something" if value is ItemType.LOST else "I found something"
+        ),
+        horizontal=True,
+        key=KIND_KEY,
+    )
     with st.form("report-form", border=False):
         describe = False
         use_hint = False
@@ -596,15 +606,6 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
             notice = st.session_state.pop(DESCRIBE_NOTICE_STATE, None)
             if isinstance(notice, tuple):
                 (st.info if notice[0] == "info" else st.error)(notice[1])
-        kind = st.radio(
-            "What happened?",
-            [ItemType.LOST, ItemType.FOUND],
-            format_func=lambda value: (
-                "I lost something" if value is ItemType.LOST else "I found something"
-            ),
-            horizontal=True,
-            key=KIND_KEY,
-        )
         title = st.text_input(
             "Title", max_chars=TITLE_MAX, placeholder="e.g. Black wireless earbuds", key=TITLE_KEY
         )
@@ -660,27 +661,37 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
         secret = st.text_area(
             "Private details (optional, never shown publicly)",
             max_chars=SECRET_MAX,
-            help="Something only the real owner would know. Used to check claims.",
-        )
-        st.html(
-            '<div class="fb-fact" style="margin-top:.4rem">'
-            + icons.SHIELD
-            + "Ownership questions</div>"
-        )
-        show_suggestions()
-        questions = st.text_area(
-            "Ownership questions (optional, one per line)",
-            key=QUESTIONS_KEY,
-            placeholder="e.g. What sticker is on the lid?",
             help=(
-                "Asked to anyone who claims a found item; you compare their answers with "
-                f"your private details. At most {QUESTIONS_MAX}, each {QUESTION_MIN} to "
-                f"{QUESTION_MAX} characters. Edit or delete any suggestion."
+                "Something only the real owner would know. Used to check claims."
+                if kind is ItemType.FOUND
+                else "Something only you know about it, to prove it is yours. Only you see it."
             ),
         )
-        suggest = st.form_submit_button("Suggest ownership questions", icon=":material/lightbulb:")
-        if text_help is AiHelp.CLOUD:
-            st.caption(QUESTIONS_CLOUD)
+        # Only the finder asks: a lost post cannot be claimed, so nobody would answer.
+        questions = ""
+        suggest = False
+        if kind is ItemType.FOUND:
+            st.html(
+                '<div class="fb-fact" style="margin-top:.4rem">'
+                + icons.SHIELD
+                + "Ownership questions</div>"
+            )
+            show_suggestions()
+            questions = st.text_area(
+                "Ownership questions (optional, one per line)",
+                key=QUESTIONS_KEY,
+                placeholder="e.g. What sticker is on the lid?",
+                help=(
+                    "Asked to anyone who claims a found item; you compare their answers with "
+                    f"your private details. At most {QUESTIONS_MAX}, each {QUESTION_MIN} to "
+                    f"{QUESTION_MAX} characters. Edit or delete any suggestion."
+                ),
+            )
+            suggest = st.form_submit_button(
+                "Suggest ownership questions", icon=":material/lightbulb:"
+            )
+            if text_help is AiHelp.CLOUD:
+                st.caption(QUESTIONS_CLOUD)
         publish = st.form_submit_button(
             "Publish report", type="primary", icon=":material/send:", width="stretch"
         )

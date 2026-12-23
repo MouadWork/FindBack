@@ -88,12 +88,14 @@ def edit_form(api: FindBackApi, item: ItemPublic) -> None:
         description = st.text_area(
             "Description", item.description, max_chars=DESCRIPTION_MAX, key=f"desc-{item.id}"
         )
-        questions = st.text_area(
-            "Ownership questions (one per line)",
-            "\n".join(item.questions),
-            key=f"questions-{item.id}",
-            help="A claimant must answer these. Changing them does not affect sent claims.",
-        )
+        questions = "\n".join(item.questions)
+        if item.type is ItemType.FOUND:  # a lost post cannot be claimed: nobody answers them
+            questions = st.text_area(
+                "Ownership questions (one per line)",
+                questions,
+                key=f"questions-{item.id}",
+                help="A claimant must answer these. Changing them does not affect sent claims.",
+            )
         if not st.form_submit_button("Save changes", type="primary", icon=":material/save:"):
             return
     fields = {

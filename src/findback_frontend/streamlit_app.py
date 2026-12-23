@@ -15,7 +15,7 @@ from findback_frontend.session import (
     session_refused,
 )
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import auth_link, footer, register_button, sign_in_button
+from findback_frontend.ui.components import footer, leave_for, register_button, sign_in_button
 from findback_frontend.ui.theme import apply_theme
 from findback_frontend.views.notifications import BADGE_SECONDS, sidebar_badge
 
@@ -31,6 +31,7 @@ NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 SIDEBAR_PAGES = tuple(name for _, names in NAV_GROUPS for name in names)
 LOGOUT_TICKET_STATE = "logout-ticket"
 SESSION_ENDED = "Your sign-in has ended. Please sign in again."
+SIGNING_OUT = "Signing you out…"
 SERVER_OFFLINE = "Server unreachable"  # users see this in production too: no developer jargon
 # Streamlit marks the current page link only with a generated class, so the theme finds it
 # through this container key instead.
@@ -52,6 +53,14 @@ def account_box() -> None:
     st.html('<div class="fb-side-rule"></div>')
     side_label("Account")
     forget_refusal()
+    ticket = st.session_state.get(LOGOUT_TICKET_STATE)
+    if isinstance(ticket, str):
+        # The server has ended the session; only it can clear the HttpOnly cookie, on its own
+        # page, which comes straight back here as a guest (sign in, create an account).
+        session_refused()
+        st.caption(SIGNING_OUT)
+        leave_for("Continue", config().logout_complete_url(ticket), icon=icons.LOGOUT)
+        return
     with open_api() as api:
         if not api.healthy():
             st.error(SERVER_OFFLINE)
@@ -84,15 +93,8 @@ def account_box() -> None:
                 st.session_state[LOGOUT_TICKET_STATE] = api.logout()
             except ApiError as error:
                 st.caption(error_text(error))
-    ticket = st.session_state.get(LOGOUT_TICKET_STATE)
-    if isinstance(ticket, str):
-        auth_link(
-            "Finish signing out",
-            config().logout_complete_url(ticket),
-            icon=icons.LOGOUT,
-            primary=False,
-            width="stretch",
-        )
+            else:
+                st.rerun()
 
 
 def main() -> None:

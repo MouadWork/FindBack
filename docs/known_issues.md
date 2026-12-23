@@ -161,7 +161,8 @@ local-only, so they keep the fallbacks above unless a local model is switched on
 `FINDBACK_GEMINI_MODEL` when Google retires it. The real Gemini answered one smart search
 correctly that day, so the `v1` API accepts that request and its schema. The first photo
 suggestion got a server error from Google (500, 502 or 503; the log did not say which, it does
-now). Whether the photo, matching, ownership and scam requests are accepted is still unverified.
+now); later ones worked, as the owner reported. Whether the matching, ownership and scam requests
+are accepted is still unverified.
 
 Gemini stays off, with a warning, if the environment sets any SDK variable that could
 redirect it or change its trust (for example `SSL_CERT_FILE`, `GOOGLE_GEMINI_BASE_URL` or

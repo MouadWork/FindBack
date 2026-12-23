@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -161,10 +162,35 @@ def test_the_sidebar_shows_the_signed_in_user_and_signs_out() -> None:
     at = no_exceptions(app())
     assert "<b>Prof Demo</b>" in html(at)
     button(at, "Sign out").click().run()
-    links = auth_links(no_exceptions(at))
-    assert any("logout/complete?ticket=ticket-1" in link for link in links)
-    assert any("Finish signing out" in link for link in links)
+    page = html(no_exceptions(at))
+    # One click: the page goes on to the backend's last step by itself, once, in this tab.
+    (leaving,) = [e.proto for e in at.get("html") if "logout/complete" in e.proto.body]
+    assert leaving.unsafe_allow_javascript
+    assert "window.location.replace(" in leaving.body
+    assert "if (!window.findbackLeaving)" in leaving.body  # a ticket works only once
+    assert leaving.body.count("logout/complete?ticket=ticket-1") == 2  # the script and a link
+    assert "Signing you out…" in [c.value for c in at.caption]
+    assert "Prof Demo" not in page
+    assert "Welcome back" not in page
+    assert "Sign out" not in [b.label for b in at.button]
     assert not at.get("link_button")  # a new tab would leave this one stale (U4)
+
+
+@pytest.mark.usefixtures("backend")
+def test_only_the_sign_out_step_runs_a_script() -> None:
+    assert not [e for e in app().get("html") if e.proto.unsafe_allow_javascript]
+
+
+def test_an_address_can_never_leave_the_sign_out_script(monkeypatch: pytest.MonkeyPatch) -> None:
+    from findback_frontend.ui import components
+
+    shown: list[str] = []
+    monkeypatch.setattr(
+        components, "st", SimpleNamespace(html=lambda body, **_options: shown.append(body))
+    )
+    components.leave_for("Continue", 'https://x.example/?t="</script><b>', icon="")
+    assert shown[0].count("</script>") == 1  # only the script's own end
+    assert "<b>" not in shown[0]
 
 
 @pytest.mark.usefixtures("signed_in")
@@ -270,10 +296,14 @@ def test_browse_refuses_filters_the_contract_rejects(monkeypatch: pytest.MonkeyP
 
 
 def test_item_details_show_public_fields_only(backend: FakeBackend) -> None:
-    backend.items[0] |= {"questions": ["What is engraved on it?"], "ownerName": "Sara"}
-    at = no_exceptions(view("item_detail", id="a"))
-    assert "Black earbuds" in html(at)
+    asked = {"questions": ["What is engraved on it?"], "ownerName": "Sara"}
+    backend.items[1] |= asked  # found
+    at = no_exceptions(view("item_detail", id="b"))
+    assert "Red keys" in html(at)
     assert {"Red", "Library", "Sara", "• What is engraved on it?"} <= set(texts(at))
+    backend.items[0] |= asked  # lost: nobody can claim it, so nobody is asked
+    at = no_exceptions(view("item_detail", id="a"))
+    assert "• What is engraved on it?" not in texts(at)
 
 
 def test_item_details_without_owner_or_date(backend: FakeBackend) -> None:

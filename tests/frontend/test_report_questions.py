@@ -8,10 +8,15 @@ from streamlit.testing.v1 import AppTest
 
 import findback_frontend.session as session
 from findback_contracts.ai import OwnershipQuestionsResponse
-from findback_contracts.enums import InferenceSource
+from findback_contracts.enums import InferenceSource, ItemType
 from findback_contracts.limits import QUESTIONS_MAX
 from findback_frontend.presentation import merge_questions, suggestion_caption
-from findback_frontend.views.report import CATEGORY_KEY, QUESTIONS_KEY, SUGGESTED_STATE
+from findback_frontend.views.report import (
+    CATEGORY_KEY,
+    KIND_KEY,
+    QUESTIONS_KEY,
+    SUGGESTED_STATE,
+)
 from tests.frontend.fake_backend import FakeBackend, error, published
 
 TIMEOUT = 30
@@ -32,13 +37,19 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> FakeBackend:
     return fake
 
 
-def report() -> AppTest:
+def report(kind: ItemType = ItemType.FOUND) -> AppTest:
+    """The report page of someone who found something: only they ask questions."""
+
     def script() -> None:
         from findback_frontend.views import report
 
         report.render()
 
-    return AppTest.from_function(script, default_timeout=TIMEOUT).run()
+    return choose(AppTest.from_function(script, default_timeout=TIMEOUT).run(), kind)
+
+
+def choose(at: AppTest, kind: ItemType) -> AppTest:
+    return at.radio(key=KIND_KEY).set_value(kind).run()
 
 
 def fill(at: AppTest, title: str = "Red umbrella", questions: str | None = None) -> AppTest:
@@ -194,8 +205,22 @@ def test_edited_questions_are_published(backend: FakeBackend) -> None:
     assert published(at)
     assert sent_body(backend, "/items")["questions"] == [STATIC[0], "What colour is the strap?"]
     assert SUGGESTED_STATE not in at.session_state
-    at = press(at, "Report another item")
+    at = choose(press(at, "Report another item"), ItemType.FOUND)
     assert questions_box(at).value == ""  # a new report starts empty
+
+
+def test_someone_who_lost_an_item_is_not_asked_for_questions(backend: FakeBackend) -> None:
+    """Owner's request (2026-12-23): the finder asks. A lost post cannot be claimed."""
+    at = report()
+    questions_box(at).set_value("What is on the strap?")
+    at = choose(at, ItemType.LOST)
+    assert QUESTIONS_KEY not in [t.key for t in at.text_area]
+    assert SUGGEST not in [b.label for b in at.button]
+    assert "Ownership questions" not in "".join(e.proto.body for e in at.get("html"))
+    at = press(fill(at), PUBLISH)
+    assert published(at)
+    body = sent_body(backend, "/items")
+    assert (body["type"], body["questions"]) == ("lost", [])
 
 
 def test_a_report_without_questions_still_publishes(backend: FakeBackend) -> None:
