@@ -95,20 +95,37 @@ if ($OllamaTextModel -or $OllamaVisionModel) {
 }
 if ($Gemini) {
     # Kept in this process and its children only: never in a file, the history or the output.
-    $key = "$(Read-Host -MaskInput -Prompt 'Gemini API key (typing is hidden)')".Trim()
-    if (-not $key) { throw "No Gemini key entered. Start again, or leave -Gemini out." }
-    # A check only: it lists one model name and uses no AI quota. The backend starts either way.
-    try {
-        $null = Invoke-RestMethod -Uri "https://generativelanguage.googleapis.com/v1/models?pageSize=1" -Headers @{ "x-goog-api-key" = $key } -TimeoutSec 10 -NoProxy
-        Write-Host "Cloud AI: Google Gemini, key accepted. Used only when someone asks for it on a page."
-    } catch {
-        $status = $_.Exception.Response.StatusCode.value__
-        if ($status) {
-            Write-Warning "Google refused the Gemini key (HTTP $status). Check it in Google AI Studio. Until then the cloud AI says 'unavailable'; everything else works."
-        } else {
-            Write-Warning "Google could not be reached to check the Gemini key. The cloud AI needs an internet connection; everything else works."
+    $key = ""
+    foreach ($attempt in 1..3) {
+        $typed = "$(Read-Host -MaskInput -Prompt 'Gemini API key (hidden): paste it and press Enter')"
+        # VS Code's terminal hands Ctrl+V to PowerShell as this one control character, which a
+        # hidden prompt does not turn into the pasted text. The user pasted, so read it here.
+        if ($typed.Contains([char]0x16)) { $typed = "$(Get-Clipboard -Raw)" }
+        $typed = ($typed -replace '\p{Cc}', '').Trim(' ', '"', "'")
+        # Checked before anything leaves this computer: the clipboard may hold something else.
+        if ($typed -notmatch '^[A-Za-z0-9_.-]{20,200}$') {
+            Write-Warning "That is not an API key ($($typed.Length) characters). Copy the key in Google AI Studio, then paste it here."
+            continue
+        }
+        # Lists one model name and uses no AI quota.
+        try {
+            $null = Invoke-RestMethod -Uri "https://generativelanguage.googleapis.com/v1/models?pageSize=1" -Headers @{ "x-goog-api-key" = $typed } -TimeoutSec 10 -NoProxy
+            $key = $typed
+            Write-Host "Cloud AI: Google Gemini, key accepted. Used only when someone asks for it on a page."
+            break
+        } catch {
+            $status = $_.Exception.Response.StatusCode.value__
+            if (-not $status) {
+                $key = $typed
+                Write-Warning "Google could not be reached to check the Gemini key. The cloud AI needs an internet connection; everything else works."
+                break
+            }
+            $said = try { "$(($_.ErrorDetails.Message | ConvertFrom-Json).error.message)".Replace($typed, "[key]") } catch { "" }
+            Write-Warning "Google refused this key (HTTP $status). $said"
         }
     }
+    Remove-Variable typed
+    if (-not $key) { throw "No working Gemini key. Start again, or leave -Gemini out: everything except the cloud AI works without it." }
     $env:FINDBACK_GEMINI_API_KEY = $key
     Remove-Variable key
 }

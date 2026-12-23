@@ -109,7 +109,12 @@ def test_the_local_backend_uses_a_gemini_key_only_when_asked_and_never_shows_it(
     assert "[switch]$Gemini" in script  # a switch: the key is never a command-line argument
     assert "Read-Host -MaskInput" in script
     shown = [line for line in script.splitlines() if "Write-" in line]
-    assert not [line for line in shown if "$key" in line]
+    assert not [line for line in shown if "$key" in line or "$typed " in line or '$typed"' in line]
+    assert '.Replace($typed, "[key]")' in script  # Google's message may quote the key
+    pattern = script.index("-notmatch '^[A-Za-z0-9_.-]{20,200}$'")
+    assert pattern < script.index(
+        'Invoke-RestMethod -Uri "https://generativelanguage'
+    )  # checked first
 
 
 # --- secrets and models stay out of Git ------------------------------------------------------
