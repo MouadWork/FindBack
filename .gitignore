@@ -36,6 +36,11 @@ firestore-debug.log
 
 # ML artifacts (optional stages)
 models/
+*.onnx
+*.pt
+*.pth
+*.safetensors
+*.gguf
 
 # Editors / OS
 .vscode/

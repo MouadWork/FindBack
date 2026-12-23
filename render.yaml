@@ -1,0 +1,28 @@
+# Render Blueprint: FindBack as one free web service (docs/deployment.md).
+# "sync: false" values are asked for in Render's dashboard and are never stored here.
+services:
+  - type: web
+    name: findback
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: false
+    envVars:
+      - key: FINDBACK_FIREBASE_PROJECT_ID
+        sync: false
+      - key: FINDBACK_FIREBASE_WEB_API_KEY
+        sync: false
+      - key: FINDBACK_TOKEN_SIGNING_KEY
+        generateValue: true
+      # A secret file: Dashboard > Environment > Secret Files.
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/firebase-service-account.json
+      # Optional. Without it every AI feature says that it is not available.
+      - key: FINDBACK_GEMINI_API_KEY
+        sync: false
+      - key: FINDBACK_GEMINI_DAILY_CAP
+        value: "200"
+      # One look per photo: the free plan has a tenth of a CPU (docs/deployment.md).
+      - key: FINDBACK_DETECTOR_TILES
+        value: "1"

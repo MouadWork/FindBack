@@ -1,0 +1,10 @@
+# Only what the image needs (an allowlist, so that a local .env or key can never be copied in).
+*
+!pyproject.toml
+!uv.lock
+!src
+!.streamlit/config.toml
+!deploy
+!scripts/fetch_detector_model.py
+**/__pycache__
+**/*.pyc
