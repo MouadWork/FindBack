@@ -225,7 +225,8 @@ GitHub stores the code. It does not run the app, and GitHub Pages cannot.
 
 | | State on 2026-12-23 |
 |---|---|
-| All features on the Firebase emulators, in a real browser | Checked |
+| Offline test suite, on GitHub Actions (Linux) | Passed |
+| Main journeys on the Firebase emulators, in Chrome | Checked |
 | Production container, started locally with 512 MB of memory | Checked, with throwaway keys |
 | Email accounts against a real Firebase project | **Not checked** |
 | Google sign-in by a real person | **Not checked** |

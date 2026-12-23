@@ -397,6 +397,8 @@ tests); `uv.lock`, `pyproject.toml` and the original project unchanged.
   limits, contracts, routes and API document. Emulator tests: the cross-layer journey, AI, item
   detection and development sessions. **The full suites were not run locally**, by the owner's
   instruction; the coverage and Python-share figures were not measured again.
+- GitHub Actions ran the offline suite (without the live rehearsal) on Linux for commit `4909916`:
+  passed, for the first time on GitHub. The emulator suite is not part of it.
 - In Chrome, on the emulators: two people from registration to the confirmed hand-over, one of them
   on a phone-sized screen, and a look at every page.
 - The production container with 512 MB of memory and throwaway keys.

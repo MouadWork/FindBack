@@ -48,6 +48,8 @@ jobs:
       # configuration (-m "not integration").
       - name: Offline tests
         run: uv run --no-sync pytest -q -p no:cacheprovider tests --ignore=tests/architecture/test_live_rehearsal.py
-      # Sends only package names and versions to osv.dev.
+      # Sends only package names and versions to osv.dev. The one exception is a crash in
+      # Pillow's ImageMath, which nothing here uses (test_infrastructure.py checks that). It has
+      # no fixed version yet; once one exists this step fails again, so that Pillow is updated.
       - name: Dependency audit
-        run: uv audit --frozen
+        run: uv audit --frozen --ignore-until-fixed GHSA-rr9w-vmjp-9cg9

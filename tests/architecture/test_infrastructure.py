@@ -186,3 +186,14 @@ def test_ci_runs_the_offline_checks_only_with_read_access() -> None:
     assert "-m integration" not in text  # the emulator suite is not run in CI
     assert "secrets." not in text  # no credential of any kind
     assert "python-version-file: .python-version" in text
+
+
+def test_the_module_behind_the_audit_exception_is_never_used() -> None:
+    """GHSA-rr9w-vmjp-9cg9 is in Pillow's ImageMath; the CI audit skips it for that reason."""
+    users = [
+        path.relative_to(ROOT).as_posix()
+        for folder in ("src", "scripts")
+        for path in (ROOT / folder).rglob("*.py")
+        if "ImageMath" in path.read_text("utf-8")
+    ]
+    assert users == []
