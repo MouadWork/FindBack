@@ -100,6 +100,18 @@ def test_the_local_backend_turns_local_ai_and_detection_on_only_when_asked() -> 
     assert "OLLAMA_ALLOW_PRIVATE_NETWORK = " not in script
 
 
+def test_the_local_backend_uses_a_gemini_key_only_when_asked_and_never_shows_it() -> None:
+    script = (ROOT / "scripts" / "run_backend.ps1").read_text(encoding="utf-8")
+    cleared = script.index('@("FINDBACK_GEMINI_API_KEY", "GEMINI_API_KEY"')
+    asked = script.index("if ($Gemini) {")
+    assert cleared < asked < script.index("$env:FINDBACK_GEMINI_API_KEY = $key")
+    assert script.count("$env:FINDBACK_GEMINI_API_KEY = ") == 1  # set by the switch only
+    assert "[switch]$Gemini" in script  # a switch: the key is never a command-line argument
+    assert "Read-Host -MaskInput" in script
+    shown = [line for line in script.splitlines() if "Write-" in line]
+    assert not [line for line in shown if "$key" in line]
+
+
 # --- secrets and models stay out of Git ------------------------------------------------------
 
 

@@ -28,6 +28,9 @@ Open three PowerShell windows in the project folder
 # Everything: local text AI, photo AI and object detection
 pwsh -NoProfile -File scripts\run_backend.ps1 -OllamaTextModel qwen2.5:1.5b -OllamaVisionModel qwen3-vl:2b-instruct -DetectorModel D:\dev-tmp\findback-python\models\object_detection_yolox_2022nov.onnx
 
+# Cloud AI instead of Ollama, as on the public site: asks for a Gemini key and never saves it
+pwsh -NoProfile -File scripts\run_backend.ps1 -Gemini -DetectorModel D:\dev-tmp\findback-python\models\object_detection_yolox_2022nov.onnx
+
 # No AI and no detection (everything else works)
 pwsh -NoProfile -File scripts\run_backend.ps1
 ```

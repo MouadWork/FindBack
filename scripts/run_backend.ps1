@@ -3,18 +3,22 @@
 #   pwsh -NoProfile -File scripts\run_backend.ps1
 #
 # Local only: a "demo-" project, emulators on 127.0.0.1, development profile, no
-# production Firebase and no cloud AI. Data lives in the emulator and is gone when
-# it stops. Press Ctrl+C to stop both the API and the emulators.
+# production Firebase, and no cloud AI unless you ask for it with -Gemini. Data lives in
+# the emulator and is gone when it stops. Press Ctrl+C to stop both the API and the emulators.
 #
 # Optional, all free and local (docs/local_setup.md):
 #   -OllamaTextModel qwen2.5:1.5b   local AI through Ollama on 127.0.0.1:11434
 #   -OllamaVisionModel qwen3-vl:2b-instruct  local photo check and "Suggest details from the photo"
 #   -DetectorModel D:\models\object_detection_yolox_2022nov.onnx
 #                                   object detection with the approved YOLOX-S file
-# Without them, local AI and detection are off and everything else still works.
+# Optional cloud AI, as on the public site:
+#   -Gemini                         asks for a Gemini API key (typing is hidden) and uses it until
+#                                   the backend stops. It is never saved. Use a key without billing.
+# Without them, AI and detection are off and everything else still works.
 #
 # Before starting, the script checks Java (needed by the emulators), the ports and, when a
-# model is named, whether Ollama answers and has it. It never downloads anything.
+# model is named, whether Ollama answers and has it; with -Gemini, whether Google accepts
+# the key. It never downloads anything.
 # Stop with Ctrl+C in this window: the API and the emulators stop together.
 param(
     [string]$Python = "$env:USERPROFILE\.venvs\findback-python\Scripts\python.exe",
@@ -25,7 +29,8 @@ param(
     [int]$Port = 8000,
     [string]$OllamaTextModel = "",
     [string]$OllamaVisionModel = "",
-    [string]$DetectorModel = ""
+    [string]$DetectorModel = "",
+    [switch]$Gemini
 )
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
@@ -57,7 +62,7 @@ $env:NO_UPDATE_NOTIFIER = "1"
 foreach ($name in @("FINDBACK_GEMINI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS")) {
     Remove-Item "Env:$name" -ErrorAction SilentlyContinue
 }
-# Only the switches below turn local AI or detection on; inherited values never do.
+# Only the switches below turn AI or detection on; inherited values never do.
 foreach ($name in @(
         "FINDBACK_AI_PROVIDERS_ENABLED", "FINDBACK_OLLAMA_BASE_URL", "FINDBACK_OLLAMA_ALLOW_PRIVATE_NETWORK",
         "FINDBACK_OLLAMA_TEXT_MODEL", "FINDBACK_OLLAMA_VISION_MODEL", "FINDBACK_DETECTOR_ENABLED",
@@ -87,7 +92,27 @@ if ($OllamaTextModel -or $OllamaVisionModel) {
         $env:FINDBACK_OLLAMA_VISION_MODEL = $OllamaVisionModel
         Write-Host "Local AI (photos): Ollama model $OllamaVisionModel on 127.0.0.1."
     }
-} else {
+}
+if ($Gemini) {
+    # Kept in this process and its children only: never in a file, the history or the output.
+    $key = "$(Read-Host -MaskInput -Prompt 'Gemini API key (typing is hidden)')".Trim()
+    if (-not $key) { throw "No Gemini key entered. Start again, or leave -Gemini out." }
+    # A check only: it lists one model name and uses no AI quota. The backend starts either way.
+    try {
+        $null = Invoke-RestMethod -Uri "https://generativelanguage.googleapis.com/v1/models?pageSize=1" -Headers @{ "x-goog-api-key" = $key } -TimeoutSec 10 -NoProxy
+        Write-Host "Cloud AI: Google Gemini, key accepted. Used only when someone asks for it on a page."
+    } catch {
+        $status = $_.Exception.Response.StatusCode.value__
+        if ($status) {
+            Write-Warning "Google refused the Gemini key (HTTP $status). Check it in Google AI Studio. Until then the cloud AI says 'unavailable'; everything else works."
+        } else {
+            Write-Warning "Google could not be reached to check the Gemini key. The cloud AI needs an internet connection; everything else works."
+        }
+    }
+    $env:FINDBACK_GEMINI_API_KEY = $key
+    Remove-Variable key
+}
+if (-not ($OllamaTextModel -or $OllamaVisionModel -or $Gemini)) {
     $env:FINDBACK_AI_PROVIDERS_ENABLED = "false"
 }
 if ($DetectorModel) {

@@ -42,8 +42,9 @@ paid service. Streamlit's usage statistics and FastAPI's telemetry are switched 
 | **Production Firebase project** | Real email accounts and optional Google sign-in, data that survives restarts, a deployment | Spark plan is free within quotas; backups and scheduled exports need billing (`docs/deployment_readiness.md`) |
 | **A host** | Running the app for other people over HTTPS | A free Render web service is prepared (`docs/deployment.md`), with little power and a sleep after 15 minutes; not needed for local use |
 
-The app never downloads a model, never calls Gemini without a key, and never calls a
-cloud service in local use.
+The app never downloads a model and never calls Gemini without a key. In local use it calls no
+cloud service, unless you start the backend with `-Gemini`: it then asks for a key (typing is
+hidden, nothing is saved) and uses Gemini only when you ask for it on a page.
 
 ## 2. Local AI with Ollama (optional)
 
