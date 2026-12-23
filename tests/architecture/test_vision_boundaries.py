@@ -144,8 +144,10 @@ def test_services_never_build_or_load_a_detector_themselves() -> None:
     for name in ("items.py", "photos.py"):
         path = SRC / "findback_backend" / "services" / name
         vision = {m for m in _imports(path) if m.startswith("findback_backend.vision")}
-        # ``labels`` is the fixed table of label names; it opens no file and no model.
-        allowed = {f"findback_backend.vision.{part}" for part in ("base", "null", "labels")}
+        # ``labels`` is the fixed table of label names and ``chosen`` picks one object out of a
+        # finished result; they open no file and no model.
+        parts = ("base", "null", "labels", "chosen")
+        allowed = {f"findback_backend.vision.{part}" for part in parts}
         assert vision <= allowed, name
         source = path.read_text(encoding="utf-8")
         assert "build_detector" not in source
@@ -190,9 +192,9 @@ def _all_subclasses(base: type[BaseModel]) -> set[type[BaseModel]]:
     return found
 
 
-# The box the user chose or drew: it only says which part of the approved thumbnail the
-# photo AI may look at. It is never stored and never becomes a detection.
-USER_CHOSEN_BOX = ("DescribeFocus", "box", DetectionBox)
+# The box the user chose or drew: it only says which part of the approved thumbnail the post
+# is about. It is stored as the user's choice and never becomes a detection.
+USER_CHOSEN_BOX = ("ChosenObject", "box", DetectionBox)
 
 
 def test_no_request_model_accepts_a_detection() -> None:

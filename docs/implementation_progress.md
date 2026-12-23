@@ -404,6 +404,9 @@ tests); `uv.lock`, `pyproject.toml` and the original project unchanged.
 - The production container with 512 MB of memory and throwaway keys.
 - Detection on 70 COCO photos (`docs/detector_evaluation.md`, section 0).
 
+**After the owner's first try:** a post showed every detected object with its score, even one under
+a blurred area. A post now stores, shows and compares only the object its owner chose.
+
 **Not checked:** a real Firebase project with email accounts, Google sign-in by a person, any Gemini
 call, Render, browsers other than Chrome, a physical phone.
 

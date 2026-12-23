@@ -10,9 +10,8 @@ from typing import Final, Literal
 
 import streamlit as st
 
-from findback_contracts.detections import DetectionResult
-from findback_contracts.enums import DetectionStatus, ItemStatus, ItemType
-from findback_contracts.items import ItemPublic
+from findback_contracts.enums import ItemStatus, ItemType
+from findback_contracts.items import ChosenObjectView, ItemPublic
 from findback_frontend.config import REGISTER_LABEL, SIGN_IN_LABEL
 from findback_frontend.presentation import (
     CATEGORY_LABELS,
@@ -296,46 +295,37 @@ def picture(item: ItemPublic) -> str:
     return f'<img src="{escape(thumbnail, quote=True)}" alt="Item photo">'
 
 
-def detection_boxes(result: DetectionResult | None) -> str:
-    """Labelled outlines of detected objects, placed over a photo (markup, numbers only)."""
-    if result is None or result.status is not DetectionStatus.OK:
+def chosen_outline(chosen: ChosenObjectView | None) -> str:
+    """The outline of the object a post is about, over its photo (markup).
+
+    Only the owner's choice: other objects on the photo are nobody's business. The name comes
+    from the detector's fixed list; a hand-drawn box has none.
+    """
+    if chosen is None:
         return ""
-    return "".join(
-        f'<div class="fb-box" style="left:{100 * o.box.x:.3f}%;top:{100 * o.box.y:.3f}%;'
-        f'width:{100 * o.box.width:.3f}%;height:{100 * o.box.height:.3f}%">'
-        f"<span>{escape(o.label)} {round(o.confidence * 100)}%</span></div>"
-        for o in result.objects
+    box = chosen.box
+    name = "" if chosen.label is None else f"<span>{escape(chosen.label.capitalize())}</span>"
+    return (
+        f'<div class="fb-box" style="left:{100 * box.x:.3f}%;top:{100 * box.y:.3f}%;'
+        f'width:{100 * box.width:.3f}%;height:{100 * box.height:.3f}%">{name}</div>'
     )
 
 
-def detection_chips(result: DetectionResult | None) -> str:
-    """Detected labels as chips, most confident first (markup)."""
-    if result is None or result.status is not DetectionStatus.OK or not result.objects:
-        return ""
-    found = sorted(result.objects, key=lambda o: -o.confidence)
-    chips = "".join(
-        f'<span class="fb-chip">{icons.SCAN}{escape(o.label)}'
-        f"<small>{round(o.confidence * 100)}%</small></span>"
-        for o in found
-    )
-    return f'<div class="fb-chips">{chips}</div>'
-
-
-def photo_viewer(item: ItemPublic, *, show_detections: bool = True) -> str:
-    """The item photo, with detected objects outlined when there are any (markup)."""
+def photo_viewer(item: ItemPublic) -> str:
+    """The item photo, with the object the post is about outlined (markup)."""
     thumbnail = safe_thumbnail(item.thumbnail_data_url)
     if thumbnail is None:
         return f'<div class="fb-photo">{picture(item)}</div>'
-    boxes = detection_boxes(item.detection) if show_detections else ""
+    outline = chosen_outline(item.chosen_object)
     caption = ""
-    if boxes:
+    if outline:
         caption = (
-            f'<div class="fb-photo-caption">{icons.SCAN}Outlines show objects found by '
-            "local detection: hints only.</div>"
+            f'<div class="fb-photo-caption">{icons.SCAN}The outline shows the '
+            f"{'lost' if item.type is ItemType.LOST else 'found'} item.</div>"
         )
     return (
         f'<div class="fb-photo"><div class="fb-viewer">'
-        f'<img src="{escape(thumbnail, quote=True)}" alt="Item photo">{boxes}</div>'
+        f'<img src="{escape(thumbnail, quote=True)}" alt="Item photo">{outline}</div>'
         f"{caption}</div>"
     )
 

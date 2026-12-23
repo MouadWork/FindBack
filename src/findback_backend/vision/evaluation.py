@@ -36,6 +36,7 @@ from typing import Any, Final
 from PIL import Image
 
 from findback_backend.vision.base import ObjectDetector
+from findback_backend.vision.chosen import iou
 from findback_backend.vision.labels import COCO_LABELS, NEVER_REPORTED
 from findback_contracts.detections import DetectionBox
 from findback_contracts.enums import DetectionStatus, ItemCategory
@@ -135,16 +136,6 @@ class Report:
 
 
 # --- geometry and metrics ----------------------------------------------------------------
-
-
-def iou(a: DetectionBox, b: DetectionBox) -> float:
-    """Intersection over union of two boxes (0 when they do not overlap)."""
-    width = min(a.x + a.width, b.x + b.width) - max(a.x, b.x)
-    height = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
-    if width <= 0 or height <= 0:
-        return 0.0
-    overlap = width * height
-    return overlap / (a.width * a.height + b.width * b.height - overlap)
 
 
 def _ratio(part: int, whole: int) -> float | None:

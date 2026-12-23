@@ -17,6 +17,7 @@ from PIL import Image
 
 from findback_backend.imaging.decode import decode_photo
 from findback_backend.tools import evaluate_detector
+from findback_backend.vision.chosen import iou
 from findback_backend.vision.evaluation import (
     Case,
     EvaluationError,
@@ -25,7 +26,6 @@ from findback_backend.vision.evaluation import (
     Truth,
     average_precision,
     folder_loader,
-    iou,
     parse_manifest,
     run,
     score,

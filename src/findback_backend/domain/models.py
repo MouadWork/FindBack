@@ -19,6 +19,7 @@ from findback_contracts.enums import (
     NotificationType,
     ReportTargetType,
 )
+from findback_contracts.items import ChosenObjectView
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,8 @@ class Item:
     created_at: int
     updated_at: int
     thumbnail_data_url: str | None = None
-    # Objects found on the approved thumbnail by the server (section 8.6). Never people.
+    # The object on the photo the owner chose, and the server's detection of it (section 8.6).
+    chosen_object: ChosenObjectView | None = None
     detection: DetectionResult | None = None
 
 

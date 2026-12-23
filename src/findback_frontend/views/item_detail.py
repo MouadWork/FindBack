@@ -9,20 +9,16 @@ from findback_frontend import routes
 from findback_frontend.api_client import ApiError
 from findback_frontend.presentation import (
     CATEGORY_LABELS,
-    DETECTED_ITEM_CAPTION,
     TYPE_LABELS,
-    detection_lines,
     error_text,
     nice_date,
     posted_on,
-    safe_thumbnail,
 )
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
 from findback_frontend.ui.components import (
     badges,
     crumbs,
-    detection_chips,
     empty_state,
     fact,
     photo_viewer,
@@ -33,7 +29,6 @@ from findback_frontend.views.claims import claim_section
 from findback_frontend.views.matches import show_matches
 from findback_frontend.views.reporting import post_actions
 
-OUTLINES_AT_FIRST = 3
 ITEM_STEPS = ("Reported", "Open for claims", "Returned")
 
 
@@ -71,15 +66,9 @@ def render() -> None:
         routes.go(routes.BROWSE)
     left, right = st.columns([1.1, 1.3], gap="large")
     with left:
-        found = len(item.detection.objects) if item.detection is not None else 0
-        outlined = bool(found) and safe_thumbnail(item.thumbnail_data_url) is not None
-        # Many outlines hide the item itself: with more than a few they start switched off.
-        shown = outlined and st.toggle(
-            "Show detected objects", value=found <= OUTLINES_AT_FIRST, key=f"outlines-{item.id}"
-        )
-        st.html(photo_viewer(item, show_detections=shown))
+        st.html(photo_viewer(item))
     with right, st.container(key="fbpanel-summary"):
-        st.html(f"<div>{badges(item)}</div>")
+        st.html(f'<div class="fb-badges">{badges(item)}</div>')
         st.html(f'<h2 class="fb-title">{escape(item.title)}</h2>')
         if item.created_at:
             st.caption(f"Posted on {posted_on(item.created_at)}")
@@ -104,13 +93,6 @@ def render() -> None:
             sub_heading("?", "Ownership questions", "A claimant must answer these privately.")
             for question in item.questions:
                 st.text(f"• {question}")
-
-    detected = detection_lines(item.detection)
-    if detected:
-        st.write("")
-        with st.container(key="fbpanel-detected"):
-            sub_heading("◎", "Detected in photo", DETECTED_ITEM_CAPTION)
-            st.html(detection_chips(item.detection))
 
     if item.type is ItemType.FOUND:
         st.write("")

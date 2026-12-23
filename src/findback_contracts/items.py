@@ -17,7 +17,7 @@ from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 from findback_contracts import limits
 from findback_contracts.common import ReadModel, WriteModel
-from findback_contracts.detections import DetectionResult
+from findback_contracts.detections import DetectionBox, DetectionResult
 from findback_contracts.enums import ItemCategory, ItemStatus, ItemType
 
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -64,6 +64,34 @@ ItemDate = Annotated[str, AfterValidator(validate_item_date)]
 Thumbnail = Annotated[str, AfterValidator(validate_thumbnail)]
 
 
+ObjectLabel = Annotated[
+    str,
+    StringConstraints(
+        min_length=1, max_length=limits.DETECTION_LABEL_MAX, pattern=r"^[a-z]+( [a-z]+)*$"
+    ),
+]
+
+
+class ChosenObject(WriteModel):
+    """The object on the photo that the user reports: a detected one, or a box they drew.
+
+    ``box`` is in fractions of the photo, so it fits the approved thumbnail too. ``label``
+    is ``None`` for a hand-drawn box. The server accepts only labels of its own detector,
+    never ``person``. It is the user's choice, never a detection: ``/photos/describe`` crops
+    the approved thumbnail to it, and an item page outlines it.
+    """
+
+    label: ObjectLabel | None = None
+    box: DetectionBox
+
+
+class ChosenObjectView(ReadModel):
+    """The owner's choice as everybody may see it: which part of the photo is the item."""
+
+    label: ObjectLabel | None = None
+    box: DetectionBox
+
+
 class _ItemContent(WriteModel):
     """Fields a client may set on create and on a full replace."""
 
@@ -76,6 +104,14 @@ class _ItemContent(WriteModel):
     questions: Questions = Field(default_factory=list)
     thumbnail_data_url: Thumbnail | None = None
     approval_token: str | None = None
+    # The one object of the photo this post is about. ``None``: the photo as a whole.
+    chosen_object: ChosenObject | None = None
+
+    @model_validator(mode="after")
+    def _choice_needs_a_photo(self) -> Self:
+        if self.chosen_object is not None and self.thumbnail_data_url is None:
+            raise ValueError("chosenObject needs a thumbnailDataUrl")
+        return self
 
     @model_validator(mode="after")
     def _thumbnail_needs_approval(self) -> Self:
@@ -113,8 +149,11 @@ class ItemPublic(ReadModel):
     status: ItemStatus = ItemStatus.ACTIVE
     questions: list[str] = Field(default_factory=list)
     thumbnail_data_url: str | None = None
-    # Objects the server found on the approved thumbnail (section 8.6): hints only, never
-    # people, never proof of a match. ``None`` when there is no thumbnail or no detector.
+    # The object the owner chose on the photo; the item page outlines only this one.
+    chosen_object: ChosenObjectView | None = None
+    # The server's own detection of that chosen object on the approved thumbnail (section
+    # 8.6): a hint for matching, never proof. ``None`` when nothing was chosen or it was not
+    # found again. Other objects on the photo are never kept or shown.
     detection: DetectionResult | None = None
     created_at: int = 0
     updated_at: int = 0

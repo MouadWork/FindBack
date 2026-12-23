@@ -377,22 +377,6 @@ DETECTION_CAPTION: Final = (
     "Found by local object detection on the server. A hint only: it can be wrong, it "
     "does not prove whose item this is, and nothing changes unless you choose to."
 )
-DETECTED_ITEM_CAPTION: Final = (
-    "Found by local object detection on the published, blurred photo. A hint only: it can "
-    "be wrong and is not proof of ownership."
-)
-
-
-def detection_lines(result: DetectionResult | None) -> list[str]:
-    """``backpack (81%)`` for each object of an ``ok`` result, most confident first.
-
-    Labels come from a fixed list the contract checks (lowercase words only); the
-    percentage is the detector's own score, not a calibrated probability.
-    """
-    if result is None or result.status is not DetectionStatus.OK:
-        return []
-    found = sorted(result.objects, key=lambda o: -o.confidence)
-    return [f"{o.label} ({round(o.confidence * 100)}%)" for o in found]
 
 
 def ranked_objects(result: DetectionResult | None) -> list[DetectedObject]:

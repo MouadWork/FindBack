@@ -271,11 +271,16 @@ ID `deleted-account` is refused.
 
 **`ItemPublic`** fields:
 - `id`, `ownerName`, `type`, `title`, `category`, `color`, `description`, `campusArea`, `date`,
-  `status`, `questions`, `thumbnailDataUrl`, `detection`, `createdAt`, `updatedAt`.
+  `status`, `questions`, `thumbnailDataUrl`, `chosenObject`, `detection`, `createdAt`,
+  `updatedAt`.
 - Never `ownerUid`, and never the private details.
-- `detection` (`DetectionResult` or `null`): objects the server detected on the approved
-  thumbnail (architecture section 8.6, V3). Set by the server only; `null` when there is no
-  thumbnail, no detector is enabled, or nothing could be detected. Never a person.
+- `chosenObject` (`{label, box}` or `null`): the one object on the photo that the owner chose.
+  The item page outlines only this. `label` is `null` for a hand-drawn box; `null` as a whole
+  means the photo as a whole.
+- `detection` (`DetectionResult` or `null`): the server's own detection of that chosen object on
+  the approved thumbnail (architecture section 8.6), a hint for matching. It holds at most this
+  one object: whatever else is on the photo is never stored. `null` without a chosen detected
+  object, without a detector, or when the object was not found again. Never a person.
 - Categories: `electronics`, `keys`, `bags`, `clothing`, `books`, `accessories`, `sports`,
   `other`.
 
@@ -285,13 +290,15 @@ ID `deleted-account` is refused.
 
 **`POST /items`** (key required)
 - Body (`ItemCreateRequest`): `type`, `title`, `category`, `color`, `description`, `campusArea`,
-  `date`, plus optional `questions` (at most 5), `thumbnailDataUrl` with `approvalToken`, and
-  `expectedDetails`.
+  `date`, plus optional `questions` (at most 5), `thumbnailDataUrl` with `approvalToken`,
+  `chosenObject` (`{label?, box}`, only with a thumbnail) and `expectedDetails`.
 - Response: `201 {id}`.
 - A found item, or any item with non-empty `expectedDetails`, also gets a private secret.
 - Errors:
   - `422 thumbnail_not_approved`: the thumbnail has no valid approval token from
     `/photos/redact`.
+  - `422 validation_failed`: for example, a `chosenObject` label the detector cannot report, or
+    `person`.
   - `400 invalid_request`: for example, a new item that is not active.
 
 **`PUT /items/{item_id}`**
@@ -299,8 +306,8 @@ ID `deleted-account` is refused.
   instead of `type`.
 - Response: `ItemPublic`.
 - A body without a thumbnail keeps the stored one. A new thumbnail needs its approval token.
-- The stored `detection` follows the thumbnail: kept without a new thumbnail, detected again
-  with one. A request field called `detection` is refused like any unknown field.
+- The stored `chosenObject` and `detection` follow the thumbnail: kept without a new thumbnail,
+  replaced with one. A request field called `detection` is refused like any unknown field.
 - Errors:
   - `404` if the item is missing
   - `403 forbidden` for anyone but the owner, or for a change to a field that cannot change

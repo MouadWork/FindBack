@@ -11,16 +11,13 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import findback_frontend.session as session
-from findback_contracts.detections import DetectionResult
-from findback_contracts.enums import DetectionStatus
 from findback_contracts.items import ItemPublic
 from findback_frontend import routes
 from findback_frontend.streamlit_app import CURRENT_NAV_KEY, NAV_GROUPS, SIDEBAR_PAGES
 from findback_frontend.ui.components import (
     FOOTER,
+    chosen_outline,
     crumbs,
-    detection_boxes,
-    detection_chips,
     photo_viewer,
     pill,
     timeline,
@@ -150,34 +147,16 @@ def test_a_photo_viewer_without_a_thumbnail_draws_the_placeholder() -> None:
     assert "fb-box" not in viewer
 
 
-def test_outlines_can_be_hidden_and_failed_detection_draws_nothing() -> None:
-    found = DetectionResult.model_validate(
-        {
-            "status": "ok",
-            "model": "yolox_tiny",
-            "modelSha256": "0123456789ab",
-            "latencyMs": 42,
-            "objects": [
-                {
-                    "label": "backpack",
-                    "confidence": 0.5,
-                    "box": {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2},
-                }
-            ],
-        }
-    )
-    shown = photo_viewer(public(thumbnailDataUrl=THUMB, detection=found.model_dump(by_alias=True)))
-    assert "fb-box" in shown
-    hidden = photo_viewer(
-        public(thumbnailDataUrl=THUMB, detection=found.model_dump(by_alias=True)),
-        show_detections=False,
-    )
-    assert "fb-box" not in hidden
-    assert "hints only" not in hidden
-    failed = DetectionResult.model_validate({"status": DetectionStatus.UNAVAILABLE})
-    assert detection_boxes(failed) == ""
-    assert detection_chips(failed) == ""
-    assert detection_boxes(None) == detection_chips(None) == ""
+def test_a_photo_viewer_outlines_the_chosen_object_only() -> None:
+    box = {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2}
+    chosen = {"label": "backpack", "box": box}
+    lost = photo_viewer(public(thumbnailDataUrl=THUMB, chosenObject=chosen))
+    assert lost.count("fb-box") == 1
+    assert "The outline shows the lost item." in lost
+    whole = photo_viewer(public(thumbnailDataUrl=THUMB))
+    assert "fb-box" not in whole
+    assert "outline" not in whole
+    assert chosen_outline(None) == ""
 
 
 # --- shell -----------------------------------------------------------------------------

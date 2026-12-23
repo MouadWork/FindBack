@@ -38,7 +38,7 @@ from dataclasses import dataclass
 
 import streamlit as st
 
-from findback_contracts.ai import DescribeFocus, OwnershipQuestionsResponse
+from findback_contracts.ai import OwnershipQuestionsResponse
 from findback_contracts.detections import DetectedObject
 from findback_contracts.enums import (
     DetectionStatus,
@@ -46,6 +46,7 @@ from findback_contracts.enums import (
     ItemType,
     PhotoCheckResult,
 )
+from findback_contracts.items import ChosenObject
 from findback_contracts.limits import (
     CAMPUS_AREA_MAX,
     COLOR_MAX,
@@ -419,15 +420,18 @@ def selected_object() -> DetectedObject | None:
     return objects[index] if index < len(objects) else None
 
 
-def selected_focus() -> DescribeFocus | None:
-    """What suggestions describe: the chosen object, the drawn box, or (None) the photo."""
+def selected_focus() -> ChosenObject | None:
+    """What the post is about: the chosen object, the drawn box, or (None) the whole photo.
+
+    Suggestions describe only this, and the published post outlines only this.
+    """
     chosen = selected_object()
     if chosen is not None:
-        return DescribeFocus(label=chosen.label, box=chosen.box)
+        return ChosenObject(label=chosen.label, box=chosen.box)
     found = _checked_choice()
     if found is None or found[1] is None or found[1].box is None:
         return None
-    return DescribeFocus(box=found[1].box)
+    return ChosenObject(box=found[1].box)
 
 
 def detected_category() -> ItemCategory | None:
@@ -699,6 +703,9 @@ def details_form(api: FindBackApi, photo: PhotoRedactResponse | None) -> dict[st
     if photo is not None:
         fields["thumbnailDataUrl"] = photo.thumbnail_data_url
         fields["approvalToken"] = photo.approval_token
+        focus = selected_focus()
+        if focus is not None:
+            fields["chosenObject"] = focus.model_dump(by_alias=True, exclude_none=True)
     return fields
 
 

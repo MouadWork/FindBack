@@ -21,7 +21,6 @@ from findback_contracts.account import (
 )
 from findback_contracts.ai import (
     AiFeaturesResponse,
-    DescribeFocus,
     DescribePhotoRequest,
     DescribePhotoResponse,
     OwnershipQuestionsRequest,
@@ -49,6 +48,7 @@ from findback_contracts.common import CreatedResponse, ReadModel
 from findback_contracts.enums import ClaimDecision, ClaimRole, ReportTargetType
 from findback_contracts.errors import ErrorResponse
 from findback_contracts.items import (
+    ChosenObject,
     ItemCreateRequest,
     ItemListResponse,
     ItemPublic,
@@ -297,7 +297,7 @@ class FindBackApi:
         approval_token: str,
         *,
         cloud_consent: bool = False,
-        focus: DescribeFocus | None = None,
+        focus: ChosenObject | None = None,
     ) -> DescribePhotoResponse:
         """Suggested details for a thumbnail approved by ``/photos/redact``.
 

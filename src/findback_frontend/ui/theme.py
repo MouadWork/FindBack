@@ -421,6 +421,7 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 .fb-list .fb-i {{ color: var(--fb-primary); margin-top: .2rem; }}
 
 /* ===== badges, pills, chips ===== */
+.fb-badges {{ display: flex; flex-wrap: wrap; gap: .4rem; }}
 .fb-badge {{ display: inline-flex; align-items: center; gap: .35rem; padding: .22rem .62rem;
   border-radius: var(--fb-pill); font-size: var(--fb-text-xs); font-weight: 700;
   letter-spacing: .02em; background: #fff; box-shadow: 0 1px 2px rgba(12,26,58,.12); }}
@@ -443,7 +444,6 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 .fb-chip {{ display: inline-flex; align-items: center; gap: .35rem; padding: .28rem .7rem;
   border-radius: var(--fb-pill); border: 1px solid #b8ece5; background: #effcf9;
   color: #0f6e64; font-size: .82rem; font-weight: 600; }}
-.fb-chip small {{ color: #3c8f85; font-weight: 700; }}
 
 /* ===== notes, callouts and empty states ===== */
 /* The sign-in welcome card (components.sign_in_prompt). */

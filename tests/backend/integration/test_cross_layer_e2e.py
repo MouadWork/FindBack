@@ -16,6 +16,7 @@ import html
 import importlib
 import uuid
 from collections.abc import Callable, Iterator
+from typing import Any
 
 import httpx
 import pytest
@@ -146,7 +147,7 @@ def kinds(api: FindBackApi) -> list[NotificationType]:
     return [n.type for n in api.notifications()]
 
 
-def found_item(title: str, **photo_fields: str) -> ItemCreateRequest:
+def found_item(title: str, **photo_fields: Any) -> ItemCreateRequest:
     return ItemCreateRequest(
         type=ItemType.FOUND,
         title=title,

@@ -38,6 +38,7 @@ from findback_contracts.enums import (
     NotificationType,
     ReportTargetType,
 )
+from findback_contracts.items import ChosenObjectView
 
 type Document = Mapping[str, Any]
 
@@ -109,6 +110,17 @@ def _detection(data: Document) -> DetectionResult | None:
         return None
 
 
+def _chosen_object(data: Document) -> ChosenObjectView | None:
+    """The stored choice, or ``None`` if absent or unreadable (the item stays usable)."""
+    value = data.get("chosenObject")
+    if value is None:
+        return None
+    try:
+        return ChosenObjectView.model_validate(value)
+    except ValidationError:
+        return None
+
+
 def item_from_doc(doc_id: str, data: Document | None) -> Item | None:
     def build(d: Document) -> Item:
         return Item(
@@ -127,6 +139,7 @@ def item_from_doc(doc_id: str, data: Document | None) -> Item | None:
             created_at=_int(d, "createdAt"),
             updated_at=_int(d, "updatedAt"),
             thumbnail_data_url=_optional_str(d, "thumbnailDataUrl"),
+            chosen_object=_chosen_object(d),
             detection=_detection(d),
         )
 
@@ -151,6 +164,8 @@ def item_to_doc(item: Item) -> dict[str, Any]:
     }
     if item.thumbnail_data_url:
         doc["thumbnailDataUrl"] = item.thumbnail_data_url
+    if item.chosen_object is not None:
+        doc["chosenObject"] = item.chosen_object.model_dump(by_alias=True, mode="json")
     if item.detection is not None:
         doc["detection"] = item.detection.model_dump(by_alias=True, mode="json")
     return doc

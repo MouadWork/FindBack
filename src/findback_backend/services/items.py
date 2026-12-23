@@ -9,11 +9,12 @@ approval token issued for exactly that image and user, otherwise they refuse wit
 ``thumbnail_not_approved``. A replace without a thumbnail keeps the stored one, as in
 the original.
 
-Object detection (architecture section 8.6, V3): when a request carries a thumbnail
-whose approval token is valid, the server detects objects on exactly that approved
-image and stores the result with the item (people are never part of it). Nothing a
-client sends is used as a detection. A replace without a thumbnail keeps the stored
-detection; a new thumbnail replaces it. Detection never changes any field the user set.
+The chosen object (2026-12-23): a post is about one object, so the item stores which part
+of the photo the owner chose. When that is a detected object, the server detects it again on
+exactly the approved image and stores only that one: other objects on the photo, and people,
+are never stored. Nothing a client sends is used as a detection. A replace without a
+thumbnail keeps the stored choice and detection; a new thumbnail replaces both. Detection
+never changes any field the user set.
 """
 
 from dataclasses import replace
@@ -48,12 +49,14 @@ from findback_backend.services import idempotency
 from findback_backend.services.errors import ServiceError, check
 from findback_backend.services.idempotency import IdempotencyService, Idempotent
 from findback_backend.vision.base import ObjectDetector
+from findback_backend.vision.chosen import is_object_label, only_chosen
 from findback_backend.vision.null import NullDetector, NullReason
 from findback_contracts.common import CreatedResponse
 from findback_contracts.detections import DetectionResult
-from findback_contracts.enums import DetectionStatus, ItemCategory, ItemStatus, ItemType
+from findback_contracts.enums import ItemCategory, ItemStatus, ItemType
 from findback_contracts.errors import ErrorCode
 from findback_contracts.items import (
+    ChosenObjectView,
     ItemCreateRequest,
     ItemListResponse,
     ItemPublic,
@@ -79,6 +82,7 @@ def item_public(item: Item) -> ItemPublic:
         status=item.status,
         questions=list(item.questions),
         thumbnail_data_url=item.thumbnail_data_url,
+        chosen_object=item.chosen_object,
         detection=item.detection,
         created_at=item.created_at,
         updated_at=item.updated_at,
@@ -118,12 +122,14 @@ class ItemService:
     def _detect_approved(
         self, actor: Actor, request: ItemCreateRequest | ItemUpdateRequest
     ) -> DetectionResult | None:
-        """Objects on the approved thumbnail, or ``None``.
+        """The chosen object, if the detector finds it on the approved thumbnail.
 
-        Runs only on an image whose approval token is valid now; an invalid one is left
-        to ``_check_thumbnail`` (which refuses it, or lets an idempotent replay through).
+        Runs only when a detected object was chosen, and only on an image whose approval
+        token is valid now; an invalid one is left to ``_check_thumbnail`` (which refuses
+        it, or lets an idempotent replay through).
         """
-        if request.thumbnail_data_url is None:
+        chosen = request.chosen_object
+        if request.thumbnail_data_url is None or chosen is None or chosen.label is None:
             return None
         try:
             jpeg = verify_approval(
@@ -132,13 +138,13 @@ class ItemService:
             image = decode_photo(jpeg)
         except (InvalidPhotoTokenError, InvalidImageError):
             return None
-        result = self._detector.detect(image)
-        return result if result.status is DetectionStatus.OK else None
+        return only_chosen(self._detector.detect(image), chosen.label, chosen.box)
 
     def create(
         self, actor: Actor, request: ItemCreateRequest, idempotency_key: str | None
     ) -> Idempotent[CreatedResponse]:
         """``POST /items``: the item and, for found items or non-empty notes, its secret."""
+        chosen = _chosen(request, "items.create.chosen_label")
         scope = idempotency.scope(actor, OPERATION_CREATE, idempotency_key, request, {})
         now = self._clock.now_ms()
         item = Item(
@@ -157,6 +163,7 @@ class ItemService:
             thumbnail_data_url=request.thumbnail_data_url,
             created_at=now,
             updated_at=now,
+            chosen_object=chosen,
             detection=self._detect_approved(actor, request),
         )
         secret = None
@@ -195,6 +202,7 @@ class ItemService:
     def replace(self, actor: Actor, item_id: str, request: ItemUpdateRequest) -> ItemPublic:
         """``PUT /items/{id}``: full replace of editable fields (original ``updateItemPost``)."""
         self._check_thumbnail(actor, request, "items.update.thumbnail_approved")
+        chosen = _chosen(request, "items.update.chosen_label")
         detection = self._detect_approved(actor, request)
         now = self._clock.now_ms()
 
@@ -212,6 +220,7 @@ class ItemService:
                 status=request.status,
                 questions=tuple(request.questions),
                 thumbnail_data_url=request.thumbnail_data_url or base.thumbnail_data_url,
+                chosen_object=chosen if request.thumbnail_data_url else base.chosen_object,
                 detection=detection if request.thumbnail_data_url else base.detection,
                 updated_at=now,
             )
@@ -264,6 +273,16 @@ class ItemService:
             expected_details=proposed.expected_details,
             updated_at=proposed.updated_at,
         )
+
+
+def _chosen(request: ItemCreateRequest | ItemUpdateRequest, rule: str) -> ChosenObjectView | None:
+    """The owner's choice to store. A label the detector cannot report is refused."""
+    chosen = request.chosen_object
+    if chosen is None:
+        return None
+    if chosen.label is not None and not is_object_label(chosen.label):
+        raise ServiceError(DenyReason.INVALID_REQUEST, rule, ErrorCode.VALIDATION_FAILED)
+    return ChosenObjectView(label=chosen.label, box=chosen.box)
 
 
 def _placeholder(item_id: str) -> Item:

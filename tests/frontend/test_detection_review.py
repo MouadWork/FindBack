@@ -15,11 +15,9 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 import findback_frontend.session as session
-from findback_contracts.detections import UNAVAILABLE, DetectionResult
+from findback_contracts.detections import UNAVAILABLE
 from findback_frontend.presentation import (
-    DETECTED_ITEM_CAPTION,
     DETECTION_CAPTION,
-    detection_lines,
 )
 from findback_frontend.ui import photo_tools
 from findback_frontend.ui.photo_tools import DRAWN, NOT_LISTED, Choice
@@ -213,14 +211,16 @@ def test_the_detected_category_is_only_applied_when_chosen(
         ({"selected": NOT_LISTED, "box": None}, None),
     ],
 )
-def test_only_the_chosen_object_is_described(
+def test_only_the_chosen_object_is_described_and_published(
     backend: FakeBackend, picker: Picker, choice: dict[str, Any], focus: dict[str, Any] | None
 ) -> None:
     backend.detection = DETECTION
     picker.choice = choice
-    press(approved(), "Suggest details from the photo")
+    at = press(approved(), "Suggest details from the photo")
     sent = json.loads(backend.last("POST", "/photos/describe").content)
     assert sent.get("focus") == focus
+    _, body = fill_and_publish(at, backend)
+    assert body.get("chosenObject") == focus
 
 
 @pytest.mark.usefixtures("uploaded")
@@ -278,62 +278,32 @@ def test_no_category_button_before_the_photo_is_approved(backend: FakeBackend) -
 # --- item details ----------------------------------------------------------------------
 
 
-def test_item_details_show_what_was_detected(backend: FakeBackend) -> None:
-    backend.items[0]["detection"] = DETECTION
-    at = page("item_detail", id="a")
-    body = "".join(h.proto.body for h in at.get("html"))
-    assert "Detected in photo" in body
-    assert DETECTED_ITEM_CAPTION in body
-    # Chips, most confident first, with the detector's own score.
-    chips = body.split('class="fb-chips"', 1)[1]
-    assert chips.index("backpack") < chips.index("cell phone")
-    assert "<small>81%</small>" in chips
-    assert "<small>55%</small>" in chips
+CHOSEN = {"label": "backpack", "box": {"x": 0.1, "y": 0.2, "width": 0.5, "height": 0.6}}
 
 
-def test_the_item_photo_outlines_detected_objects(backend: FakeBackend) -> None:
-    backend.items[0] |= {"detection": DETECTION, "thumbnailDataUrl": THUMB}
+def test_a_post_outlines_only_the_chosen_object(backend: FakeBackend) -> None:
+    """The bed, the laptop and every percentage stay out (reported by the owner, 2026-12-23)."""
+    backend.items[0] |= {"thumbnailDataUrl": THUMB, "chosenObject": CHOSEN, "detection": DETECTION}
     at = page("item_detail", id="a")
     body = "".join(h.proto.body for h in at.get("html"))
-    assert body.count('class="fb-box"') == 2
+    assert body.count('class="fb-box"') == 1
     assert "left:10.000%;top:20.000%;width:50.000%;height:60.000%" in body
-    assert "<span>backpack 81%</span>" in body
-    assert "hints only" in body
+    assert "<span>Backpack</span>" in body
+    assert "cell phone" not in body.lower()
+    assert "81%" not in body
+    assert "Detected in photo" not in body
+    assert not at.toggle
 
 
-def test_many_outlines_start_hidden(backend: FakeBackend) -> None:
-    many = DETECTION | {"objects": [DETECTION["objects"][1]] * 4}
-    backend.items[0] |= {"detection": many, "thumbnailDataUrl": THUMB}
-    at = page("item_detail", id="a")
-    assert 'class="fb-box"' not in "".join(h.proto.body for h in at.get("html"))
-    at.toggle[0].set_value(True)
-    ok(at.run())
-    assert "".join(h.proto.body for h in at.get("html")).count('class="fb-box"') == 4
+def test_a_drawn_box_is_outlined_without_a_name(backend: FakeBackend) -> None:
+    backend.items[0] |= {"thumbnailDataUrl": THUMB, "chosenObject": {"box": CHOSEN["box"]}}
+    body = "".join(h.proto.body for h in page("item_detail", id="a").get("html"))
+    assert body.count('class="fb-box"') == 1
+    assert "<span>" not in body.split('class="fb-box"', 1)[1].split("</div>", 1)[0]
 
 
-def test_a_photo_without_detection_has_no_outlines(backend: FakeBackend) -> None:
-    backend.items[0]["thumbnailDataUrl"] = THUMB
-    at = page("item_detail", id="a")
-    body = "".join(h.proto.body for h in at.get("html"))
+def test_a_post_about_the_whole_photo_has_no_outline(backend: FakeBackend) -> None:
+    backend.items[0] |= {"thumbnailDataUrl": THUMB, "detection": DETECTION}
+    body = "".join(h.proto.body for h in page("item_detail", id="a").get("html"))
     assert 'class="fb-viewer"' in body
     assert 'class="fb-box"' not in body
-
-
-@pytest.mark.parametrize("detection", [None, UNAVAILABLE.model_dump(by_alias=True, mode="json")])
-def test_item_details_without_detection(
-    backend: FakeBackend, detection: dict[str, Any] | None
-) -> None:
-    if detection is not None:
-        backend.items[0]["detection"] = detection
-    at = page("item_detail", id="a")
-    assert "Detected in photo" not in "".join(h.proto.body for h in at.get("html"))
-
-
-# --- presentation ----------------------------------------------------------------------
-
-
-def test_detection_lines_are_sorted_and_rounded() -> None:
-    result = DetectionResult.model_validate(DETECTION)
-    assert detection_lines(result) == ["backpack (81%)", "cell phone (55%)"]
-    assert detection_lines(None) == []
-    assert detection_lines(UNAVAILABLE) == []

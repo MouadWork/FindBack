@@ -134,11 +134,11 @@ The parts find 123 more of the 1,093 objects than the old settings and report 17
 
 **Data handling**
 - Inference runs on the server's CPU only. The image never leaves the machine, and the vision package cannot import network or AI code (`tests/architecture/test_vision_boundaries.py`).
-- Originals are never stored. Stored detections come only from the approved, blurred thumbnail, and the server detects them again itself.
+- Originals are never stored. A stored detection comes only from the approved, blurred thumbnail, where the server detects the chosen object again itself. Other objects are not stored.
 - A client can never send a detection: no request model accepts one.
 
 **Over-trust**
-- The app says "hints only" next to outlines and chips.
+- A published post outlines only the object its owner chose, without a score.
 - The category is changed only when the user presses "Use detected category".
 - A detection never approves or publishes a report; moderation and the owner's own review still decide.
 

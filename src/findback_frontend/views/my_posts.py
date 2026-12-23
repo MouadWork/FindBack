@@ -176,7 +176,10 @@ def post_panel(api: FindBackApi, item: ItemPublic, waiting: int) -> None:
         photo, body = st.columns([1, 3], gap="medium")
         photo.html(f'<div class="fb-photo">{picture(item)}</div>')
         with body:
-            st.html(f"<div>{badges(item)}</div><h3 class='fb-title'>{escape(item.title)}</h3>")
+            st.html(
+                f'<div class="fb-badges">{badges(item)}</div>'
+                f'<h3 class="fb-title">{escape(item.title)}</h3>'
+            )
             if item.created_at:
                 st.caption(f"Posted on {posted_on(item.created_at)}")
             if waiting:
