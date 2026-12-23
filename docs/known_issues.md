@@ -151,17 +151,17 @@ With no AI switched on:
   `GET /items/{id}/matches/simple` always works without AI.
 
 Only `qwen2.5:1.5b` has been asked (live, loopback, 2026-12-17); no other model, and no
-cloud model, has answered a FindBack prompt.
+cloud model, had answered a FindBack prompt until 2026-12-18 (see `docs/vision_evaluation.md` and below).
 
 When Gemini is active, it answers only requests the user agreed to: matching, photo
 descriptions (of the approved, blurred thumbnail), search and, since 2026-12-23, ownership
 questions and the scam check. The automatic photo check and everything without consent stay
 local-only, so they keep the fallbacks above unless a local model is switched on. The default model name
-(`gemini-3.5-flash-lite`, from the original) was not checked against Google's model list,
-because no network access was approved; set `FINDBACK_GEMINI_MODEL` if it differs. The
-request is tested against the real SDK over an in-memory transport, but Google's server
-has never answered one: whether the `v1` API accepts every keyword of the task schemas in
-`responseJsonSchema` is unverified until a first live call.
+(`gemini-3.5-flash-lite`, from the original) is in Google's model list (checked 2026-12-23); set
+`FINDBACK_GEMINI_MODEL` when Google retires it. The real Gemini answered one smart search
+correctly that day, so the `v1` API accepts that request and its schema. The first photo
+suggestion got a server error from Google (500, 502 or 503; the log did not say which, it does
+now). Whether the photo, matching, ownership and scam requests are accepted is still unverified.
 
 Gemini stays off, with a warning, if the environment sets any SDK variable that could
 redirect it or change its trust (for example `SSL_CERT_FILE`, `GOOGLE_GEMINI_BASE_URL` or

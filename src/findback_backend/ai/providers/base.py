@@ -13,6 +13,11 @@ from findback_backend.ai.sensitivity import AIRequest
 from findback_contracts.enums import InferenceSource
 
 AI_TIMEOUT_SECONDS: Final = 25.0  # per AI call, as in the original
+# The provider's own server failed: asking again a moment later often works. Not a full
+# quota, a refused key or a blocked answer, where asking again only costs.
+SERVER_ERROR: Final = "server_error"
+OVERLOADED: Final = "overloaded"
+PASSING_REASONS: Final = frozenset({SERVER_ERROR, OVERLOADED})
 
 
 class AIUnavailableError(Exception):

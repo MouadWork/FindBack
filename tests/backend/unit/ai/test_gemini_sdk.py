@@ -157,7 +157,7 @@ def test_private_content_never_reaches_the_transport() -> None:
 
 @pytest.mark.parametrize(
     ("status", "reason"),
-    [(429, "rate_limited"), (503, "unavailable"), (500, "unavailable"), (403, "auth")],
+    [(429, "rate_limited"), (503, "overloaded"), (500, "server_error"), (403, "auth")],
 )
 def test_real_sdk_errors_become_fixed_reasons(status: int, reason: str) -> None:
     error = {"error": {"code": status, "message": f"quota for key {FAKE_KEY}", "status": "X"}}

@@ -183,9 +183,9 @@ def test_unusable_replies_are_unavailable(reply: Any, reason: str) -> None:
 
 ERRORS: list[tuple[BaseException, str]] = [
     (FakeApiError(429, "Resource exhausted"), "rate_limited"),
-    (FakeApiError(503, "The model is overloaded"), "unavailable"),
-    (FakeApiError(500), "unavailable"),
-    (FakeApiError(502), "unavailable"),
+    (FakeApiError(503, "The model is overloaded"), "overloaded"),
+    (FakeApiError(500), "server_error"),
+    (FakeApiError(502), "server_error"),
     (FakeApiError(504), "timeout"),
     (FakeApiError(408), "timeout"),
     (FakeApiError(401), "auth"),

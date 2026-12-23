@@ -108,7 +108,8 @@ Mappings: `src/findback_backend/api/errors.py` (`BY_REASON`, `BY_CODE`, `BY_STAT
   - Counts live in one process.
 - **Cloud AI allowance:** at most `FINDBACK_GEMINI_DAILY_CAP` Gemini calls (default 200) per UTC
   day for all users together. When it is used up, the cloud answers are unavailable until the
-  next day and `GET /ai/features` says so.
+  next day and `GET /ai/features` says so. If Google's server fails (500, 502, 503), the same
+  request is sent up to twice more within 10 seconds; each try counts.
 - **Sign-in attempts** (`src/findback_backend/api/routers/auth_email.py`, `EmailLimits`): 5 a
   minute per email address and form, and 60 a minute in total. Over it the page answers `429`.
   Firebase Authentication has its own limits on top.

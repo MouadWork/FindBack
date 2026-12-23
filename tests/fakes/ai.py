@@ -61,7 +61,12 @@ def routers(
     pool: AICallPool | None = None,
     cap: int = 1000,
 ) -> AIRouters:
-    return AIRouters(AIProviders(local, cloud), pool or AICallPool(), DailyCap(cap, FakeClock()))
+    return AIRouters(
+        AIProviders(local, cloud),
+        pool or AICallPool(),
+        DailyCap(cap, FakeClock()),
+        retry_waits=(0.0, 0.0),  # the app waits 1 and 2 seconds
+    )
 
 
 def text_of(request: AIRequest) -> str:

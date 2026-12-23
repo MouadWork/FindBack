@@ -411,8 +411,13 @@ A browser whose session had ended still got the signed-in dashboard, without a n
 site only looked for a cookie. A session the server refuses now gets the guest pages everywhere,
 and the sidebar says that the sign-in has ended.
 
-**Not checked:** a real Firebase project with email accounts, Google sign-in by a person, any Gemini
-call, Render, browsers other than Chrome, a physical phone.
+**First real Gemini calls (2026-12-23, `run_backend.ps1 -Gemini`):** one smart search was answered
+correctly in 0.9 s. The first photo suggestion failed with a server error from Google, and the page
+wrongly said that no AI was available. FindBack now asks again up to twice after such an error and
+says that the AI did not answer.
+
+**Not checked:** a real Firebase project with email accounts, Google sign-in by a person, a photo
+suggestion from the real Gemini, Render, browsers other than Chrome, a physical phone.
 
 **Failing before this pass, repaired in it:** 13 frontend tests (blur editor and object picker) and
 2 architecture tests (vision boundaries), left behind by the earlier picker and editor commit.

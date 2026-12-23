@@ -33,6 +33,8 @@ from typing import Any, Final, Protocol, Self
 
 from findback_backend.ai.providers.base import (
     AI_TIMEOUT_SECONDS,
+    OVERLOADED,
+    SERVER_ERROR,
     AIUnavailableError,
     CloudProvider,
     ProviderReply,
@@ -75,9 +77,9 @@ _STATUS_REASONS: Final = {
     404: "no_model",
     408: "timeout",
     429: "rate_limited",
-    500: "unavailable",
-    502: "unavailable",
-    503: "unavailable",
+    500: SERVER_ERROR,
+    502: SERVER_ERROR,
+    503: OVERLOADED,
     504: "timeout",
 }
 # Why the model stopped. Anything but STOP gives no usable answer.

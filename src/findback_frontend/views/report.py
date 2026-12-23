@@ -78,7 +78,14 @@ from findback_frontend.presentation import (
 )
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.ai_help import GEMINI_TERMS, LIMIT_TEXT, AiHelp, ai_help, forget_features
+from findback_frontend.ui.ai_help import (
+    GEMINI_TERMS,
+    LIMIT_TEXT,
+    AiHelp,
+    ai_help,
+    features,
+    forget_features,
+)
 from findback_frontend.ui.components import (
     note,
     page_header,
@@ -148,6 +155,10 @@ QUESTIONS_CLOUD = (
 DESCRIBE_UNAVAILABLE = (
     "Describing a photo needs an AI that reads photos, and none is available on this "
     "server right now. Please fill in the details yourself."
+)
+DESCRIBE_NO_ANSWER = (
+    "The photo AI did not answer this time. This usually passes quickly: wait a moment and "
+    "press the button again, or fill in the details yourself."
 )
 CHECK_OK = "The server check found nothing private. Please still review it."
 CHECK_OK_BUT_MARKED = (
@@ -493,7 +504,10 @@ def describe_details(
         # was easy to miss (Chrome, 2026-12-17).
         forget_features()
         if error.code == "temporarily_unavailable":
-            st.session_state[DESCRIBE_NOTICE_STATE] = ("info", DESCRIBE_UNAVAILABLE)
+            known = features(api)  # does the server have an AI for photos at all?
+            has_ai = known is not None and (known.server_photo_ai or known.cloud_ai)
+            text = DESCRIBE_NO_ANSWER if has_ai else DESCRIBE_UNAVAILABLE
+            st.session_state[DESCRIBE_NOTICE_STATE] = ("info", text)
         else:
             st.session_state[DESCRIBE_NOTICE_STATE] = ("error", error_text(error))
         st.rerun()

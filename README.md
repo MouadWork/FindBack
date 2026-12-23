@@ -230,7 +230,7 @@ GitHub stores the code. It does not run the app, and GitHub Pages cannot.
 | Production container, started locally with 512 MB of memory | Checked, with throwaway keys |
 | Email accounts against a real Firebase project | **Not checked** |
 | Google sign-in by a real person | **Not checked** |
-| Gemini, with a real key | **Not checked**: no call was ever made |
+| Gemini, with a real key | One smart search answered correctly (2026-12-23). The first photo suggestion got a server error from Google; the other uses are **not checked** |
 | Public website | **Not deployed yet**: it needs the owners' Render and Firebase accounts |
 
 ## Privacy and security

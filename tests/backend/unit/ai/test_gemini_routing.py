@@ -85,9 +85,61 @@ def test_local_only_routers_never_hold_gemini(sensitivity: Sensitivity) -> None:
 def test_cloud_only_has_no_local_fallback() -> None:
     cloud, _ = gemini(FakeApiError(503))
     local = FakeLocal()
-    with pytest.raises(AIUnavailableError, match="unavailable"):
+    with pytest.raises(AIUnavailableError, match="overloaded"):
         routers(local, cloud).for_mode(AIMode.CLOUD_ONLY).generate(probe(PUBLIC))
     assert local.requests == []
+
+
+def _replies(calls: Any, *replies: Any) -> None:
+    """Make the fake SDK give these replies in turn (an exception is raised)."""
+    waiting, send = list(replies), calls.generate_content
+
+    def next_reply(**kwargs: Any) -> Any:
+        calls.reply = waiting.pop(0)
+        return send(**kwargs)
+
+    calls.generate_content = next_reply
+
+
+@pytest.mark.parametrize("status", [500, 502, 503])
+def test_a_failing_gemini_server_is_asked_again(status: int) -> None:
+    """The first real photo request failed like this (2026-12-23); one try was all it got."""
+    cloud, calls = gemini()
+    _replies(calls, FakeApiError(status), FakeApiError(status), answer({"a": 1}))
+    reply = routers(None, cloud).for_mode(AIMode.CLOUD_ONLY).generate(probe(PUBLIC))
+    assert (reply.source, reply.text, len(calls.calls)) == (CLOUD, '{"a": 1}', 3)
+
+
+def test_gemini_is_asked_three_times_at_most() -> None:
+    cloud, calls = gemini(FakeApiError(503))
+    with pytest.raises(AIUnavailableError, match="overloaded"):
+        routers(None, cloud).for_mode(AIMode.CLOUD_ONLY).generate(probe(PUBLIC))
+    assert len(calls.calls) == 3
+
+
+@pytest.mark.parametrize(
+    "failure", [FakeApiError(429), FakeApiError(400), FakeApiError(403), TimeoutError()]
+)
+def test_other_failures_are_not_repeated(failure: Any) -> None:
+    cloud, calls = gemini(failure)
+    with pytest.raises(AIUnavailableError):
+        routers(None, cloud).for_mode(AIMode.CLOUD_ONLY).generate(probe(PUBLIC))
+    assert len(calls.calls) == 1
+
+
+def test_every_try_counts_in_the_daily_cap() -> None:
+    cloud, calls = gemini(FakeApiError(503))
+    with pytest.raises(AIUnavailableError, match="daily_cap"):
+        routers(None, cloud, cap=2).for_mode(AIMode.CLOUD_ONLY).generate(probe(PUBLIC))
+    assert len(calls.calls) == 2
+
+
+def test_no_new_try_after_the_time_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("findback_backend.ai.router.CLOUD_RETRY_WINDOW_SECONDS", -1.0)
+    cloud, calls = gemini(FakeApiError(503))
+    with pytest.raises(AIUnavailableError, match="overloaded"):
+        routers(None, cloud).for_mode(AIMode.CLOUD_ONLY).generate(probe(PUBLIC))
+    assert len(calls.calls) == 1
 
 
 def test_gemini_alone_works_without_ollama() -> None:

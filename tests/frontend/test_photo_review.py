@@ -28,6 +28,7 @@ from findback_frontend.views import report as report_view
 from findback_frontend.views.report import (
     COLOR_KEY,
     DESCRIBE,
+    DESCRIBE_NO_ANSWER,
     DESCRIBE_UNAVAILABLE,
     DESCRIBED_STATE,
     DESCRIPTION_KEY,
@@ -327,6 +328,22 @@ def test_without_ai_the_user_fills_the_fields(backend: FakeBackend) -> None:
     (form,) = at.get("form")
     assert [i.value for i in form.info] == [DESCRIBE_UNAVAILABLE]
     assert not at.run().info
+
+
+@pytest.mark.usefixtures("uploaded")
+def test_a_cloud_ai_that_does_not_answer_is_not_called_missing(backend: FakeBackend) -> None:
+    """Regression (2026-12-23): Gemini was on, and the page said that no AI was available."""
+    backend.ai = {
+        "serverTextAi": False,
+        "serverPhotoAi": False,
+        "cloudAi": True,
+        "cloudLimitReached": False,
+        "detection": True,
+    }
+    backend.fail["POST /photos/describe"] = error(503, "temporarily_unavailable")
+    at = press(approve(checked(backend)), DESCRIBE)
+    (form,) = at.get("form")
+    assert [i.value for i in form.info] == [DESCRIBE_NO_ANSWER]
 
 
 @pytest.mark.usefixtures("uploaded")
