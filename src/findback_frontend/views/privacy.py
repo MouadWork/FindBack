@@ -1,11 +1,11 @@
-"""Privacy and AI status, stated as they are on this server.
+"""Privacy and AI, stated as they are on this server.
 
-The page never claims an AI feature is live or switched off. This frontend cannot see
-the server's AI settings (diagnostics exist in development only), so the wording states
-the rules that hold either way: where each kind of AI runs and what it may receive.
+Each feature's line shows whether it works now, from what the server says
+(``GET /ai/features``), and what it may read. If the server does not say, the page does not
+guess. The rules in the text hold in every setting.
 """
 
-from html import escape
+from collections.abc import Sequence
 
 import streamlit as st
 
@@ -14,24 +14,31 @@ from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.presentation import error_text
 from findback_frontend.session import config, open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import auth_link, note, page_header, section, tile
+from findback_frontend.ui.ai_help import GEMINI_TERMS, AiHelp, ai_help, features
+from findback_frontend.ui.components import (
+    Tone,
+    auth_link,
+    feature_rows,
+    flow,
+    note,
+    page_header,
+    section,
+    tile,
+)
 
 PHOTO_FLOW = (
-    ("Step 1", icons.UPLOAD, "You add a photo", "It is sent to the FindBack server only."),
+    (icons.UPLOAD, "You add a photo", "It is sent to the FindBack server only."),
     (
-        "Step 2",
         icons.SERVER,
         "Server check",
         "ID documents and bank cards are blocked when the check runs.",
     ),
     (
-        "Step 3",
         icons.EYE_OFF,
         "You review and blur",
         "You approve it yourself; possibly private areas can be blurred.",
     ),
     (
-        "Step 4",
         icons.SHIELD,
         "Approved thumbnail",
         "Only a small thumbnail without metadata, with the areas you chose blurred and "
@@ -39,52 +46,111 @@ PHOTO_FLOW = (
     ),
 )
 
-AI_STATUS = (
-    "AI on this server is optional and set up by its administrator. **Local AI** (Ollama) "
-    "runs on the FindBack server itself, so what it reads does not leave the server. "
-    "**Cloud AI** (Google Gemini) stays off until a key is set, and private content is "
-    "never sent to it. With no AI switched on, no data goes to any AI service and every "
-    "feature below still works."
+type Row = tuple[str, str, str, str, Tone]
+
+ALWAYS_ON: tuple[Row, ...] = (
+    (
+        icons.TAG,
+        "Reports, search filters, claims, chats and notifications",
+        "Everything needed to return an item works without any AI.",
+        "Always on",
+        "good",
+    ),
+    (
+        icons.LINK,
+        "Compare details",
+        "Lists exactly which public details two posts share, with fixed rules.",
+        "Always on",
+        "good",
+    ),
+    (
+        icons.EYE_OFF,
+        "Blur editor",
+        "Suggests possible faces, codes and cards. A suggestion is blurred only if you accept it.",
+        "Always on",
+        "good",
+    ),
 )
+DETECTION_TEXT = (
+    "Outlines the objects in your photo so that you can pick yours. Runs on the FindBack "
+    "server only, never in the cloud. Its results are hints: it never decides a category, a "
+    "match or who owns an item, and people are never listed."
+)
+CHECK_TEXT = (
+    "Looks for ID documents and bank cards with an AI on the FindBack server, never in the "
+    "cloud. When it is unavailable, your own review is the protection."
+)
+# (icon, title, text, reads a photo, has a version without AI). The AI is the server's own or
+# Google Gemini.
 AI_FEATURES = (
-    "- The automatic **sensitive-photo check** needs a local AI that can read photos; "
-    "without one it answers *unavailable* (it never uses the cloud). Your own review is "
-    "the protection, and ID/card blocking applies when a check runs.\n"
-    "- **Matching**: \u201cCompare details (no AI)\u201d always works and lists exactly "
-    "which public details agree. \u201cFind possible matches\u201d lets the server's AI "
-    "check those candidates, only when an AI is switched on, and says so instead of "
-    "guessing. Its explanation is the same list of details, never text written by the AI.\n"
-    "- **Smart search** reads your search on the FindBack server, with the local AI when "
-    "it is switched on, otherwise with a keyword parser. Your search text goes to the cloud AI "
-    "(Google Gemini) only if you tick \u201cAllow cloud AI help for this search\u201d, for "
-    "that one search, and only if Gemini is switched on; otherwise the keyword parser "
-    "answers. The box is unticked again after every search.\n"
-    "- **Suggest details from the photo** uses only the approved, blurred thumbnail, "
-    "never the original, and needs an AI provider; without one you fill in the details "
-    "yourself. It only fills empty fields.\n"
-    "- **Cloud AI only when you tick it.** Matching and photo suggestions use the FindBack "
-    "server's own AI. Public item details (for matching) or the approved thumbnail (for "
-    "a suggestion) go to Google Gemini only if Gemini is switched on and you tick "
-    "\u201cAllow cloud AI help\u201d for that one check or suggestion. The box is "
-    "unticked again afterwards.\n"
-    "- **Object detection** (\u201cDetected in this photo\u201d) runs on the FindBack "
-    "server only, never in the cloud, and only once the administrator installs a verified "
-    "model. Its results are hints: it never decides a category, a match or who owns an "
-    "item, and people are never listed.\n"
-    "- Private content (chat messages, original photos, private details, claim answers) "
-    "is never sent to a cloud AI."
+    (
+        icons.IMAGE,
+        "Suggest details from the photo",
+        "Reads only the approved, blurred thumbnail, never the original, and only the object "
+        "you chose. It fills empty fields; you review everything.",
+        True,
+        False,
+    ),
+    (
+        icons.SPARK,
+        "Find possible matches",
+        "Reads the public details of the posts it compares. It answers with a rating, never "
+        "with a decision.",
+        False,
+        False,
+    ),
+    (
+        icons.SEARCH,
+        "Smart search",
+        "Reads the words you typed and turns them into filters. Without an AI, fixed rules do it.",
+        False,
+        True,
+    ),
+    (
+        icons.HELP,
+        "Suggest ownership questions",
+        "Reads the title and description of your post. Without an AI you get standard questions.",
+        False,
+        True,
+    ),
+    (
+        icons.CHAT,
+        "Chat safety check",
+        "Fixed rules always look for signs of a scam. With an AI, the other person's latest "
+        "messages are read too. Before Google Gemini reads them, email addresses, links and "
+        "numbers are removed.",
+        False,
+        True,
+    ),
+)
+AI_STATE: dict[AiHelp, tuple[str, Tone]] = {
+    AiHelp.CLOUD: ("Google Gemini", "info"),
+    AiHelp.SERVER: ("On this server", "good"),
+    AiHelp.CHOICE: ("On this server, Gemini if you tick it", "good"),
+    AiHelp.LIMIT: ("Back tomorrow", "warn"),
+    AiHelp.OFF: ("Not available now", "neutral"),
+}
+NO_AI: tuple[str, Tone] = ("On, without AI", "good")
+NOT_KNOWN: tuple[str, Tone] = ("Status not known", "neutral")
+CLOUD_RULES = (
+    "Google Gemini is a cloud service. FindBack sends it something only when you press a "
+    "button that says so, or tick the box beside it, and only for that one request: the "
+    "approved thumbnail, the public details of posts, your search words, or chat messages "
+    "without contact details. " + GEMINI_TERMS
+)
+NEVER_SENT = (
+    "Never sent to a cloud AI: original photos, private details, claim answers, your email "
+    "address and your account."
 )
 DEMO_LIMITS = (
-    "This is a local demonstration: data lives in the Firebase emulator on this "
-    "computer and disappears when it stops. Sign-in uses the emulator's development "
-    "accounts. Real Google sign-in needs separate approval. Local AI and object "
-    "detection are on only if the person running the demo switched them on."
+    "This is a local demonstration: accounts and posts live in the Firebase emulator on this "
+    "computer and disappear when it stops."
 )
 # Owner decision Q2, option (c): export and deletion exist (amendment AD1). Shown in
 # every environment.
 ACCOUNT_LIMITS = (
     "You can edit or delete your own posts on My posts; claims and chats about a deleted "
-    "post stay with the people in them. Under \u201cYour data\u201d below you can download "
+    "post stay with the people in them. Here you can download "
     "a copy of your data or delete your whole account."
 )
 EXPORT_TEXT = (
@@ -108,17 +174,12 @@ DELETE_LABEL = f"Type {DELETE_CONFIRMATION} to confirm"
 DELETE_DONE = "Your account was deleted. Finish signing out to clear this browser's session."
 SIGN_IN_FOR_DATA = "Sign in to download a copy of your data or delete your account."
 
-PRODUCTION_LIMITS = (
-    "AI providers are switched on only with separate approval. Until then, each "
-    "feature above works as described without them."
-)
-
 SAFEGUARDS = (
     (
         icons.CARD,
         "ID and card photos",
-        "Blocked when the automatic check runs. It needs a local AI that reads photos, so "
-        "please review your photo yourself.",
+        "Blocked when the automatic check runs. It is not always available, so please review "
+        "your photo yourself.",
     ),
     (
         icons.IMAGE,
@@ -148,48 +209,65 @@ SAFEGUARDS = (
 )
 
 
-def photo_flow() -> None:
-    stages = "".join(
-        f'<div class="stage"><div class="n">{step.upper()}</div><div class="ico">{icon}</div>'
-        f"<h4>{escape(title)}</h4><p>{escape(text)}</p></div>"
-        for step, icon, title, text in PHOTO_FLOW
-    )
-    st.html(f'<div class="fb-flow">{stages}</div>')
+def ai_rows(api: FindBackApi) -> list[Row]:
+    """One line per feature that needs a model on the server or an AI, with its state now."""
+    known = features(api)
+    if known is None:
+        detection = check = NOT_KNOWN
+    else:
+        off = AI_STATE[AiHelp.OFF]
+        detection = ("On this server", "good") if known.detection else off
+        check = ("On this server", "good") if known.server_photo_ai else off
+    rows: list[Row] = [
+        (icons.SCAN, "Object detection", DETECTION_TEXT, *detection),
+        (icons.CARD, "Automatic photo check", CHECK_TEXT, *check),
+    ]
+    for icon, title, text, photo, basic in AI_FEATURES:
+        help_ = ai_help(api, photo=photo)
+        state = NOT_KNOWN if known is None else AI_STATE[help_]
+        if known is not None and basic and help_ in (AiHelp.OFF, AiHelp.LIMIT):
+            state = NO_AI
+        rows.append((icon, title, text, *state))
+    return rows
+
+
+def safeguards(tiles: Sequence[tuple[str, str, str]]) -> None:
+    for start in range(0, len(tiles), 3):
+        with st.container(key=f"fbtiles-{start}"):
+            row = st.columns(3, gap="medium")
+            for column, (icon, title, text) in zip(row, tiles[start : start + 3], strict=True):
+                column.html(tile(icon, title, text))
 
 
 def render() -> None:
     page_header(
         "Privacy & AI",
-        "What FindBack protects, and what is switched on today.",
+        "What FindBack protects, and which features work right now.",
         icons.SHIELD,
         ("Trust & safety", "Privacy & AI"),
     )
     section("How a photo is protected", "Every photo goes through the same four steps.")
-    photo_flow()
+    flow(PHOTO_FLOW)
 
     section("Built-in safeguards", "Enforced by the server, not just by this page.")
-    for start in range(0, len(SAFEGUARDS), 3):
-        row = st.columns(3, gap="medium")
-        for column, (icon, title, text) in zip(row, SAFEGUARDS[start : start + 3], strict=True):
-            column.html(tile(icon, title, text))
+    safeguards(SAFEGUARDS)
 
-    section("AI status on this server")
-    left, right = st.columns([1.3, 1], gap="large")
-    with left, st.container(key="fbpanel-ai"):
-        st.warning(AI_STATUS, icon=":material/smart_toy:")
-        st.markdown(AI_FEATURES)
-    with right, st.container(key="fbpanel-limits"):
-        st.html(
-            '<div class="fb-sub"><div class="num">i</div><div><h4>Current limitations</h4>'
-            "</div></div>"
-        )
-        note(DEMO_LIMITS if config().dev_tools else PRODUCTION_LIMITS)
-        note(ACCOUNT_LIMITS, icons.LOCK)
+    section("Works without AI", "No model and no outside service is involved.")
+    feature_rows(ALWAYS_ON)
+
+    section("Helped by AI", "Optional extras. If one is not available, the rest still works.")
+    with open_api() as api:
+        feature_rows(ai_rows(api))
+    note(CLOUD_RULES, icons.SPARK)
+    note(NEVER_SENT, icons.LOCK)
+    if config().dev_tools:
+        note(DEMO_LIMITS)
     your_data()
 
 
 def your_data() -> None:
     section("Your data", "Download a copy, or delete your account.")
+    note(ACCOUNT_LIMITS, icons.USER)
     ticket = st.session_state.get(DELETE_TICKET_STATE)
     if isinstance(ticket, str):
         st.success(DELETE_DONE, icon=":material/check_circle:")

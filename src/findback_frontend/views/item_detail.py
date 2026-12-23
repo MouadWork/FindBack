@@ -15,6 +15,7 @@ from findback_frontend.presentation import (
     error_text,
     nice_date,
     posted_on,
+    safe_thumbnail,
 )
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
@@ -32,6 +33,7 @@ from findback_frontend.views.claims import claim_section
 from findback_frontend.views.matches import show_matches
 from findback_frontend.views.reporting import post_actions
 
+OUTLINES_AT_FIRST = 3
 ITEM_STEPS = ("Reported", "Open for claims", "Returned")
 
 
@@ -69,7 +71,13 @@ def render() -> None:
         routes.go(routes.BROWSE)
     left, right = st.columns([1.1, 1.3], gap="large")
     with left:
-        st.html(photo_viewer(item))
+        found = len(item.detection.objects) if item.detection is not None else 0
+        outlined = bool(found) and safe_thumbnail(item.thumbnail_data_url) is not None
+        # Many outlines hide the item itself: with more than a few they start switched off.
+        shown = outlined and st.toggle(
+            "Show detected objects", value=found <= OUTLINES_AT_FIRST, key=f"outlines-{item.id}"
+        )
+        st.html(photo_viewer(item, show_detections=shown))
     with right, st.container(key="fbpanel-summary"):
         st.html(f"<div>{badges(item)}</div>")
         st.html(f'<h2 class="fb-title">{escape(item.title)}</h2>')
@@ -80,7 +88,7 @@ def render() -> None:
         rows = [
             ("Category", icons.TAG, CATEGORY_LABELS[item.category]),
             ("Colour", icons.PALETTE, item.color),
-            ("Campus area", icons.PIN, item.campus_area),
+            ("Location", icons.PIN, item.campus_area),
             ("Date", icons.CALENDAR, nice_date(item.date)),
         ]
         if item.owner_name:

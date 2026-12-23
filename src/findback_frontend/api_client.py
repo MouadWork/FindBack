@@ -20,11 +20,13 @@ from findback_contracts.account import (
     AccountExport,
 )
 from findback_contracts.ai import (
+    AiFeaturesResponse,
     DescribeFocus,
     DescribePhotoRequest,
     DescribePhotoResponse,
     OwnershipQuestionsRequest,
     OwnershipQuestionsResponse,
+    ScamCheckRequest,
     ScamCheckResponse,
 )
 from findback_contracts.auth import LogoutResponse, MeResponse
@@ -68,6 +70,9 @@ from findback_frontend.config import API_PREFIX
 CLIENT_HEADERS: Final = {"X-FindBack-Client": "streamlit"}
 IDEMPOTENCY_HEADER: Final = "Idempotency-Key"
 TIMEOUT_SECONDS: Final = 30.0  # above the backend's 25 s AI limit
+# Object detection on a small free host takes many seconds (docs/deployment.md).
+PHOTO_TIMEOUT_SECONDS: Final = 75.0
+_BOX: Final = {"x", "y", "width", "height"}  # what a suggestion may show is not sent back
 MAX_TOKEN_LENGTH: Final = 4096
 UNREACHABLE: Final = "backend_unreachable"
 BAD_RESPONSE: Final = "bad_response"
@@ -224,15 +229,22 @@ class FindBackApi:
         body = AccountDeleteRequest(confirmation=DELETE_CONFIRMATION).model_dump(mode="json")
         return self._model(AccountDeleteResponse, "POST", "/me/delete", json=body)
 
-    def ownership_questions(self, title: str, description: str) -> OwnershipQuestionsResponse:
+    def ai_features(self) -> AiFeaturesResponse:
+        """Which AI features work on this server now (public)."""
+        return self._model(AiFeaturesResponse, "GET", "/ai/features")
+
+    def ownership_questions(
+        self, title: str, description: str, *, cloud_consent: bool = False
+    ) -> OwnershipQuestionsResponse:
         """Suggested ownership questions for a post, from its public title and description.
 
-        Local AI only on the server; with no local AI it answers with static templates
-        (``source`` is then None). The item's private details are never sent.
+        The server's own AI, or the cloud AI with ``cloud_consent``; with neither it answers
+        with static templates (``source`` is then None). The item's private details are
+        never sent.
         """
-        body = OwnershipQuestionsRequest(title=title, description=description).model_dump(
-            mode="json"
-        )
+        body = OwnershipQuestionsRequest(
+            title=title, description=description, cloud_consent=cloud_consent
+        ).model_dump(mode="json", exclude=None if cloud_consent else {"cloud_consent"})
         return self._model(OwnershipQuestionsResponse, "POST", "/ai/ownership-questions", json=body)
 
     def create_item(self, request: ItemCreateRequest, idempotency_key: str) -> str:
@@ -242,6 +254,7 @@ class FindBackApi:
             "/items",
             json=request.model_dump(mode="json", exclude_none=True),
             headers={IDEMPOTENCY_HEADER: idempotency_key},
+            timeout=PHOTO_TIMEOUT_SECONDS,
         )
         return created.id
 
@@ -251,6 +264,7 @@ class FindBackApi:
             "POST",
             "/photos/check",
             files={"photo": (filename, photo, content_type)},
+            timeout=PHOTO_TIMEOUT_SECONDS,
         )
 
     def redact_photo(
@@ -263,7 +277,9 @@ class FindBackApi:
     ) -> PhotoRedactResponse:
         fields = {
             "checkToken": check_token,
-            "regions": json.dumps([region.model_dump(mode="json") for region in regions]),
+            "regions": json.dumps(
+                [region.model_dump(mode="json", include=_BOX) for region in regions]
+            ),
             "reviewed": "true",
         }
         return self._model(
@@ -272,6 +288,7 @@ class FindBackApi:
             "/photos/redact",
             data=fields,
             files={"photo": (filename, photo, content_type)},
+            timeout=PHOTO_TIMEOUT_SECONDS,
         )
 
     def describe_photo(
@@ -387,9 +404,13 @@ class FindBackApi:
             headers={IDEMPOTENCY_HEADER: idempotency_key},
         )
 
-    def scam_check(self, chat_id: str) -> ScamCheckResponse:
-        """The server reads the messages itself; nothing is sent from here."""
-        return self._model(ScamCheckResponse, "POST", _chat(chat_id) + "/scam-check")
+    def scam_check(self, chat_id: str, *, cloud_consent: bool = False) -> ScamCheckResponse:
+        """The server reads the messages itself; only a consent is ever sent from here."""
+        path = _chat(chat_id) + "/scam-check"
+        if not cloud_consent:
+            return self._model(ScamCheckResponse, "POST", path)
+        body = ScamCheckRequest(cloud_consent=True).model_dump(mode="json")
+        return self._model(ScamCheckResponse, "POST", path, json=body)
 
     def report(
         self, target_type: ReportTargetType, target_id: str, reason: str, idempotency_key: str

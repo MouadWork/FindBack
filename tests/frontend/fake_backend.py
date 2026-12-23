@@ -92,6 +92,11 @@ def auth_links(at: Any) -> list[str]:
     return [str(e.proto) for e in at.get("html") if 'class="fb-authlink' in e.proto.body]
 
 
+def published(at: Any) -> bool:
+    """Whether the report page shows its success card."""
+    return any("Your report is published" in e.proto.body for e in at.get("html"))
+
+
 def error(status: int, code: str, message: str = "Refused.") -> httpx.Response:
     return httpx.Response(status, json={"code": code, "message": message, "requestId": "r1"})
 
@@ -152,6 +157,8 @@ class FakeBackend:
             "source": "LOCAL_SERVER",
         }
     )
+    # ``GET /ai/features``; None: the server does not say, so pages ask for each request.
+    ai: dict[str, bool] | None = None
     deleted_account: bool = False  # set by ``POST /me/delete``
     requests: list[httpx.Request] = field(default_factory=list)
 
@@ -166,6 +173,8 @@ class FakeBackend:
         signed_in = request.headers.get("authorization", "").startswith("Bearer ")
         if key == "GET /health":
             return httpx.Response(200, json={"status": "ok"})
+        if key == "GET /ai/features" and self.ai is not None:
+            return httpx.Response(200, json=self.ai)
         if key == "GET /items":
             return httpx.Response(200, json={"items": self._filtered(request.url.params)})
         if request.method == "GET" and path.startswith("/items/") and path.count("/") == 2:

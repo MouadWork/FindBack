@@ -1,9 +1,9 @@
 """R6: development-only links are hidden in production.
 
-Outside production the app shows the emulator's local sign-in and the Diagnostics page
-(decision D9). In production it shows "Sign in with Google" (architecture section 5.1)
-and has no Diagnostics page at all. The backend refuses both dev routes on its own; this
-only stops the interface from offering them.
+Every environment signs in on the backend's own page (``/auth/login``), which offers email
+accounts and, where it is configured, Google. Outside production the app also has the
+Diagnostics page (decision D9). The backend refuses the dev routes in production on its own;
+this only stops the interface from offering them.
 """
 
 from html import escape
@@ -16,25 +16,24 @@ import findback_frontend.session as session
 from findback_frontend import routes
 from findback_frontend.config import (
     API_URL_VAR,
-    DEV_SIGN_IN_LABEL,
     ENV_VAR,
-    GOOGLE_SIGN_IN_LABEL,
+    INTERNAL_URL_VAR,
+    REGISTER_LABEL,
+    SIGN_IN_LABEL,
+    ConfigError,
     FrontendConfig,
+    load_config,
 )
-from findback_frontend.ui.components import (
-    DEV_SIGN_IN_NOTE,
-    DEV_SIGN_IN_TAG,
-    GOOGLE_SIGN_IN_NOTE,
-)
-from findback_frontend.views.browse import CONSENT_LABEL
+from findback_frontend.ui.components import SIGN_IN_NOTE
 from findback_frontend.views.diagnostics import NOT_AVAILABLE
-from findback_frontend.views.privacy import AI_FEATURES, AI_STATUS, DEMO_LIMITS, PRODUCTION_LIMITS
+from findback_frontend.views.privacy import DEMO_LIMITS
 from tests.frontend.fake_backend import FakeBackend, auth_links, item
 
 APP = Path(__file__).resolve().parents[2] / "src" / "findback_frontend" / "streamlit_app.py"
 TIMEOUT = 30
 PROD_API = "https://findback.example.edu"
-GOOGLE_START = f"{PROD_API}/api/v1/auth/google/start"
+LOGIN_PATH = "/api/v1/auth/login"
+REGISTER_PATH = "/api/v1/auth/register"
 DEV_LOGIN_PATH = "/api/v1/auth/dev/login"
 
 
@@ -102,18 +101,26 @@ def page_text(at: AppTest) -> str:
 # --- configuration --------------------------------------------------------------------------
 
 
-def test_development_signs_in_with_the_local_demo() -> None:
-    config = FrontendConfig(api_url="http://localhost:8000")
-    assert config.dev_tools
-    assert config.sign_in_label == DEV_SIGN_IN_LABEL
-    assert config.sign_in_url == "http://localhost:8000" + DEV_LOGIN_PATH
+@pytest.mark.parametrize(
+    ("api", "production"), [("http://localhost:8000", False), (PROD_API, True)]
+)
+def test_every_environment_signs_in_on_the_backends_page(api: str, production: bool) -> None:
+    config = FrontendConfig(api_url=api, production=production)
+    assert config.dev_tools is not production
+    assert config.sign_in_url == api + LOGIN_PATH
+    assert config.register_url == api + REGISTER_PATH
 
 
-def test_production_signs_in_with_google() -> None:
-    config = FrontendConfig(api_url=PROD_API, production=True)
-    assert not config.dev_tools
-    assert config.sign_in_label == GOOGLE_SIGN_IN_LABEL
-    assert config.sign_in_url == GOOGLE_START
+@pytest.mark.usefixtures("production")
+def test_the_server_may_call_the_api_on_the_same_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_config().server_url == PROD_API
+    monkeypatch.setenv(INTERNAL_URL_VAR, "http://127.0.0.1:8000")
+    config = load_config()
+    assert config.server_url == "http://127.0.0.1:8000"
+    assert config.sign_in_url == PROD_API + LOGIN_PATH  # the browser never gets it
+    monkeypatch.setenv(INTERNAL_URL_VAR, "http://10.0.0.5:8000")
+    with pytest.raises(ConfigError, match="loopback"):
+        load_config()
 
 
 @pytest.mark.usefixtures("production")
@@ -129,110 +136,56 @@ def test_development_keeps_the_diagnostics_page() -> None:
 # --- the app shell ----------------------------------------------------------------------------
 
 
-@pytest.mark.usefixtures("backend", "production")
-def test_the_production_sidebar_hides_every_dev_link() -> None:
-    at = app()
-    assert "Diagnostics" not in sidebar_pages(at)
-    assert "Browse items" in sidebar_pages(at)
-    shown = links(at)
-    assert any(GOOGLE_START in link and GOOGLE_SIGN_IN_LABEL in link for link in shown)
-    assert not any(DEV_LOGIN_PATH in link or DEV_SIGN_IN_LABEL in link for link in shown)
-
-
-@pytest.mark.usefixtures("backend", "development")
-def test_the_development_sidebar_keeps_the_dev_links() -> None:
-    at = app()
-    assert "Diagnostics" not in sidebar_pages(at)  # reachable by address only
-    assert routes.DIAGNOSTICS in routes.pages()
-    assert any(DEV_LOGIN_PATH in link and DEV_SIGN_IN_LABEL in link for link in links(at))
-
-
-@pytest.mark.usefixtures("production")
-def test_a_refused_session_in_production_offers_google(
-    backend: FakeBackend, signed_in: None
+@pytest.mark.parametrize("environment", ["production", "development"])
+@pytest.mark.usefixtures("backend")
+def test_the_sidebar_offers_sign_in_and_registration(
+    environment: str, request: pytest.FixtureRequest
 ) -> None:
-    del signed_in
-    backend.user = None  # the backend refuses the session
-    shown = links(app())
-    assert any(GOOGLE_START in link for link in shown)
+    request.getfixturevalue(environment)
+    at = app()
+    assert "Browse items" in sidebar_pages(at)
+    assert "Diagnostics" not in sidebar_pages(at)  # outside production: by address only
+    shown = links(at)
+    assert any(LOGIN_PATH in link and SIGN_IN_LABEL in link for link in shown)
+    assert any(REGISTER_PATH in link and REGISTER_LABEL in link for link in shown)
     assert not any(DEV_LOGIN_PATH in link for link in shown)
+
+
+@pytest.mark.usefixtures("production", "signed_in")
+def test_a_refused_session_offers_sign_in(backend: FakeBackend) -> None:
+    backend.user = None  # the backend refuses the session
+    assert any(PROD_API + LOGIN_PATH in link for link in links(app()))
 
 
 # --- pages with a sign-in gate ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("page", ["report", "claims", "diagnostics"])
+@pytest.mark.parametrize("page", ["report", "claims"])
 @pytest.mark.usefixtures("backend", "production")
-def test_production_sign_in_gates_never_mention_the_local_demo(page: str) -> None:
+def test_sign_in_gates_offer_both_and_never_mention_the_emulator(page: str) -> None:
     text = page_text(view(page))
+    assert SIGN_IN_NOTE in text
+    assert PROD_API + LOGIN_PATH in text
+    assert PROD_API + REGISTER_PATH in text
     assert DEV_LOGIN_PATH not in text
-    assert DEV_SIGN_IN_LABEL not in text
     assert "emulator" not in text
 
 
-@pytest.mark.parametrize("page", ["report", "claims"])
 @pytest.mark.usefixtures("backend", "production")
-def test_production_sign_in_gates_offer_google(page: str) -> None:
-    at = view(page)
-    assert any(GOOGLE_START in link for link in links(at))
-    assert GOOGLE_SIGN_IN_NOTE in page_text(at)
-
-
-@pytest.mark.parametrize("page", ["report", "claims"])
-@pytest.mark.usefixtures("backend", "development")
-def test_development_sign_in_gates_keep_the_local_demo(page: str) -> None:
-    at = view(page)
-    assert any(DEV_LOGIN_PATH in link for link in links(at))
-    assert DEV_SIGN_IN_NOTE in page_text(at)
-
-
-@pytest.mark.parametrize("page", ["report", "claims"])
-@pytest.mark.usefixtures("backend", "development")
-def test_development_sign_in_card_is_tagged_as_development(page: str) -> None:
-    assert escape(DEV_SIGN_IN_TAG) in page_text(view(page))
-
-
-@pytest.mark.parametrize("page", ["report", "claims"])
-@pytest.mark.usefixtures("backend", "production")
-def test_production_sign_in_card_has_no_development_tag(page: str) -> None:
-    text = page_text(view(page))
-    assert "Development sign-in" not in text
-    assert "fb-signin-ico" in text  # the card is shown
-
-
-@pytest.mark.usefixtures("backend", "production")
-def test_the_claim_form_on_an_item_page_offers_google_in_production() -> None:
+def test_the_claim_form_on_an_item_page_offers_sign_in() -> None:
     at = view("item_detail", id="a")  # a found item, seen by a guest
     assert "Sign in to claim this item." in page_text(at)
-    shown = links(at)
-    assert any(GOOGLE_START in link and GOOGLE_SIGN_IN_LABEL in link for link in shown)
-    assert not any(DEV_LOGIN_PATH in link or DEV_SIGN_IN_LABEL in link for link in shown)
-
-
-@pytest.mark.usefixtures("backend", "development")
-def test_the_claim_form_on_an_item_page_keeps_the_local_demo_in_development() -> None:
-    shown = links(view("item_detail", id="a"))
-    assert any(DEV_LOGIN_PATH in link and DEV_SIGN_IN_LABEL in link for link in shown)
+    assert any(PROD_API + LOGIN_PATH in link for link in links(at))
 
 
 @pytest.mark.usefixtures("backend", "production")
 def test_the_production_privacy_page_does_not_describe_the_emulator_demo() -> None:
-    at = view("privacy")
-    text = page_text(at)
-    assert escape(PRODUCTION_LIMITS) in text
-    assert "emulator" not in text
-    assert at.warning[0].value == AI_STATUS
+    assert "emulator" not in page_text(view("privacy"))
 
 
 @pytest.mark.usefixtures("backend", "development")
 def test_the_development_privacy_page_describes_the_local_demo() -> None:
     assert escape(DEMO_LIMITS) in page_text(view("privacy"))
-
-
-def test_the_privacy_page_names_the_real_consent_box() -> None:
-    assert f"\u201c{CONSENT_LABEL}\u201d" in AI_FEATURES
-    assert "unticked again after every search" in AI_FEATURES
-    assert "never the original" in AI_FEATURES
 
 
 @pytest.mark.usefixtures("production", "signed_in")

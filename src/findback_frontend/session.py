@@ -21,6 +21,7 @@ from findback_frontend.config import FrontendConfig, load_config
 
 LOCALHOST: Final = "localhost"
 IPV4_LOOPBACK: Final = "127.0.0.1"
+ACCOUNT_NAME_STATE: Final = "account-name"  # only for the greeting; never an authorization
 
 
 def session_token() -> str | None:
@@ -45,7 +46,8 @@ def server_transport(api_url: str) -> httpx.HTTPTransport | None:
 
 
 def _default_factory(config: FrontendConfig, token: str | None) -> FindBackApi:
-    return FindBackApi(config.api_url, token, transport=server_transport(config.api_url))
+    url = config.server_url
+    return FindBackApi(url, token, transport=server_transport(url))
 
 
 # Tests replace this to use a mocked transport; the app never does.

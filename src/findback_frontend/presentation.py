@@ -3,11 +3,9 @@
 Nothing here decides access or changes data: it only turns API results into text.
 """
 
-import base64
 import datetime
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from html import escape
 from typing import Any, Final
 
 from findback_contracts.ai import (
@@ -36,7 +34,6 @@ from findback_contracts.limits import (
     DESCRIPTION_MAX,
     DESCRIPTION_MIN,
     ITEMS_LIST_MAX,
-    PHOTO_REGIONS_MAX,
     QUESTION_MAX,
     QUESTION_MIN,
     QUESTIONS_MAX,
@@ -47,7 +44,6 @@ from findback_contracts.limits import (
 from findback_contracts.matches import SimpleMatch
 from findback_contracts.notifications import NotificationView
 from findback_contracts.ops import DiagnosticsResponse
-from findback_contracts.photos import Region
 from findback_contracts.search import SearchIntentResponse
 from findback_frontend.api_client import BAD_RESPONSE, UNREACHABLE, ApiError
 
@@ -77,7 +73,7 @@ FIELD_LABELS: Final[Mapping[str, str]] = {
     "category": "Category",
     "color": "Colour",
     "description": "Description",
-    "campusArea": "Campus area",
+    "campusArea": "Location",
     "date": "Date",
     "type": "Lost or found",
     "questions": "Ownership questions",
@@ -111,7 +107,9 @@ ERROR_TEXT: Final[Mapping[str, str]] = {
         "The AI check is unavailable on this server right now. "
         "\u201cCompare details (no AI)\u201d still works."
     ),
-    "rate_limited": "Too many requests in a short time. Please wait a minute.",
+    "rate_limited": (
+        "Too many requests. Please wait a minute. AI features also have a daily limit per person."
+    ),
     "id_or_card_blocked": "Photos of ID documents or bank cards cannot be published.",
     "thumbnail_not_approved": "The photo must be reviewed and approved again.",
     "photo_check_invalid": "The photo check expired. Please upload the photo again.",
@@ -370,28 +368,9 @@ def described_caption(
     return " ".join(parts)
 
 
-# --- user-defined redaction regions (decision D2) -----------------------------------------
+# --- photo and detection -----------------------------------------
 
 PREVIEW_TYPES: Final = frozenset({"image/jpeg", "image/png"})
-
-
-def region_problem(region: Region, width: int, height: int, count: int) -> str | None:
-    """Why this blur area cannot be added, or None. ``count``: areas already chosen."""
-    if count >= PHOTO_REGIONS_MAX:
-        return f"At most {PHOTO_REGIONS_MAX} blur areas."
-    if region.width < 1 or region.height < 1 or region.x < 0 or region.y < 0:
-        return "Width and height must be at least 1."
-    if region.x + region.width > width or region.y + region.height > height:
-        return f"This area goes outside the photo ({width} by {height})."
-    return None
-
-
-def region_text(number: int, region: Region) -> str:
-    return f"Area {number}: from ({region.x}, {region.y}), {region.width} by {region.height}"
-
-
-def _percent(part: int, whole: int) -> str:
-    return f"{100 * part / max(whole, 1):.3f}%"
 
 
 DETECTION_CAPTION: Final = (
@@ -421,78 +400,6 @@ def ranked_objects(result: DetectionResult | None) -> list[DetectedObject]:
     if result is None or result.status is not DetectionStatus.OK:
         return []
     return sorted(result.objects, key=lambda o: -o.confidence)
-
-
-def object_option(number: int, found: DetectedObject) -> str:
-    """``2 · backpack (81%)``: the choice shown for one detected object."""
-    return f"{number} · {found.label} ({round(found.confidence * 100)}%)"
-
-
-def detection_outlines(
-    result: DetectionResult | None, selected: DetectedObject | None = None
-) -> str:
-    """Detected objects as outlined, unblurred boxes for the live preview.
-
-    Each box carries its number from :func:`ranked_objects`. With ``selected`` (the object
-    the user is reporting) that box is drawn thick and orange and the others fade.
-    """
-    html = []
-    for number, o in enumerate(ranked_objects(result), 1):
-        chosen = selected is not None and o == selected
-        if selected is None:
-            line, tag = "outline:2px solid #2563eb", "#2563eb"
-        elif chosen:
-            line, tag = (
-                "outline:3px solid #f59e0b;box-shadow:0 0 0 9999px rgba(15,23,42,.28)",
-                ("#d97706"),
-            )
-        else:
-            line, tag = "outline:2px dashed rgba(37,99,235,.55)", "rgba(37,99,235,.7)"
-        html.append(
-            f'<div class="{"fb-detected fb-selected" if chosen else "fb-detected"}" '
-            'style="position:absolute;'
-            f"left:{100 * o.box.x:.3f}%;top:{100 * o.box.y:.3f}%;"
-            f"width:{100 * o.box.width:.3f}%;height:{100 * o.box.height:.3f}%;"
-            f'{line};pointer-events:none" title="{escape(o.label)}">'
-            '<span style="position:absolute;left:0;top:0;line-height:1.25;font:600 11px/1.25 '
-            f"system-ui,sans-serif;color:#fff;background:{tag};padding:1px 5px;"
-            f'border-radius:0 0 6px 0">{number} {escape(o.label)}</span></div>'
-        )
-    return "".join(html)
-
-
-def preview_html(
-    photo: bytes,
-    content_type: str,
-    width: int,
-    height: int,
-    regions: Sequence[Region],
-    detection: DetectionResult | None = None,
-    selected: DetectedObject | None = None,
-) -> str:
-    """The photo with every chosen area blurred by the browser: a live preview.
-
-    Built for each run and drawn by the browser only. No preview image is ever made,
-    kept in the session or saved: the published thumbnail is still blurred by the server.
-    Detected objects, if any, are outlined (not blurred).
-    """
-    mime = content_type if content_type in PREVIEW_TYPES else "image/jpeg"
-    data = base64.b64encode(photo).decode("ascii")
-    boxes = "".join(
-        '<div class="fb-blur-area" style="position:absolute;'
-        f"left:{_percent(r.x, width)};top:{_percent(r.y, height)};"
-        f"width:{_percent(r.width, width)};height:{_percent(r.height, height)};"
-        "backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);"
-        'background:rgba(15,23,42,.35);outline:2px dashed #fff"></div>'
-        for r in regions
-    )
-    return (
-        '<div class="fb-preview" style="position:relative;display:inline-block;'
-        'max-width:100%;line-height:0">'
-        f'<img src="data:{mime};base64,{data}" alt="Live preview (not stored)" '
-        'style="display:block;max-width:100%;width:320px">'
-        f"{boxes}{detection_outlines(detection, selected)}</div>"
-    )
 
 
 @dataclass(frozen=True)
@@ -617,7 +524,7 @@ def simple_match_lines(match: SimpleMatch) -> tuple[list[str], list[str]]:
         )
     if match.same_campus_area is not None:
         (agrees if match.same_campus_area else differs).append(
-            "Same campus area" if match.same_campus_area else "Different campus area"
+            "Same location" if match.same_campus_area else "Different location"
         )
     days = match.days_after_loss
     if days is not None:

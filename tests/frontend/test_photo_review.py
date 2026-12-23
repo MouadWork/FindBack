@@ -1,7 +1,8 @@
 """The report page's photo review (R4, R5).
 
-R5: the user adds and removes their own blur areas (decision D2: number inputs and a
-live preview). The preview is drawn by the browser; no preview image is ever kept.
+R5: the user draws, moves and removes blur areas on the photo itself. The editor runs in
+the browser (``ui.photo_tools``) and sends back coordinates; here it is replaced by what it
+would send. No preview image is ever kept.
 
 R4: an approved thumbnail can be described by ``/photos/describe``. Suggestions fill
 only empty fields; nothing the user wrote is replaced.
@@ -21,28 +22,19 @@ from findback_contracts.ai import DescribePhotoResponse
 from findback_contracts.enums import InferenceSource, ItemCategory
 from findback_contracts.limits import COLOR_MAX, PHOTO_REGIONS_MAX, TITLE_MAX
 from findback_contracts.photos import Region
-from findback_frontend.presentation import (
-    DescribedFields,
-    described_caption,
-    fill_empty_fields,
-    preview_html,
-    region_problem,
-)
+from findback_frontend.presentation import DescribedFields, described_caption, fill_empty_fields
+from findback_frontend.ui import photo_tools
 from findback_frontend.views import report as report_view
 from findback_frontend.views.report import (
-    ADD_REGION,
     COLOR_KEY,
     DESCRIBE,
     DESCRIBE_UNAVAILABLE,
     DESCRIBED_STATE,
     DESCRIPTION_KEY,
-    REGIONS_STATE,
-    REMOVE_REGION,
     TITLE_KEY,
     TOO_MANY_REGIONS,
-    CustomRegions,
 )
-from tests.frontend.fake_backend import THUMB, FakeBackend, error
+from tests.frontend.fake_backend import THUMB, FakeBackend, error, published
 from tests.frontend.test_pages import JPEG, Upload
 
 TIMEOUT = 30
@@ -95,21 +87,6 @@ def checked(backend: FakeBackend) -> AppTest:
     return press(report(), "Check this photo")
 
 
-def number(at: AppTest, label: str) -> Any:
-    return next(n for n in at.number_input if n.label == label)
-
-
-def add_area(at: AppTest, x: int, y: int, width: int, height: int) -> AppTest:
-    for label, value in (("Left", x), ("Top", y), ("Width", width), ("Height", height)):
-        number(at, label).set_value(value)
-    ok(at.run())
-    return press(at, ADD_REGION)
-
-
-def preview(at: AppTest) -> str:
-    return "".join(h.proto.body for h in at.get("html") if "fb-preview" in h.proto.body)
-
-
 def approve(at: AppTest) -> AppTest:
     next(c for c in at.checkbox if c.label.startswith("I reviewed")).check()
     ok(at.run())
@@ -123,142 +100,122 @@ def sent_regions(backend: FakeBackend) -> list[dict[str, int]]:
     return regions
 
 
-# --- R5: the user's own blur areas ------------------------------------------------------------
+# --- R5: blur areas from the editor -----------------------------------------------------------
+
+
+type Areas = list[dict[str, Any]]
+
+
+@pytest.fixture
+def editor(monkeypatch: pytest.MonkeyPatch) -> Callable[[Areas | None], None]:
+    """Sets what the browser's editor sends; None: the user has not touched it."""
+    sent: dict[str, Areas | None] = {"areas": None}
+
+    def fake(**arguments: Any) -> dict[str, Any]:
+        areas = sent["areas"]
+        return {"regions": arguments["data"]["regions"] if areas is None else areas}
+
+    monkeypatch.setattr(photo_tools, "_editor", fake)
+
+    def send(areas: Areas | None) -> None:
+        sent["areas"] = areas
+
+    return send
+
+
+def area(
+    x: int, y: int, w: int, h: int, *, kind: str = "manual", on: bool = True
+) -> dict[str, Any]:
+    return {"x": x, "y": y, "w": w, "h": h, "kind": kind, "on": on}
 
 
 @pytest.mark.usefixtures("uploaded")
-def test_an_added_area_is_previewed_listed_and_blurred(backend: FakeBackend) -> None:
-    at = add_area(checked(backend), 64, 48, 320, 96)
-    assert "Area 1: from (64, 48), 320 by 96" in [t.value for t in at.text]
-    shown = preview(at)
-    assert shown.count("fb-blur-area") == 1
-    assert "left:10.000%;top:10.000%;width:50.000%;height:20.000%" in shown
-    approve(at)
-    assert sent_regions(backend) == [{"x": 64, "y": 48, "width": 320, "height": 96}]
-
-
-@pytest.mark.usefixtures("uploaded")
-def test_own_areas_are_added_to_the_suggested_ones(backend: FakeBackend) -> None:
-    backend.regions = [SUGGESTED]
-    at = add_area(checked(backend), 0, 0, 10, 10)
-    assert preview(at).count("fb-blur-area") == 2
-    approve(at)
-    assert sent_regions(backend) == [SUGGESTED, {"x": 0, "y": 0, "width": 10, "height": 10}]
-
-
-@pytest.mark.usefixtures("uploaded")
-def test_an_area_can_be_removed_again(backend: FakeBackend) -> None:
-    at = add_area(checked(backend), 0, 0, 10, 10)
-    at = add_area(at, 20, 20, 30, 30)
-    next(b for b in at.button if b.label == REMOVE_REGION).click()  # the first area
-    at = ok(at.run())
-    assert [t.value for t in at.text if t.value.startswith("Area")] == [
-        "Area 1: from (20, 20), 30 by 30"
+def test_drawn_areas_are_blurred(
+    backend: FakeBackend, editor: Callable[[Areas | None], None]
+) -> None:
+    editor([area(64, 48, 320, 96), area(0, 0, 10, 10)])
+    approve(checked(backend))
+    assert sent_regions(backend) == [
+        {"x": 64, "y": 48, "width": 320, "height": 96},
+        {"x": 0, "y": 0, "width": 10, "height": 10},
     ]
-    assert preview(at).count("fb-blur-area") == 1
+
+
+@pytest.mark.usefixtures("uploaded", "editor")
+def test_a_suggestion_is_not_blurred_until_the_user_accepts_it(backend: FakeBackend) -> None:
+    backend.regions = [SUGGESTED]
+    at = checked(backend)
+    assert any("not blurred: 1" in w.value for w in at.warning)
     approve(at)
-    assert sent_regions(backend) == [{"x": 20, "y": 20, "width": 30, "height": 30}]
+    assert sent_regions(backend) == []
 
 
 @pytest.mark.usefixtures("uploaded")
-def test_an_area_outside_the_photo_cannot_be_added(backend: FakeBackend) -> None:
-    at = checked(backend)
-    for label, value in (("Left", 600), ("Width", 100)):
-        number(at, label).set_value(value)
-    at = ok(at.run())
-    assert next(b for b in at.button if b.label == ADD_REGION).disabled
-    assert "This area goes outside the photo (640 by 480)." in [c.value for c in at.caption]
-
-
-@pytest.mark.usefixtures("uploaded")
-def test_the_preview_starts_without_areas(backend: FakeBackend) -> None:
-    shown = preview(checked(backend))
-    assert shown.count("fb-blur-area") == 0
-    assert 'src="data:image/jpeg;base64,' in shown
-
-
-@pytest.mark.usefixtures("uploaded")
-def test_no_preview_or_photo_is_ever_kept_in_the_session(backend: FakeBackend) -> None:
-    at = approve(add_area(checked(backend), 0, 0, 10, 10))
-    photo_text = base64.b64encode(JPEG).decode("ascii")
-    state = at.session_state.to_dict()
-    assert REGIONS_STATE in state
-    for key, value in state.items():
-        assert not isinstance(value, bytes | bytearray), key
-        assert photo_text not in repr(value), key
-        assert "fb-preview" not in repr(value), key
-
-
-def test_removing_the_photo_forgets_its_areas(
-    backend: FakeBackend, uploaded: Callable[[Upload | None], None]
+def test_an_accepted_suggestion_is_blurred(
+    backend: FakeBackend, editor: Callable[[Areas | None], None]
 ) -> None:
-    at = add_area(checked(backend), 0, 0, 10, 10)
-    assert REGIONS_STATE in at.session_state
-    uploaded(None)
-    at = ok(at.run())
-    assert REGIONS_STATE not in at.session_state
-
-
-def test_areas_belong_to_one_photo(
-    backend: FakeBackend, uploaded: Callable[[Upload | None], None]
-) -> None:
-    at = add_area(checked(backend), 0, 0, 10, 10)
-    uploaded(Upload(JPEG + b"\x00"))  # another photo
-    at = press(ok(at.run()), "Check this photo")
-    assert not [t for t in at.text if t.value.startswith("Area")]
-    assert preview(at).count("fb-blur-area") == 0
+    backend.regions = [SUGGESTED]
+    editor([area(1, 1, 5, 5, kind="suggested")])
+    at = checked(backend)
+    assert not any("not blurred" in w.value for w in at.warning)
+    approve(at)
+    assert sent_regions(backend) == [SUGGESTED]
 
 
 @pytest.mark.usefixtures("uploaded")
-def test_more_than_the_maximum_of_areas_is_refused_on_approval(backend: FakeBackend) -> None:
-    backend.regions = [SUGGESTED] * PHOTO_REGIONS_MAX
-    at = checked(backend)
-    blur = at.checkbox[0]
-    blur.uncheck()
-    at = add_area(ok(at.run()), 0, 0, 10, 10)  # allowed: no suggested area is chosen
-    at.checkbox[0].check()  # now the maximum plus this one
-    at = approve(ok(at.run()))
+def test_more_than_the_maximum_of_areas_is_refused_on_approval(
+    backend: FakeBackend, editor: Callable[[Areas | None], None]
+) -> None:
+    editor([area(n, 0, 5, 5) for n in range(PHOTO_REGIONS_MAX + 1)])
+    at = approve(checked(backend))
     assert [e.value for e in at.error] == [TOO_MANY_REGIONS]
     assert not [r for r in backend.requests if r.url.path.endswith("/photos/redact")]
-    assert not [s for s in at.success if "Photo approved" in s.value]
-
-
-@pytest.mark.usefixtures("uploaded")
-def test_the_maximum_of_areas_is_still_accepted(backend: FakeBackend) -> None:
-    backend.regions = [SUGGESTED] * PHOTO_REGIONS_MAX
-    at = checked(backend)
-    assert next(b for b in at.button if b.label == ADD_REGION).disabled
-    approve(at)
+    editor([area(n, 0, 5, 5) for n in range(PHOTO_REGIONS_MAX)])
+    press(at, APPROVE)
     assert len(sent_regions(backend)) == PHOTO_REGIONS_MAX
 
 
-def test_region_limits() -> None:
-    inside = Region(x=0, y=0, width=640, height=480)
-    assert region_problem(inside, 640, 480, 0) is None
-    assert region_problem(inside, 640, 480, PHOTO_REGIONS_MAX) == (
-        f"At most {PHOTO_REGIONS_MAX} blur areas."
+@pytest.mark.usefixtures("uploaded")
+def test_no_photo_is_ever_kept_in_the_session(
+    backend: FakeBackend, editor: Callable[[Areas | None], None]
+) -> None:
+    editor([area(0, 0, 10, 10)])
+    at = approve(checked(backend))
+    photo_text = base64.b64encode(JPEG).decode("ascii")
+    for key, value in at.session_state.to_dict().items():
+        assert not isinstance(value, bytes | bytearray), key
+        assert photo_text not in repr(value), key
+
+
+def test_areas_belong_to_one_photo(
+    backend: FakeBackend,
+    uploaded: Callable[[Upload | None], None],
+    editor: Callable[[Areas | None], None],
+) -> None:
+    editor([area(0, 0, 10, 10)])
+    checked(backend)
+    editor(None)
+    uploaded(Upload(JPEG + b"\x00"))  # another photo starts without areas
+    approve(checked(backend))
+    assert sent_regions(backend) == []
+
+
+def test_areas_from_the_browser_are_clipped_and_bad_ones_skipped() -> None:
+    found = photo_tools.chosen_regions(
+        [
+            area(-5, -5, 20, 20),
+            area(630, 470, 100, 100),
+            {"on": True},
+            "x",
+            area(1, 1, 5, 5, on=False),
+        ],
+        640,
+        480,
     )
-    assert region_problem(Region(x=1, y=0, width=640, height=1), 640, 480, 0) is not None
-    assert region_problem(Region(x=0, y=0, width=0, height=1), 640, 480, 0) is not None
-
-
-def test_the_preview_markup_holds_numbers_only() -> None:
-    html = preview_html(
-        b"\x89PNG", "image/png", 200, 100, [Region(x=50, y=25, width=100, height=50)]
-    )
-    assert 'src="data:image/png;base64,iVBORw=="' in html
-    assert "left:25.000%;top:25.000%;width:50.000%;height:50.000%" in html
-
-
-def test_the_preview_never_trusts_the_uploaded_type() -> None:
-    html = preview_html(b"x", 'image/svg+xml" onerror="alert(1)', 10, 10, [])
-    assert 'src="data:image/jpeg;base64,' in html
-    assert "onerror" not in html
-
-
-def test_saved_areas_are_coordinates_only() -> None:
-    saved = CustomRegions("digest", (Region(x=1, y=2, width=3, height=4),))
-    assert all(isinstance(region, Region) for region in saved.regions)
+    assert found == [
+        Region(x=0, y=0, width=20, height=20),
+        Region(x=630, y=470, width=10, height=10),
+    ]
 
 
 # --- R4: describe the approved photo ---------------------------------------------------------
@@ -350,12 +307,13 @@ def test_describe_fills_empty_fields_and_keeps_typed_ones(backend: FakeBackend) 
 
 
 @pytest.mark.usefixtures("uploaded")
-def test_a_second_describe_replaces_nothing(backend: FakeBackend) -> None:
+def test_a_second_describe_never_replaces_what_the_user_typed(backend: FakeBackend) -> None:
+    """The untouched first suggestion gives way to the new one; the edited colour stays."""
     at = press(approve(checked(backend)), DESCRIBE)
     at.text_input(key=COLOR_KEY).set_value("Navy")
     backend.described = {"title": "Other", "color": "Green", "description": "Other text."}
     at = press(at, DESCRIBE)
-    assert at.text_input(key=TITLE_KEY).value == "Blue water bottle"
+    assert at.text_input(key=TITLE_KEY).value == "Other"
     assert at.text_input(key=COLOR_KEY).value == "Navy"
 
 
@@ -384,16 +342,15 @@ def test_a_refused_thumbnail_is_explained(backend: FakeBackend) -> None:
 def test_described_details_are_published(backend: FakeBackend) -> None:
     at = press(approve(checked(backend)), DESCRIBE)
     for field in at.text_input:
-        if field.label == "Campus area":
+        if field.label == "Location":
             field.set_value("Library entrance")
     at = press(at, "Publish report")
     body = json.loads(backend.last("POST", "/items").content)
     assert (body["title"], body["color"]) == ("Blue water bottle", "Blue")
     assert body["thumbnailDataUrl"] == THUMB
-    assert "Your report is published." in [s.value for s in at.success]
+    assert published(at)
     assert DESCRIBED_STATE not in at.session_state
     assert not [c for c in at.caption if c.value.startswith("Suggested from the approved photo")]
-    assert REGIONS_STATE not in at.session_state
 
 
 @pytest.mark.usefixtures("uploaded")
@@ -403,7 +360,7 @@ def test_a_clear_check_with_marked_areas_never_says_nothing_private(backend: Fak
     backend.photo_result = "ok"
     backend.regions = [{"x": 10, "y": 10, "width": 50, "height": 80}]
     at = checked(backend)
-    assert [w.value for w in at.warning] == [report_view.CHECK_OK_BUT_MARKED]
+    assert report_view.CHECK_OK_BUT_MARKED in [w.value for w in at.warning]
     assert report_view.CHECK_OK not in page_html(at)
     backend.regions = []
     at = checked(backend)

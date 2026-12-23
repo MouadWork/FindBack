@@ -12,6 +12,7 @@ answers and private details are never printed: assertion messages show only code
 """
 
 import base64
+import html
 import importlib
 import uuid
 from collections.abc import Callable, Iterator
@@ -45,12 +46,17 @@ from findback_contracts.photos import Region
 from findback_contracts.search import ItemSearchFilters
 from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.config import FrontendConfig
-from findback_frontend.presentation import CONSENT_REQUIRED_TEXT
-from findback_frontend.views.browse import CONSENT_KEY, CONSENT_LABEL, QUERY_KEY, SMART_LABEL
+from findback_frontend.ui import photo_tools
+from findback_frontend.views.browse import (
+    CONSENT_LABEL,
+    NO_CLOUD_FOR_ARABIC,
+    QUERY_KEY,
+    SMART_LABEL,
+)
 from findback_frontend.views.report import (
-    ADD_REGION,
+    CATEGORY_KEY,
     DESCRIBE,
-    DESCRIBE_UNAVAILABLE,
+    DESCRIBE_OFF,
     PHOTO_STATE,
     QUESTIONS_KEY,
     TITLE_KEY,
@@ -356,9 +362,10 @@ def test_report_page_suggests_questions_and_publishes_them(
     """The report page's suggestions come from the real endpoint (static, no AI here)."""
     token = dev_sign_in(client, "Amine", "amine@example.edu")
     at = render(monkeypatch, connect, token, "report")
-    labels = {"Title": "Red umbrella", "Colour": "Red", "Campus area": "Library entrance"}
+    labels = {"Title": "Red umbrella", "Colour": "Red", "Location": "Library entrance"}
     for field in at.text_input:
         field.set_value(labels.get(field.label, ""))
+    at.selectbox(key=CATEGORY_KEY).set_value("other")
     at.text_area[0].set_value("Red folding umbrella.")
     at.text_area[1].set_value(PRIVATE_DETAILS)
     press(at, "Suggest ownership questions")
@@ -395,15 +402,16 @@ def uploaded(monkeypatch: pytest.MonkeyPatch, picture: bytes) -> None:
     monkeypatch.setattr(st, "file_uploader", lambda *_args, **_kwargs: upload)
 
 
-def approve_on_page(at: AppTest, *, area: Region | None) -> str:
-    """Check, optionally add one blur area, review and approve; the approved thumbnail."""
-    press(at, "Check this photo")
+def approve_on_page(monkeypatch: pytest.MonkeyPatch, at: AppTest, *, area: Region | None) -> str:
+    """Check, optionally draw one blur area, review and approve; the approved thumbnail."""
+    drawn = []
     if area is not None:
-        values = {"Left": area.x, "Top": area.y, "Width": area.width, "Height": area.height}
-        for field in at.number_input:
-            field.set_value(values[field.label])
-        at.run()
-        press(at, ADD_REGION)
+        size = {"x": area.x, "y": area.y, "w": area.width, "h": area.height}
+        drawn = [size | {"kind": "manual", "on": True}]
+    # AppTest runs no browser: these are what the in-page tools would send back.
+    monkeypatch.setattr(photo_tools, "_editor", lambda **_arguments: {"regions": drawn})
+    monkeypatch.setattr(photo_tools, "_picker", lambda **_arguments: {"choice": None})
+    press(at, "Check this photo")
     next(c for c in at.checkbox if c.label.startswith("I reviewed")).check()
     at.run()
     press(at, "Approve photo")
@@ -430,12 +438,10 @@ def test_smart_search_needs_consent_for_arabic_script(
     next(b for b in at.button if b.label == SMART_LABEL).click()
     at.run()
     assert not at.exception
-    assert [w.value for w in at.warning] == [CONSENT_REQUIRED_TEXT]
-    next(c for c in at.checkbox if c.label == CONSENT_LABEL).check()
-    at.run()
-    press(at, SMART_LABEL)
-    assert not at.warning  # consented once: searched
-    assert at.session_state[CONSENT_KEY] is False  # and the consent is withdrawn again
+    # This server has no cloud AI, so there is no consent box: the page says what it did.
+    assert not at.warning
+    assert [i.value for i in at.info] == [NO_CLOUD_FOR_ARABIC]
+    assert CONSENT_LABEL not in [c.label for c in at.checkbox]
 
 
 def test_custom_blur_areas_reach_the_real_redact_endpoint(
@@ -468,10 +474,11 @@ def test_custom_blur_areas_reach_the_real_redact_endpoint(
 
     uploaded(monkeypatch, picture)
     at = render(monkeypatch, connect, token, "report")
-    from_page = approve_on_page(at, area=AREA)
+    from_page = approve_on_page(monkeypatch, at, area=AREA)
     assert from_page == blurred  # the page's area reached the real endpoint unchanged
 
-    labels = {"Title": "Noisy bag", "Colour": "Grey", "Campus area": "Library entrance"}
+    labels = {"Title": "Noisy bag", "Colour": "Grey", "Location": "Library entrance"}
+    at.selectbox(key=CATEGORY_KEY).set_value("bags")
     for field in at.text_input:
         if field.label in labels:
             field.set_value(labels[field.label])
@@ -525,9 +532,11 @@ def test_describe_without_an_ai_provider_is_the_safe_fallback(
 
     uploaded(monkeypatch, picture)
     at = render(monkeypatch, connect, token, "report")
-    approve_on_page(at, area=None)
+    approve_on_page(monkeypatch, at, area=None)
+    assert DESCRIBE not in [b.label for b in at.button]  # nothing is offered that cannot work
+    shown = "".join(html.unescape(e.proto.body) for e in at.get("html"))
+    assert DESCRIBE_OFF.split(".")[0] in shown
     at.text_input(key=TITLE_KEY).set_value("My own title")
-    press(at, DESCRIBE)
-    assert [i.value for i in at.info] == [DESCRIBE_UNAVAILABLE]
+    press(at, "Suggest ownership questions")  # the rest of the form still works
     assert at.text_input(key=TITLE_KEY).value == "My own title"
     assert not finder.my_items()  # describing never publishes

@@ -82,7 +82,7 @@ def edit_form(api: FindBackApi, item: ItemPublic) -> None:
         )
         color = st.text_input("Colour", item.color, max_chars=COLOR_MAX, key=f"color-{item.id}")
         area = st.text_input(
-            "Campus area", item.campus_area, max_chars=CAMPUS_AREA_MAX, key=f"area-{item.id}"
+            "Location", item.campus_area, max_chars=CAMPUS_AREA_MAX, key=f"area-{item.id}"
         )
         day = st.date_input("Date", _date_of(item), key=f"date-{item.id}")
         description = st.text_area(

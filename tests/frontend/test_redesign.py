@@ -306,7 +306,7 @@ def test_an_activity_error_hides_only_the_panel(backend: FakeBackend) -> None:
     backend.fail["GET /claims"] = error(503, "temporarily_unavailable")
     at = ok(view("dashboard"))
     assert "Your activity" not in html(at)
-    assert "Campus at a glance" in html(at)
+    assert "FindBack at a glance" in html(at)
 
 
 # --- claims ----------------------------------------------------------------------------

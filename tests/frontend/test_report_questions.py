@@ -11,8 +11,8 @@ from findback_contracts.ai import OwnershipQuestionsResponse
 from findback_contracts.enums import InferenceSource
 from findback_contracts.limits import QUESTIONS_MAX
 from findback_frontend.presentation import merge_questions, suggestion_caption
-from findback_frontend.views.report import QUESTIONS_KEY, SUGGESTED_STATE
-from tests.frontend.fake_backend import FakeBackend, error
+from findback_frontend.views.report import CATEGORY_KEY, QUESTIONS_KEY, SUGGESTED_STATE
+from tests.frontend.fake_backend import FakeBackend, error, published
 
 TIMEOUT = 30
 SUGGEST = "Suggest ownership questions"
@@ -42,9 +42,10 @@ def report() -> AppTest:
 
 
 def fill(at: AppTest, title: str = "Red umbrella", questions: str | None = None) -> AppTest:
-    labels = {"Title": title, "Colour": "Red", "Campus area": "Library entrance"}
+    labels = {"Title": title, "Colour": "Red", "Location": "Library entrance"}
     for field in at.text_input:
         field.set_value(labels.get(field.label, ""))
+    at.selectbox(key=CATEGORY_KEY).set_value("other")
     at.text_area[0].set_value("Red folding umbrella.")
     at.text_area[1].set_value(PRIVATE_DETAILS)
     if questions is not None:
@@ -190,15 +191,16 @@ def test_edited_questions_are_published(backend: FakeBackend) -> None:
     at = press(fill(report()), SUGGEST)
     questions_box(at).set_value(f"{STATIC[0]}\nWhat colour is the strap?")  # one removed, one new
     at = press(at, PUBLISH)
-    assert "Your report is published." in [s.value for s in at.success]
+    assert published(at)
     assert sent_body(backend, "/items")["questions"] == [STATIC[0], "What colour is the strap?"]
-    assert questions_box(at).value == ""  # a new report starts empty
     assert SUGGESTED_STATE not in at.session_state
+    at = press(at, "Report another item")
+    assert questions_box(at).value == ""  # a new report starts empty
 
 
 def test_a_report_without_questions_still_publishes(backend: FakeBackend) -> None:
     at = press(fill(report()), PUBLISH)
-    assert "Your report is published." in [s.value for s in at.success]
+    assert published(at)
     assert sent_body(backend, "/items")["questions"] == []
 
 

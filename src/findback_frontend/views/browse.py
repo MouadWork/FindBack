@@ -2,10 +2,10 @@
 
 Smart search (``POST /search/intent``) turns the search text into filters. Without the
 user's consent the text never leaves the FindBack server: the server's local AI or its
-keyword parser reads it. Ticking the consent box allows this one search to be sent to
-the cloud AI. Arabic script without consent is refused by the server (``409
-consent_required``), and the page says how to go on. The filters it finds are put into
-the filter controls, where the user can still change them.
+keyword parser reads it. The consent is a box for one search, or, where only the cloud AI
+is available, the button itself, which says so (``ui.ai_help``). Arabic script without
+consent is refused by the server (``409 consent_required``), and the page says how to go on.
+The filters it finds are put into the filter controls, where the user can still change them.
 
 Consent covers one search only: the box is unticked again as soon as a smart search has
 been sent, whatever its answer, so the next search stays on the server unless the user
@@ -31,6 +31,7 @@ from findback_frontend.presentation import (
 )
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
+from findback_frontend.ui.ai_help import GEMINI_TERMS, LIMIT_TEXT, AiHelp, ai_help
 from findback_frontend.ui.components import empty_state, item_grid, page_header
 
 TYPE_CHOICES: dict[str, ItemType | Literal["all"]] = {
@@ -63,6 +64,14 @@ CONSENT_HELP = (
     "search. Without this box the text never leaves the FindBack server. Needed for "
     "searches in Arabic script."
 )
+SEARCH_CLOUD = "Smart search sends this text, and nothing else, to Google Gemini. " + GEMINI_TERMS
+SEARCH_BASIC = (
+    "Smart search reads your words with fixed rules on this site: no AI, nothing is sent elsewhere."
+)
+NO_CLOUD_FOR_ARABIC = (
+    "Smart search needs the cloud AI to read Arabic script, and it is not available right now. "
+    "Showing posts that contain your words instead."
+)
 UNAVAILABLE_PREFIX = "Smart search could not run:"
 FALLBACK_SUFFIX = "Showing results for your words instead."
 
@@ -81,18 +90,23 @@ def run_smart_search() -> None:
     or failure, before anything else can happen.
     """
     query = str(st.session_state.get(QUERY_KEY, "")).strip()
+    st.session_state.pop(NOTICE_STATE, None)
     consent = st.session_state.get(CONSENT_KEY) is True
     st.session_state[CONSENT_KEY] = False
-    st.session_state.pop(NOTICE_STATE, None)
     if not query:
         return
+    help_ = AiHelp.CHOICE
     try:
         with open_api() as api:
+            help_ = ai_help(api)
+            consent = consent or help_ is AiHelp.CLOUD
             intent = api.search_intent(query, cloud_consent=consent)
     except ApiError as error:
         st.session_state.pop(SMART_STATE, None)
-        if error.code == ErrorCode.CONSENT_REQUIRED:
+        if error.code == ErrorCode.CONSENT_REQUIRED and help_ is AiHelp.CHOICE:
             st.session_state[NOTICE_STATE] = ("warning", CONSENT_REQUIRED_TEXT)
+        elif error.code == ErrorCode.CONSENT_REQUIRED:  # there is no consent box to tick
+            st.session_state[NOTICE_STATE] = ("info", NO_CLOUD_FOR_ARABIC)
         else:
             text = f"{UNAVAILABLE_PREFIX} {error_text(error)} {FALLBACK_SUFFIX}"
             st.session_state[NOTICE_STATE] = ("info", text)
@@ -125,7 +139,7 @@ def clear_filters() -> None:
     st.session_state.pop(SMART_STATE, None)
 
 
-def filters_from_form() -> ItemSearchFilters | None:
+def filters_from_form(help_: AiHelp) -> ItemSearchFilters | None:
     st.session_state.setdefault(TYPE_KEY, "All")
     with st.container(key="fb-search"):
         query = st.text_input(
@@ -137,7 +151,12 @@ def filters_from_form() -> ItemSearchFilters | None:
             key=QUERY_KEY,
         ).strip()
         consent_column, smart_column = st.columns([3, 1], vertical_alignment="center")
-        consent_column.checkbox(CONSENT_LABEL, key=CONSENT_KEY, help=CONSENT_HELP)
+        if help_ is AiHelp.CHOICE:
+            consent_column.checkbox(CONSENT_LABEL, key=CONSENT_KEY, help=CONSENT_HELP)
+        elif help_ is not AiHelp.SERVER:
+            consent_column.caption(
+                {AiHelp.CLOUD: SEARCH_CLOUD, AiHelp.LIMIT: LIMIT_TEXT}.get(help_, SEARCH_BASIC)
+            )
         smart_column.button(
             SMART_LABEL,
             icon=":material/auto_awesome:",
@@ -157,7 +176,7 @@ def filters_from_form() -> ItemSearchFilters | None:
         category = second.selectbox("Category", list(CATEGORY_CHOICES), key=CATEGORY_KEY)
         status = third.selectbox("Status", list(STATUS_CHOICES), key=STATUS_KEY)
         area = fourth.text_input(
-            "Campus area", placeholder="e.g. Library", max_chars=100, key=AREA_KEY
+            "Location", placeholder="e.g. City park", max_chars=100, key=AREA_KEY
         )
     if smart is not None:
         st.text(smart_search_caption(smart.intent))  # plain text: never markup
@@ -179,11 +198,13 @@ def filters_from_form() -> ItemSearchFilters | None:
 def render() -> None:
     page_header(
         "Browse items",
-        "Search every lost and found report on campus.",
+        "Search every lost and found report.",
         icons.SEARCH,
         ("Discover", "Browse"),
     )
-    filters = filters_from_form()
+    with open_api() as api:
+        help_ = ai_help(api)
+    filters = filters_from_form(help_)
     if filters is None:
         return
     try:

@@ -205,9 +205,9 @@ def test_people_and_status_lines() -> None:
     finder = chats_view.people_of(view, MeResponse(uid="u1", display_name="F"), {"b_u2": "Omar"})
     assert (finder.other, finder.finder) == ("Omar", True)
     unknown = chats_view.people_of(view, MeResponse(uid="u1", display_name="F"), {})
-    assert unknown.other == "The claimant"
+    assert unknown.other == "the claimant"
     claimant = chats_view.people_of(view, MeResponse(uid="u2", display_name="C"), {})
-    assert (claimant.other, claimant.finder) == ("The finder", False)
+    assert (claimant.other, claimant.finder) == ("the finder", False)
     blocked_by_me = ChatView.model_validate(chat("x", status="blocked", blockedBy="u1"))
     blocked_by_them = ChatView.model_validate(chat("x", status="blocked", blockedBy="u2"))
     assert "You blocked" in chats_view.status_line(blocked_by_me, finder)
@@ -260,7 +260,7 @@ def test_an_open_chat_shows_messages_item_and_claim_but_no_private_data() -> Non
     at = ok(page(id="b_u2"))
     text = words(at)
     assert "Red keys" in text
-    assert "With Omar · Claim: Accepted · Chat: Open" in text
+    assert "With Omar · Claim: Accepted" in text
     assert "Hi, they are mine!" in [t.value for t in at.text]
     assert any(c.value.startswith("Omar · ") for c in at.caption)
     assert any(c.value.startswith("You · ") for c in at.caption)
@@ -333,7 +333,7 @@ def test_blocking_needs_confirmation(backend: FakeBackend) -> None:
     assert posted(backend, "/block")
     text = words(at)
     assert "You blocked this chat." in text
-    assert "Chat: Blocked" in text
+    assert "Blocked" in text
     assert not [t for t in at.text_area if t.key == "message-b_u2"]
     assert not [b for b in at.button if b.label == "Block chat"]
 
@@ -361,7 +361,7 @@ def test_the_claimant_cannot_mark_returned(backend: FakeBackend) -> None:
     backend.chats = [chat("b_u1", finderUid="u2", claimantUid="u1", itemTitle="Red keys")]
     backend.my_claims = [claim("b_u1", "b", status="accepted")]
     at = ok(page(id="b_u1"))
-    assert "With The finder · Claim: Accepted" in words(at)
+    assert "With the finder · Claim: Accepted" in words(at)
     assert not [b for b in at.button if b.label == "Item handed over"]
     assert [b for b in at.button if b.label == "Block chat"]
 
@@ -369,7 +369,7 @@ def test_the_claimant_cannot_mark_returned(backend: FakeBackend) -> None:
 @pytest.mark.usefixtures("signed_in")
 def test_an_unknown_claim_status_is_shown_as_accepted(backend: FakeBackend) -> None:
     backend.received = []
-    assert "With The claimant · Claim: Accepted" in words(ok(page(id="b_u2")))
+    assert "With the claimant · Claim: Accepted" in words(ok(page(id="b_u2")))
 
 
 @pytest.mark.usefixtures("signed_in")
@@ -384,7 +384,7 @@ def test_a_blocked_chat_turns_off_live_updates(backend: FakeBackend) -> None:
 @pytest.mark.parametrize(
     ("scam", "expected"),
     [
-        ({"advice": "Meet in public."}, "could not be checked automatically"),
+        ({"advice": "Meet in public."}, "but this check is basic."),
         ({"isSuspicious": True, "riskLevel": "warning", "reasons": ["Asks for a fee"],
           "advice": "Never pay."}, "Possible warning signs"),
         ({"riskLevel": "safe"}, "No warning signs were found. This is not a guarantee."),

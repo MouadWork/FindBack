@@ -1,10 +1,12 @@
 """Two interactive photo tools for the report page, built on ``st.components.v2``.
 
 * :func:`object_picker`: the photo with numbered boxes around the objects local detection
-  found, and one card per object. A click on a box or card selects it.
+  found, and one card per object. A click on a box or card selects it. If the item was not
+  found, the user draws a box around it.
 * :func:`blur_editor`: draw, move, resize and delete blur areas on the photo with a mouse,
-  a pen or a finger; accept or reject the server's suggested areas; undo, redo, clear,
-  reset and a live blurred preview.
+  a pen, a finger or the keyboard. Blurred areas look blurred while editing. The server's
+  suggestions start switched off: the user accepts each one, or all of them. Undo, redo,
+  clear, reset and a clean preview.
 
 Both run in the user's own browser on the photo they are uploading. Nothing is stored or
 sent anywhere by these tools: the photo stays in the page, and only numbers (a choice, or
@@ -17,14 +19,17 @@ written with ``textContent`` or as numbers, never as HTML.
 """
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, Final, Literal, TypedDict
 
 import streamlit as st
 
-from findback_contracts.detections import DetectedObject
-from findback_contracts.photos import Region
+from findback_contracts.detections import DetectedObject, DetectionBox
+from findback_contracts.photos import Region, SuggestedRegion
 
-NOT_LISTED: Final = -1  # "my item is not one of these"
+NOT_LISTED: Final = -1  # "my item is not one of these": use the whole photo
+DRAWN: Final = -2  # a box the user drew around the item
+MIN_DRAWN_SIDE: Final = 0.02  # of the photo: a smaller box is a stray tap
 
 _CSS: Final = """
 :host { --p:#2f5bea; --pd:#2347c4; --soft:#eef2ff; --ink:#0b1220; --muted:#5b6678;
@@ -47,7 +52,7 @@ _CSS: Final = """
 .box.sel { border: 3px solid var(--amber); background: rgba(245,158,11,.10);
   box-shadow: 0 0 0 9999px rgba(15,23,42,.35); z-index: 2; }
 .box.sel .n { background: var(--amber); color: #1f1300; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 46%), 1fr));
   gap: .5rem; margin-top: .75rem; max-width: 620px; }
 .card { display: flex; align-items: center; gap: .55rem; text-align: left; cursor: pointer;
   border: 1.5px solid #d3dbe7; border-radius: 12px; background: #fff; padding: .55rem .7rem;
@@ -62,13 +67,25 @@ _CSS: Final = """
   box-shadow: 0 0 0 1px var(--amber) inset; }
 .card.sel .n { background: var(--amber); color: #1f1300; }
 .card.none .n { background: #f1f5f9; color: var(--muted); }
+@media (max-width: 520px) { .card { padding: .45rem .5rem; gap: .4rem; min-width: 0; }
+  .card .t { font-size: 13px; overflow-wrap: anywhere; } .card .c { font-size: 11px; } }
 .hint { color: var(--muted); font-size: 13px; margin: .55rem 0 0; }
+.pick.drawing .stage { cursor: crosshair; touch-action: none; }
+.pick.drawing .box { pointer-events: none; opacity: .45; }
+.pick.drawing .stage::after { content: "Drag a box around your item"; position: absolute;
+  left: 50%; bottom: 12px; transform: translateX(-50%); padding: .35rem .8rem; color: #fff;
+  background: rgba(15,23,42,.78); border-radius: 999px; font-size: 13px; font-weight: 600;
+  pointer-events: none; white-space: nowrap; z-index: 5; }
+.pick.drawing.busy .stage::after { display: none; }
+.card:focus-visible, .box:focus-visible, .bar button:focus-visible, .stage:focus-visible {
+  outline: 3px solid rgba(47,91,234,.55); outline-offset: 2px; }
 /* blur editor */
 .ed .stage { cursor: crosshair; touch-action: none; }
 .r { position: absolute; border-radius: 4px; touch-action: none; }
 .r.manual { border: 2px solid #fff; outline: 1px solid rgba(15,23,42,.5);
-  background: rgba(47,91,234,.28); cursor: move; }
-.r.suggested { border: 2px dashed var(--amber); background: rgba(245,158,11,.22);
+  background: rgba(47,91,234,.10); cursor: move; }
+.r.on { backdrop-filter: blur(11px); -webkit-backdrop-filter: blur(11px); }
+.r.suggested { border: 2px dashed var(--amber); background: rgba(245,158,11,.12);
   cursor: move; }
 .r.off { background: transparent; border-color: rgba(245,158,11,.75); opacity: .75; }
 .r.off::after { content: "not blurred"; position: absolute; right: 2px; bottom: 2px;
@@ -79,12 +96,13 @@ _CSS: Final = """
   background: var(--p); pointer-events: none; white-space: nowrap; }
 .r.suggested .tag { background: var(--amberd); }
 .r.active { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--p); z-index: 3; }
-.ed.preview .r.on { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  background: rgba(15,23,42,.18); border-color: transparent; outline: none; }
+.ed.preview .r.on { background: transparent; border-color: transparent; outline: none; }
 .ed.preview .r.off { display: none; }
 .ed.preview .r .tag, .ed.preview .h { display: none; }
 .h { position: absolute; width: 14px; height: 14px; background: #fff; border: 2px solid var(--p);
   border-radius: 50%; touch-action: none; z-index: 4; }
+.h::after { content: ""; position: absolute; inset: -9px; }
+@media (pointer: coarse) { .h { width: 22px; height: 22px; } }
 .h.nw { left: -8px; top: -8px; cursor: nwse-resize; }
 .h.ne { right: -8px; top: -8px; cursor: nesw-resize; }
 .h.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
@@ -99,6 +117,9 @@ _CSS: Final = """
 .bar button:disabled { opacity: .45; cursor: default; }
 .bar button.on { background: var(--soft); border-color: var(--p); color: var(--pd); }
 .bar button.warn { color: #9a1c33; }
+.bar button.go { background: var(--p); border-color: var(--p); color: #fff; }
+.status { min-height: 1.3em; margin: .55rem 0 0; font-size: 13px; font-weight: 600; }
+.status.todo { color: var(--amberd); }
 .legend { display: flex; flex-wrap: wrap; gap: .9rem; color: var(--muted); font-size: 12px;
   margin-top: .35rem; }
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px;
@@ -120,7 +141,7 @@ export default function (component) {
   }
   if (!data || !data.objects) return;
   const root = document.createElement("div");
-  root.className = "fbt";
+  root.className = "fbt pick";
   const stage = document.createElement("div");
   stage.className = "stage";
   stage.style.aspectRatio = data.w + " / " + data.h;
@@ -132,8 +153,14 @@ export default function (component) {
   cards.className = "cards";
   cards.setAttribute("role", "radiogroup");
   cards.setAttribute("aria-label", "Which object are you reporting?");
-  let selected = data.selected;
+  let selected = data.selected, drawn = data.drawn, drawing = false;
   const boxes = [], buttons = [];
+  const own = document.createElement("div");
+  own.className = "box sel"; own.style.pointerEvents = "none";
+  const place = (el, b) => {
+    el.style.left = (b.x * 100) + "%"; el.style.top = (b.y * 100) + "%";
+    el.style.width = (b.w * 100) + "%"; el.style.height = (b.h * 100) + "%";
+  };
   const paint = () => {
     boxes.forEach((b, i) => {
       b.classList.toggle("sel", selected === i);
@@ -144,14 +171,19 @@ export default function (component) {
       c.classList.toggle("sel", on);
       c.setAttribute("aria-checked", on ? "true" : "false");
     });
+    own.remove();
+    if (selected === data.drawnId && drawn) { place(own, drawn); stage.appendChild(own); }
+    root.classList.toggle("drawing", drawing);
   };
-  const choose = (i) => { selected = i; paint(); setStateValue("selected", i); };
+  const choose = (i) => {
+    drawing = false; selected = i; paint();
+    setStateValue("choice", { selected: i, box: null });
+  };
   data.objects.forEach((o, i) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "box";
-    b.style.left = (o.x * 100) + "%"; b.style.top = (o.y * 100) + "%";
-    b.style.width = (o.w * 100) + "%"; b.style.height = (o.h * 100) + "%";
+    place(b, o);
     b.setAttribute("aria-label", (i + 1) + ": " + o.label);
     const n = document.createElement("span");
     n.className = "n"; n.textContent = String(i + 1);
@@ -165,17 +197,59 @@ export default function (component) {
     const txt = document.createElement("span");
     const t = document.createElement("div"); t.className = "t"; t.textContent = o.label;
     const cc = document.createElement("div"); cc.className = "c";
-    cc.textContent = o.pct + "% detector score";
+    cc.textContent = "Detector score " + o.pct + "%";
     txt.append(t, cc); c.append(cn, txt);
     c.addEventListener("click", () => choose(i));
     cards.appendChild(c); buttons.push(c);
+  });
+  const draw = document.createElement("button");
+  draw.type = "button"; draw.className = "card none"; draw.dataset.i = String(data.drawnId);
+  draw.setAttribute("role", "radio");
+  const dn = document.createElement("span"); dn.className = "n"; dn.textContent = "✎";
+  const dt = document.createElement("div"); dt.className = "t";
+  dt.textContent = "Draw a box myself";
+  const dc = document.createElement("div"); dc.className = "c";
+  dc.textContent = "Drag around your item";
+  const dtx = document.createElement("span"); dtx.append(dt, dc);
+  draw.append(dn, dtx);
+  draw.addEventListener("click", () => { drawing = true; paint(); stage.scrollIntoView(
+    { block: "nearest", behavior: "auto" }); });
+  cards.appendChild(draw); buttons.push(draw);
+  const at = (e) => {
+    const r = stage.getBoundingClientRect(), one = (v) => Math.max(0, Math.min(1, v));
+    return { x: one((e.clientX - r.left) / r.width), y: one((e.clientY - r.top) / r.height) };
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    if (!drawing) return;
+    e.preventDefault();
+    stage.setPointerCapture(e.pointerId);
+    root.classList.add("busy");
+    const start = at(e);
+    const box = (p) => ({ x: Math.min(start.x, p.x), y: Math.min(start.y, p.y),
+      w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) });
+    const move = (ev) => { place(own, box(at(ev))); stage.appendChild(own); };
+    const up = (ev) => {
+      stage.removeEventListener("pointermove", move);
+      stage.removeEventListener("pointerup", up);
+      stage.removeEventListener("pointercancel", up);
+      root.classList.remove("busy");
+      const b = box(at(ev));
+      if (ev.type === "pointercancel" || b.w < data.minSide || b.h < data.minSide) {
+        paint(); return;
+      }
+      drawn = b; drawing = false; selected = data.drawnId; paint();
+      setStateValue("choice", { selected, box: b });
+    };
+    stage.addEventListener("pointermove", move);
+    stage.addEventListener("pointerup", up);
+    stage.addEventListener("pointercancel", up);
   });
   const none = document.createElement("button");
   none.type = "button"; none.className = "card none"; none.dataset.i = String(data.notListed);
   none.setAttribute("role", "radio");
   const nn = document.createElement("span"); nn.className = "n"; nn.textContent = "?";
   const nt = document.createElement("div"); nt.className = "t";
-  nt.textContent = "Not in this list";
+  nt.textContent = data.objects.length ? "Not in this list" : "The whole photo";
   const nc = document.createElement("div"); nc.className = "c";
   nc.textContent = "Use the whole photo";
   const ntx = document.createElement("span"); ntx.append(nt, nc);
@@ -184,8 +258,8 @@ export default function (component) {
   cards.appendChild(none); buttons.push(none);
   const hint = document.createElement("p");
   hint.className = "hint";
-  hint.textContent = "Click a numbered box or a card. Suggestions will describe only the "
-    + "object you choose. You can switch at any time.";
+  hint.textContent = (data.objects.length ? "Click a numbered box or a card. " : "")
+    + "Suggestions will describe only the object you choose. You can switch at any time.";
   root.append(stage, cards, hint);
   parentElement.appendChild(root);
   paint();
@@ -194,6 +268,7 @@ export default function (component) {
 
 _EDITOR_JS: Final = """
 const HISTORY = new Map();  // photo digest -> {stack, at}: undo and redo across reruns
+const NAMES = { person: "Person", face: "Face", code: "Code", card: "Card" };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export default function (component) {
@@ -223,7 +298,8 @@ export default function (component) {
   stage.style.aspectRatio = W + " / " + H;
   stage.tabIndex = 0;
   stage.setAttribute("aria-label",
-    "Photo editor: drag on the photo to add a blur area. Delete removes the selected area.");
+    "Photo editor. Drag on the photo to add a blur area. With an area selected: arrow keys "
+    + "move it, Shift and arrow keys resize it, Delete removes it.");
   const img = document.createElement("img");
   img.src = data.src; img.alt = "Your photo (not stored)";
   stage.appendChild(img);
@@ -232,10 +308,11 @@ export default function (component) {
   const lm = document.createElement("span"); const im = document.createElement("i");
   im.className = "m"; lm.append(im, "Your areas");
   const ls = document.createElement("span"); const is = document.createElement("i");
-  is.className = "s"; ls.append(is, "Suggested by the server (accept or reject)");
-  const lp = document.createElement("span");
-  lp.textContent = "Preview shows the blur as it will be published.";
-  legend.append(lm, ls, lp);
+  is.className = "s"; ls.append(is, "Suggested: not blurred until you accept it");
+  legend.append(lm);
+  if (data.initial.length) legend.append(ls);
+  const status = document.createElement("p");
+  status.className = "status"; status.setAttribute("role", "status");
 
   const button = (label, title, onClick) => {
     const b = document.createElement("button");
@@ -260,6 +337,17 @@ export default function (component) {
     setStateValue("regions", regions);
     draw();
   };
+  const bAdd = button("+ Add area", "Add a blur area in the middle, then drag it into place",
+    () => {
+      if (regions.length >= data.max) return;
+      preview = false;
+      regions.push({ x: W * .375, y: H * .375, w: W * .25, h: H * .25, kind: "manual", on: true });
+      active = regions.length - 1; commit(); stage.focus();
+    });
+  const bAll = button("Blur all suggested", "Accept every area the server suggested", () => {
+    regions = regions.map((r) => ({ ...r, on: true })); active = null; commit();
+  });
+  bAll.hidden = !data.initial.length;
   const bUndo = button("↶ Undo", "Undo (Ctrl+Z)", () => { if (h.at > 0) { h.at--; restore(); } });
   const bRedo = button("↷ Redo", "Redo (Ctrl+Y)", () => {
     if (h.at < h.stack.length - 1) { h.at++; restore(); }
@@ -275,7 +363,7 @@ export default function (component) {
   const bReset = button("Reset", "Back to the server's suggestions only", () => {
     regions = JSON.parse(JSON.stringify(data.initial)); active = null; commit();
   });
-  const bPreview = button("Preview blur", "Show the photo as it will be published", () => {
+  const bPreview = button("Preview", "Show the photo as it will be published", () => {
     preview = !preview; draw();
   });
 
@@ -301,19 +389,30 @@ export default function (component) {
   const draw = () => {
     root.classList.toggle("preview", preview);
     bPreview.classList.toggle("on", preview);
-    bPreview.textContent = preview ? "Back to editing" : "Preview blur";
+    bPreview.textContent = preview ? "Back to editing" : "Preview";
+    const waiting = regions.filter((r) => r.kind === "suggested" && !r.on).length;
+    const blurred = regions.filter((r) => r.on).length;
+    bAll.disabled = waiting === 0;
+    bAdd.disabled = regions.length >= data.max;
+    status.classList.toggle("todo", waiting > 0);
+    status.textContent = regions.length >= data.max ? "No more areas can be added."
+      : (blurred === 0 ? "Nothing is blurred" : blurred + (blurred === 1 ? " area" : " areas")
+        + " blurred") + (waiting ? " · " + waiting + (waiting === 1 ? " suggestion"
+        : " suggestions") + " waiting for your decision" : "");
     bUndo.disabled = h.at === 0;
     bRedo.disabled = h.at >= h.stack.length - 1;
     const sel = active === null ? null : regions[active];
     bDelete.disabled = sel === null;
     bToggle.disabled = !sel || sel.kind !== "suggested";
+    bToggle.classList.toggle("go", !bToggle.disabled && !sel.on);
     bToggle.textContent = sel && sel.kind === "suggested" && sel.on ? "Don't blur this area"
       : "Blur this area";
     stage.querySelectorAll(".r, .draft").forEach((n) => n.remove());
     let manual = 0, suggested = 0;
     regions.forEach((r, i) => {
       const d = document.createElement("div");
-      const number = r.kind === "suggested" ? "S" + (++suggested) : String(++manual);
+      const number = r.kind === "suggested" ? (NAMES[r.label] || "Private") + "? " + (++suggested)
+        : String(++manual);
       d.className = "r " + r.kind + (r.on ? " on" : " off") + (i === active ? " active" : "");
       d.style.left = (r.x / W * 100) + "%"; d.style.top = (r.y / H * 100) + "%";
       d.style.width = (r.w / W * 100) + "%"; d.style.height = (r.h / H * 100) + "%";
@@ -335,8 +434,10 @@ export default function (component) {
 
   const track = (e, onMove, onUp) => {
     e.preventDefault(); e.stopPropagation();
-    const target = e.currentTarget;
-    target.setPointerCapture && target.setPointerCapture(e.pointerId);
+    // Always the stage: areas are redrawn while they move, and a removed element cannot
+    // hold the pointer.
+    const target = stage;
+    target.setPointerCapture(e.pointerId);
     const move = (ev) => onMove(ev);
     const up = (ev) => {
       target.removeEventListener("pointermove", move);
@@ -350,6 +451,10 @@ export default function (component) {
   };
   const startMove = (e, i) => {
     if (preview) return;
+    // An undecided suggestion never blocks drawing over it: a tap selects it, a drag draws.
+    if (regions[i].kind === "suggested" && !regions[i].on && i !== active) {
+      startDraw(e, i); return;
+    }
     active = i; draw();
     const start = point(e), r0 = { ...regions[i] };
     let moved = false;
@@ -381,9 +486,8 @@ export default function (component) {
         d.style.height = (regions[i].h / H * 100) + "%"; }
     }, () => commit());
   };
-  stage.addEventListener("pointerdown", (e) => {
-    if (preview || e.target !== stage && e.target !== img) return;
-    if (regions.length >= data.max) { active = null; draw(); return; }
+  const startDraw = (e, tapped) => {
+    if (regions.length >= data.max) { active = tapped; draw(); return; }
     const start = point(e);
     const draft = document.createElement("div");
     draft.className = "draft";
@@ -398,23 +502,36 @@ export default function (component) {
     }, () => {
       draft.remove();
       const w = Math.abs(end.x - start.x), hh = Math.abs(end.y - start.y);
-      if (w * scale() < 6 || hh * scale() < 6) { active = null; draw(); return; }
+      if (w * scale() < 6 || hh * scale() < 6) { active = tapped; draw(); return; }
       regions.push({ x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w, h: hh,
         kind: "manual", on: true });
       active = regions.length - 1;
       commit();
     });
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    if (!preview && (e.target === stage || e.target === img)) startDraw(e, null);
   });
   stage.addEventListener("keydown", (e) => {
     if ((e.key === "Delete" || e.key === "Backspace") && active !== null) {
       e.preventDefault(); remove();
+    } else if (e.key.startsWith("Arrow") && active !== null && !preview) {
+      e.preventDefault();
+      const step = Math.max(1, Math.round(W / 100)), r = regions[active];
+      const dx = e.key === "ArrowRight" ? step : e.key === "ArrowLeft" ? -step : 0;
+      const dy = e.key === "ArrowDown" ? step : e.key === "ArrowUp" ? -step : 0;
+      regions[active] = e.shiftKey
+        ? { ...r, w: Math.max(MIN, r.w + dx), h: Math.max(MIN, r.h + dy) }
+        : { ...r, x: Math.max(0, Math.min(W - r.w, r.x + dx)),
+            y: Math.max(0, Math.min(H - r.h, r.y + dy)) };
+      commit();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault(); if (h.at > 0) { h.at--; restore(); }
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
       e.preventDefault(); if (h.at < h.stack.length - 1) { h.at++; restore(); }
     }
   });
-  root.append(bar, stage, legend);
+  root.append(bar, stage, status, legend);
   parentElement.appendChild(root);
   draw();
 }
@@ -437,44 +554,107 @@ class BlurArea(TypedDict):
     h: int
     kind: Literal["manual", "suggested"]
     on: bool
+    label: str  # what a suggestion may show ("face", ...); empty for the user's own areas
+
+
+@dataclass(frozen=True)
+class Choice:
+    """What the user is reporting: an object's index, :data:`NOT_LISTED` or :data:`DRAWN`."""
+
+    selected: int
+    box: DetectionBox | None = None  # only for DRAWN
 
 
 def object_picker(
-    key: str, src: str, objects: Sequence[DetectedObject], width: int, height: int
-) -> int | None:
-    """The chosen object's index in ``objects``, :data:`NOT_LISTED`, or None (no choice)."""
-    data = {
-        "src": src,
-        "w": width,
-        "h": height,
-        "notListed": NOT_LISTED,
-        "selected": st.session_state.get(key + "-value"),
-        "objects": [
-            {
-                "label": o.label,
-                "pct": round(o.confidence * 100),
-                "x": o.box.x,
-                "y": o.box.y,
-                "w": o.box.width,
-                "h": o.box.height,
-            }
-            for o in objects
-        ],
-    }
+    key: str,
+    src: str,
+    objects: Sequence[DetectedObject],
+    width: int,
+    height: int,
+    current: Choice | None,
+) -> Choice | None:
+    """The user's choice, or ``current`` until they make one."""
+    box = current.box if current is not None else None
     result = _picker(
-        key=key, data=data, default={"selected": None}, on_selected_change=lambda: None
+        key=key,
+        data={
+            "src": src,
+            "w": width,
+            "h": height,
+            "notListed": NOT_LISTED,
+            "drawnId": DRAWN,
+            "minSide": MIN_DRAWN_SIDE,
+            "selected": None if current is None else current.selected,
+            "drawn": None
+            if box is None
+            else {"x": box.x, "y": box.y, "w": box.width, "h": box.height},
+            "objects": [
+                {
+                    "label": o.label,
+                    "pct": round(o.confidence * 100),
+                    "x": o.box.x,
+                    "y": o.box.y,
+                    "w": o.box.width,
+                    "h": o.box.height,
+                }
+                for o in objects
+            ],
+        },
+        default={"choice": None},
+        on_choice_change=lambda: None,
     )
-    value = _get(result, "selected")
-    chosen = value if isinstance(value, int) and NOT_LISTED <= value < len(objects) else None
-    st.session_state[key + "-value"] = chosen
-    return chosen
+    return parsed_choice(_get(result, "choice"), len(objects)) or current
+
+
+def parsed_choice(value: object, count: int) -> Choice | None:
+    """A choice sent by the browser, or ``None`` if it is not a usable one."""
+    if not isinstance(value, dict):
+        return None
+    selected = value.get("selected")
+    if not isinstance(selected, int) or isinstance(selected, bool):
+        return None
+    if selected == DRAWN:
+        box = drawn_box(value.get("box"))
+        return None if box is None else Choice(DRAWN, box)
+    return Choice(selected) if NOT_LISTED <= selected < count else None
+
+
+def drawn_box(value: object) -> DetectionBox | None:
+    """A hand-drawn box, clipped to the photo; ``None`` if it is not one or is too small."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        x, y = (min(1.0, max(0.0, float(value[name]))) for name in ("x", "y"))
+        width, height = min(1.0 - x, float(value["w"])), min(1.0 - y, float(value["h"]))
+        if width < MIN_DRAWN_SIDE or height < MIN_DRAWN_SIDE:
+            return None
+        return DetectionBox(x=x, y=y, width=width, height=height)
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def suggested_areas(regions: Sequence[Region]) -> list[BlurArea]:
-    """The server's suggestions as editor areas, all switched on (the previous default)."""
+    """The server's suggestions as editor areas, switched off: the user decides on each."""
     return [
-        BlurArea(x=r.x, y=r.y, w=r.width, h=r.height, kind="suggested", on=True) for r in regions
+        BlurArea(
+            x=r.x,
+            y=r.y,
+            w=r.width,
+            h=r.height,
+            kind="suggested",
+            on=False,
+            label=(r.kind or "") if isinstance(r, SuggestedRegion) else "",
+        )
+        for r in regions
     ]
+
+
+@dataclass(frozen=True)
+class BlurResult:
+    """``regions``: the areas to blur, in server pixels. ``undecided``: suggestions left off."""
+
+    regions: list[Region]
+    undecided: int
 
 
 def blur_editor(
@@ -485,8 +665,8 @@ def blur_editor(
     height: int,
     suggestions: Sequence[Region],
     max_areas: int,
-) -> list[Region]:
-    """The areas to blur (switched-on suggestions and the user's own), in server pixels."""
+) -> BlurResult:
+    """The areas to blur: accepted suggestions and the user's own."""
     initial = suggested_areas(suggestions)
     saved = st.session_state.get(key + "-value")
     current = saved if isinstance(saved, list) else initial
@@ -507,7 +687,10 @@ def blur_editor(
     value = _get(result, "regions")
     areas = value if isinstance(value, list) else current
     st.session_state[key + "-value"] = areas
-    return chosen_regions(areas, width, height)
+    undecided = sum(
+        1 for a in areas if isinstance(a, dict) and a.get("kind") == "suggested" and not a.get("on")
+    )
+    return BlurResult(chosen_regions(areas, width, height), undecided)
 
 
 def chosen_regions(areas: Sequence[Any], width: int, height: int) -> list[Region]:

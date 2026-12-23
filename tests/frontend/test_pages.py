@@ -11,7 +11,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 import findback_frontend.session as session
-from tests.frontend.fake_backend import THUMB, FakeBackend, auth_links, error, item
+from tests.frontend.fake_backend import THUMB, FakeBackend, auth_links, error, item, published
 
 APP = Path(__file__).resolve().parents[2] / "src" / "findback_frontend" / "streamlit_app.py"
 TIMEOUT = 30
@@ -138,7 +138,7 @@ def test_dashboard_buttons_open_the_other_pages() -> None:
     button(at, "Browse all items").click().run()
     assert "item(s) found" in " ".join(c.value for c in no_exceptions(at).caption)
     at = app()
-    button(at, "Report a lost or found item").click().run()
+    button(at, "Report a lost item").click().run()
     assert auth_links(no_exceptions(at))
     at = app()
     button(at, "View details").click().run()
@@ -159,7 +159,7 @@ def test_failed_sign_in_and_sign_out_are_reported() -> None:
 @pytest.mark.usefixtures("backend", "signed_in")
 def test_the_sidebar_shows_the_signed_in_user_and_signs_out() -> None:
     at = no_exceptions(app())
-    assert "Prof Demo" in texts(at)
+    assert "<b>Prof Demo</b>" in html(at)
     button(at, "Sign out").click().run()
     links = auth_links(no_exceptions(at))
     assert any("logout/complete?ticket=ticket-1" in link for link in links)
@@ -229,7 +229,7 @@ def test_browse_explains_an_empty_result() -> None:
 def test_browse_shows_backend_errors(backend: FakeBackend) -> None:
     backend.fail["GET /items"] = error(429, "rate_limited")
     assert [e.value for e in view("browse").error] == [
-        "Too many requests in a short time. Please wait a minute."
+        "Too many requests. Please wait a minute. AI features also have a daily limit per person."
     ]
 
 
@@ -291,7 +291,7 @@ def test_other_matching_errors_are_shown(backend: FakeBackend) -> None:
     at = view("item_detail", id="a")
     button(at, "Find possible matches").click().run()
     assert [e.value for e in at.error] == [
-        "Too many requests in a short time. Please wait a minute."
+        "Too many requests. Please wait a minute. AI features also have a daily limit per person."
     ]
 
 
@@ -465,18 +465,6 @@ def test_matches_page_without_posts_or_backend(backend: FakeBackend) -> None:
     assert view("matches").error
 
 
-@pytest.mark.usefixtures("backend")
-def test_privacy_page_never_claims_an_ai_is_on_or_off() -> None:
-    """The frontend cannot see the server's AI settings, so it states only the rules."""
-    at = no_exceptions(view("privacy"))
-    warning = at.warning[0].value
-    assert "**Local AI** (Ollama) runs on the FindBack server itself" in warning
-    assert "private content is never sent to it" in warning
-    page = html(at) + " ".join(m.value for m in at.markdown) + warning
-    for claim in ("is connected", "not connected", "is switched on.", "is live"):
-        assert claim not in page
-
-
 def test_navigation_buttons_on_pages(backend: FakeBackend) -> None:
     backend.matches = {"matches": [{"itemId": "b", "tier": "possible"}]}
     at = view("item_detail", id="a")
@@ -502,13 +490,14 @@ def test_the_default_client_talks_to_the_configured_api() -> None:
 # --- report ------------------------------------------------------------------------------
 
 
-REPORT_FIELDS = {"Title": "Red umbrella", "Colour": "Red", "Campus area": "Library entrance"}
+REPORT_FIELDS = {"Title": "Red umbrella", "Colour": "Red", "Location": "Library entrance"}
 
 
 def fill(at: AppTest, **overrides: str) -> AppTest:
     values = REPORT_FIELDS | overrides
     for field in at.text_input:
         field.set_value(values.get(field.label, ""))
+    at.selectbox(key="report-category").set_value("accessories")
     at.text_area[0].set_value(overrides.get("Description", "Red folding umbrella."))
     at.text_area[1].set_value("Initials M.K. on the handle")
     return at
@@ -523,7 +512,7 @@ def publish(at: AppTest) -> AppTest:
 def test_report_needs_sign_in() -> None:
     at = no_exceptions(view("report"))
     links = auth_links(at)
-    assert any("/api/v1/auth/dev/login" in link for link in links)
+    assert any("/api/v1/auth/login" in link for link in links)
     assert not [b for b in at.button if b.label == "Publish report"]
 
 
@@ -561,11 +550,10 @@ def test_a_valid_report_is_published_once(
     backend: FakeBackend,
 ) -> None:
     at = app()
-    button(at, "Report a lost or found item").click().run()
+    button(at, "Report a found item").click().run()
     assert "Signed in as Prof Demo" in [c.value for c in at.caption]
-    at.radio[0].set_value(at.radio[0].options[1])
     at = publish(fill(at))
-    assert "Your report is published." in [s.value for s in no_exceptions(at).success]
+    assert published(no_exceptions(at))
     sent = backend.last("POST", "/items")
     body = sent.read().decode()
     assert '"type":"found"' in body.replace(" ", "")
@@ -627,31 +615,14 @@ def test_a_photo_is_checked_reviewed_blurred_and_published(
     warnings = [w.value for w in no_exceptions(at).warning]
     assert warnings[0].startswith("The automatic privacy check is unavailable")
     assert button(at, "Approve photo").disabled
-    at.checkbox[1].check().run()
+    at.checkbox[0].check().run()
     button(at, "Approve photo").click().run()
     assert "Photo approved" in " ".join(s.value for s in no_exceptions(at).success)
-    redact = backend.last("POST", "/photos/redact").content.decode("latin-1")
-    assert '"width": 5' in redact
     at = publish(fill(at))
     body = backend.last("POST", "/items").read().decode()
     assert THUMB in body
     assert "ok-1" in body
-    assert "Your report is published." in [s.value for s in no_exceptions(at).success]
-
-
-@pytest.mark.usefixtures("signed_in")
-def test_suggested_regions_can_be_left_unblurred(
-    backend: FakeBackend, uploaded: Callable[[Upload | None], None]
-) -> None:
-    backend.regions = [{"x": 1, "y": 1, "width": 5, "height": 5}]
-    uploaded(Upload(JPEG, kind=None))
-    at = view("report")
-    button(at, "Check this photo").click().run()
-    at.checkbox[0].uncheck()
-    at.checkbox[1].check().run()
-    button(at, "Approve photo").click().run()
-    redact = backend.last("POST", "/photos/redact").content.decode("latin-1")
-    assert '"regions"\r\n\r\n[]' in redact
+    assert published(no_exceptions(at))
 
 
 @pytest.mark.usefixtures("signed_in")

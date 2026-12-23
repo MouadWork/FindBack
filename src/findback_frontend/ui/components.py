@@ -13,6 +13,7 @@ import streamlit as st
 from findback_contracts.detections import DetectionResult
 from findback_contracts.enums import DetectionStatus, ItemStatus, ItemType
 from findback_contracts.items import ItemPublic
+from findback_frontend.config import REGISTER_LABEL, SIGN_IN_LABEL
 from findback_frontend.presentation import (
     CATEGORY_LABELS,
     STATUS_LABELS,
@@ -24,11 +25,7 @@ from findback_frontend.presentation import (
 from findback_frontend.session import config
 from findback_frontend.ui import icons
 
-DEV_SIGN_IN_NOTE = (
-    "This local demo uses the development sign-in of the Firebase emulator: "
-    "pick any name, no password."
-)
-GOOGLE_SIGN_IN_NOTE = "Sign in with your Google account."
+SIGN_IN_NOTE = "Free. You only need an email address; it is never shown to other people."
 DEMO_MARKER = "[Demo]"
 Tone = Literal["neutral", "info", "good", "bad", "warn"]
 _PILL_CLASS: Final[dict[str, str]] = {
@@ -39,23 +36,82 @@ _PILL_CLASS: Final[dict[str, str]] = {
     "warn": "",
 }
 FOOTER = (
-    '<div class="fb-footer"><div><b>FindBack</b> · campus lost &amp; found</div>'
+    '<div class="fb-footer"><div><b>FindBack</b> · lost &amp; found, everywhere</div>'
     "<div>Original photos are never stored · private details are never shown publicly</div>"
     "</div>"
 )
 
 
-def hero(title: str, subtitle: str, eyebrow: str = "", steps: Sequence[str] = ()) -> None:
-    """The large navy welcome banner. ``steps`` become numbered chips under the text."""
-    howto = "".join(
-        f"<div><b>{number}</b>{escape(step)}</div>" for number, step in enumerate(steps, 1)
-    )
+def hero(
+    title: str,
+    subtitle: str,
+    eyebrow: str = "",
+    *,
+    actions: Sequence[str] = (),
+    art: str = "",
+    points: Sequence[str] = (),
+) -> None:
+    """The large navy banner. ``actions`` and ``art`` are trusted markup; the rest is text."""
+    links = f'<div class="fb-hero-actions">{"".join(actions)}</div>' if actions else ""
+    ticks = "".join(f"<span>{icons.CHECK}{escape(point)}</span>" for point in points)
     st.html(
-        f'<div class="fb-hero"><div class="fb-eyebrow">{icons.SEARCH} {escape(eyebrow)}</div>'
-        f"<h1>{escape(title)}</h1><p>{escape(subtitle)}</p>"
-        + (f'<div class="fb-howto">{howto}</div>' if howto else "")
-        + "</div>"
+        f'<div class="fb-hero{" with-art" if art else ""}"><div class="fb-hero-text">'
+        f'<div class="fb-eyebrow">{icons.SEARCH} {escape(eyebrow)}</div>'
+        f"<h1>{escape(title)}</h1><p>{escape(subtitle)}</p>{links}"
+        + (f'<div class="fb-hero-points">{ticks}</div>' if ticks else "")
+        + f"</div>{art}</div>"
     )
+
+
+def match_art() -> str:
+    """The landing page's illustration: two example reports that may be the same item."""
+    return (
+        '<div class="fb-art" aria-hidden="true">'
+        f'<div class="note lost"><span class="fb-badge fb-lost">Lost</span>'
+        f"<b>Grey backpack</b><small>{icons.PIN}Central station</small></div>"
+        f'<div class="link">{icons.CHECK}<span>Possible match</span></div>'
+        f'<div class="note found"><span class="fb-badge fb-found">Found</span>'
+        f"<b>Backpack, grey, laptop sleeve</b><small>{icons.PIN}Station café</small></div>"
+        '<div class="eg">Example</div></div>'
+    )
+
+
+def flow(steps: Sequence[tuple[str, str, str]]) -> None:
+    """Numbered steps in a row: (icon markup, title, text)."""
+    stages = "".join(
+        f'<div class="stage"><div class="top"><span class="ico">{icon}</span>'
+        f'<span class="n">Step {number}</span></div>'
+        f"<h4>{escape(title)}</h4><p>{escape(text)}</p></div>"
+        for number, (icon, title, text) in enumerate(steps, 1)
+    )
+    st.html(f'<div class="fb-flow">{stages}</div>')
+
+
+def action_card(
+    name: str, tone: str, icon: str, title: str, text: str, button: str, *, primary: bool = False
+) -> bool:
+    """One large choice with its button. True when it is pressed."""
+    with st.container(key=f"fbaction-{name}"):
+        st.html(
+            f'<div class="fb-action tone-{escape(tone, quote=True)}"><div class="ico">{icon}</div>'
+            f"<div><h4>{escape(title)}</h4><p>{escape(text)}</p></div></div>"
+        )
+        return st.button(
+            button,
+            key=f"quick-{name}",
+            type="primary" if primary else "secondary",
+            width="stretch",
+        )
+
+
+def feature_rows(rows: Sequence[tuple[str, str, str, str, Tone]]) -> None:
+    """What each feature does and whether it works now: (icon, title, text, state, tone)."""
+    html = "".join(
+        f'<div class="row"><div class="ico">{icon}</div><div class="txt"><h4>{escape(title)}</h4>'
+        f"<p>{escape(text)}</p></div>{pill(state, tone)}</div>"
+        for icon, title, text, state, tone in rows
+    )
+    st.html(f'<div class="fb-features">{html}</div>')
 
 
 def crumbs(trail: Sequence[str]) -> str:
@@ -132,11 +188,6 @@ def note(text: str, icon: str = icons.HELP) -> None:
     st.html(f'<div class="fb-note">{icon}<div>{escape(text)}</div></div>')
 
 
-def sign_in_note() -> str:
-    """How signing in works here: the dev login is mentioned only outside production."""
-    return DEV_SIGN_IN_NOTE if config().dev_tools else GOOGLE_SIGN_IN_NOTE
-
-
 def auth_link(
     label: str,
     url: str,
@@ -153,55 +204,59 @@ def auth_link(
     tab itself, so the backend's redirect brings the user back to a fresh app. ``url``
     is built from the validated configuration; it is escaped all the same.
     """
+    st.html(auth_anchor(label, url, icon=icon, primary=primary, stretch=width == "stretch"))
+
+
+def auth_anchor(
+    label: str, url: str, *, icon: str, primary: bool = True, stretch: bool = False
+) -> str:
+    """The markup of :func:`auth_link`, for use inside a larger piece."""
     classes = " ".join(
-        ["fb-authlink", "primary" if primary else "secondary"]
-        + (["stretch"] if width == "stretch" else [])
+        ["fb-authlink", "primary" if primary else "secondary"] + (["stretch"] if stretch else [])
     )
-    st.html(
+    return (
         f'<a class="{classes}" href="{escape(url, quote=True)}">'
         f"{icon}<span>{escape(label)}</span></a>"
     )
 
 
 def sign_in_button(width: Literal["content", "stretch"] = "content") -> None:
-    """The one sign-in link: Google in production, the local demo login otherwise."""
-    settings = config()
-    auth_link(settings.sign_in_label, settings.sign_in_url, icon=icons.LOGIN, width=width)
+    """The link to the backend's sign-in page."""
+    auth_link(SIGN_IN_LABEL, config().sign_in_url, icon=icons.LOGIN, width=width)
 
 
-DEV_SIGN_IN_TAG = "Development sign-in · Firebase emulator"
+def register_button(width: Literal["content", "stretch"] = "content") -> None:
+    """The link to the backend's registration page."""
+    auth_link(REGISTER_LABEL, config().register_url, icon=icons.USER, primary=False, width=width)
 
 
 def sign_in_prompt(title: str, why: str) -> None:
     """The welcome card shown where a page needs an account, with the sign-in link.
 
-    Outside production a small tag says the link opens the emulator's development
-    sign-in, so it is never mistaken for Google sign-in. Callers place it in a panel.
+    Callers place it in a panel.
     """
-    tag = (
-        f'<div class="fb-signin-dev">{icons.CPU}{escape(DEV_SIGN_IN_TAG)}</div>'
-        if config().dev_tools
-        else ""
-    )
     st.html(
         f'<div class="fb-signin"><div class="fb-signin-ico">{icons.LOCK}</div>'
         f"<h3>{escape(title)}</h3><p>{escape(why)}</p>"
-        f'<p class="fb-signin-how">{escape(sign_in_note())}</p>{tag}</div>'
+        f'<p class="fb-signin-how">{escape(SIGN_IN_NOTE)}</p></div>'
     )
     sign_in_button(width="stretch")
+    register_button(width="stretch")
 
 
 def empty_state(
     title: str, text: str, icon: str = icons.BOX, action: str | None = None, key: str = ""
 ) -> bool:
     """A calm placeholder for an empty list. With ``action``, a button: True when pressed."""
-    st.html(
-        f'<div class="fb-empty"><div class="big">{icon}</div>'
-        f"<h4>{escape(title)}</h4><p>{escape(text)}</p></div>"
-    )
-    if action is None:
-        return False
-    return st.button(action, type="primary", key=key or f"empty-{title}")
+    name = "".join(c if c.isalnum() else "-" for c in (key or title).lower())
+    with st.container(key=f"fbempty-{name}", horizontal_alignment="center"):
+        st.html(
+            f'<div class="fb-empty"><div class="big">{icon}</div>'
+            f"<h4>{escape(title)}</h4><p>{escape(text)}</p></div>"
+        )
+        if action is None:
+            return False
+        return st.button(action, type="primary", key=key or f"empty-{title}")
 
 
 def tile(icon: str, title: str, text: str) -> str:
@@ -209,14 +264,6 @@ def tile(icon: str, title: str, text: str) -> str:
     return (
         f'<div class="fb-tile"><div class="ico">{icon}</div>'
         f"<h4>{escape(title)}</h4><p>{escape(text)}</p></div>"
-    )
-
-
-def status_card(title: str, text: str, pill: str, icon: str = icons.CPU) -> None:
-    st.html(
-        f'<div class="fb-status"><div class="ico">{icon}</div><div>'
-        f"<h4>{escape(title)}</h4><p>{escape(text)}</p>"
-        f'<span class="fb-pill">{escape(pill)}</span></div></div>'
     )
 
 
@@ -314,11 +361,12 @@ def item_card(item: ItemPublic) -> None:
 def item_grid(items: list[ItemPublic], key: str, columns: int = 3) -> str | None:
     """Cards in a grid. Returns the id of the item whose details were asked for."""
     chosen: str | None = None
-    for start in range(0, len(items), columns):
-        row = st.columns(columns, gap="medium")
-        for column, item in zip(row, items[start : start + columns], strict=False):
-            with column, st.container(key=f"fbcard-{key}-{item.id}"):
-                item_card(item)
-                if st.button("View details", key=f"{key}-{item.id}", width="stretch"):
-                    chosen = item.id
+    with st.container(key=f"fbgrid-{key}"):
+        for start in range(0, len(items), columns):
+            row = st.columns(columns, gap="medium")
+            for column, item in zip(row, items[start : start + columns], strict=False):
+                with column, st.container(key=f"fbcard-{key}-{item.id}"):
+                    item_card(item)
+                    if st.button("View details", key=f"{key}-{item.id}", width="stretch"):
+                        chosen = item.id
     return chosen

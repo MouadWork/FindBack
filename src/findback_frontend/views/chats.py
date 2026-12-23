@@ -11,6 +11,7 @@ words: it is always displayed as plain text.
 
 import uuid
 from dataclasses import dataclass, field
+from html import escape
 from typing import Final
 
 import streamlit as st
@@ -26,6 +27,7 @@ from findback_frontend.api_client import ApiError, FindBackApi
 from findback_frontend.presentation import CLAIM_STATUS_LABELS, error_text, posted_on
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
+from findback_frontend.ui.ai_help import features
 from findback_frontend.ui.components import (
     Tone,
     empty_state,
@@ -47,6 +49,12 @@ ACTION_KEYS = "chat-action-keys"  # "block:<id>" / "return:<id>" -> key
 CONFIRM = "chat-confirm"  # (action, chat id) waiting for confirmation
 NOTICE = "chat-notice"
 CLEAR = "chat-clear-input"  # chat id whose message box is emptied on the next run
+SCAM_CONSENT: Final = "Also ask Google Gemini"
+SCAM_CONSENT_HELP: Final = (
+    "Sends the other person's latest messages to Google Gemini for this check, without e-mail "
+    "addresses, links and long numbers. Without this box only FindBack's own rules are used and "
+    "nothing leaves the server."
+)
 SCAM = "chat-scam"  # chat id -> last scam check
 
 HANDOVER_STEPS: Final = ("Claim accepted", "Arrange the hand-over", "Item returned")
@@ -129,8 +137,8 @@ class People:
 
 def people_of(chat: ChatView, me: MeResponse, claimant_names: dict[str, str]) -> People:
     if me.uid == chat.finder_uid:
-        return People(me.uid, claimant_names.get(chat.claim_id) or "The claimant", finder=True)
-    return People(me.uid, "The finder", finder=False)
+        return People(me.uid, claimant_names.get(chat.claim_id) or "the claimant", finder=True)
+    return People(me.uid, "the finder", finder=False)
 
 
 ACCOUNT_DELETED = "The other person deleted their account. No more messages can be sent."
@@ -145,7 +153,7 @@ def status_line(chat: ChatView, people: People) -> str:
         return "This chat was blocked. No more messages can be sent."
     if chat.status is ChatStatus.CLOSED:
         return "The item was handed over and the chat is closed."
-    return "Arrange a safe hand-over in a public place on campus."
+    return "Arrange a safe hand-over in a busy public place."
 
 
 def messages_view(chat: ChatView, people: People) -> None:
@@ -159,8 +167,13 @@ def messages_view(chat: ChatView, people: People) -> None:
         st.caption("No messages yet. Say hello and agree on where to meet.")
     for message in messages:
         mine = message.sender_uid == people.me
-        with st.chat_message("user" if mine else "assistant", avatar=":material/person:"):
-            st.caption(f"{'You' if mine else people.other} · {posted_on(message.created_at)}")
+        side = "me" if mine else "them"  # own messages on the right (``ui.theme``)
+        with (
+            st.container(key=f"fbmsg-{side}-{message.id}"),
+            st.chat_message("user" if mine else "assistant", avatar=":material/person:"),
+        ):
+            who = "You" if mine else people.other
+            st.caption(f"{who[0].upper()}{who[1:]} · {posted_on(message.created_at)}")
             st.text(message.text)
 
 
@@ -190,7 +203,8 @@ def compose(api: FindBackApi, chat: ChatView) -> None:
 def show_scam_result(result: ScamCheckResponse) -> None:
     if result.risk_level is None:
         st.info(
-            "This chat could not be checked automatically. That does not mean it is safe.",
+            "No known warning sign was found, but this check is basic. That does not mean the "
+            "chat is safe.",
             icon=":material/info:",
         )
     elif result.is_suspicious or result.risk_level is RiskLevel.WARNING:
@@ -204,9 +218,16 @@ def show_scam_result(result: ScamCheckResponse) -> None:
 
 
 def scam_panel(api: FindBackApi, chat: ChatView) -> None:
+    """Fixed rules always run on the server; the cloud AI only helps when the box is ticked."""
+    known = features(api)
+    consent = False
+    if known is not None and known.cloud_ai and not known.cloud_limit_reached:
+        consent = st.checkbox(SCAM_CONSENT, key=f"scam-consent-{chat.id}", help=SCAM_CONSENT_HELP)
     if st.button("Check for scam signs", key=f"scam-{chat.id}", icon=":material/shield:"):
         try:
-            st.session_state.setdefault(SCAM, {})[chat.id] = api.scam_check(chat.id)
+            st.session_state.setdefault(SCAM, {})[chat.id] = api.scam_check(
+                chat.id, cloud_consent=consent
+            )
         except ApiError as error:
             st.error(error_text(error))
     checked = st.session_state.get(SCAM, {}).get(chat.id)
@@ -258,11 +279,12 @@ def _confirm(api: FindBackApi, chat: ChatView, action: str) -> None:
 
 def chat_panel(api: FindBackApi, chat: ChatView, people: People, claim: ClaimStatus | None) -> None:
     with st.container(key=f"fbpanel-chat-{chat.id}"):
-        st.text(chat.item_title or "Untitled item")
         claim_text = CLAIM_STATUS_LABELS[claim] if claim is not None else "Accepted"
-        st.caption(f"With {people.other} · Claim: {claim_text} · Chat: {STATUS_TEXT[chat.status]}")
-        tone = _STATUS_TONE[chat.status]
-        st.html(f"<div>{pill(STATUS_TEXT[chat.status], tone)}</div>")
+        st.html(
+            f'<div class="fb-chat-head"><h2>{escape(chat.item_title or "Untitled item")}</h2>'
+            f"{pill(STATUS_TEXT[chat.status], _STATUS_TONE[chat.status])}"
+            f"<p>{escape(f'With {people.other} · Claim: {claim_text}')}</p></div>"
+        )
         closed = chat.status is ChatStatus.CLOSED
         st.html(
             timeline(HANDOVER_STEPS, 3 if closed else 1, stopped=chat.status is ChatStatus.BLOCKED)
@@ -359,7 +381,7 @@ def render() -> None:
             chat_list(chats, selected)
         with main:
             if not selected:
-                empty_state("Pick a conversation", "Choose a chat on the left.", icons.CHAT)
+                empty_state("Pick a conversation", "Choose a chat from the list.", icons.CHAT)
                 return
             try:
                 chat = api.get_chat(selected)

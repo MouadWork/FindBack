@@ -9,13 +9,15 @@ from streamlit.testing.v1 import AppTest
 import findback_frontend.session as session
 from findback_frontend.views.privacy import (
     ACCOUNT_LIMITS,
-    AI_FEATURES,
+    CLOUD_RULES,
     DELETE_DONE,
     DELETE_TEXT,
     DELETE_TICKET_STATE,
     DELETE_WORD_KEY,
+    DETECTION_TEXT,
     EXPORT_STATE,
     EXPORT_TEXT,
+    NEVER_SENT,
     PHOTO_FLOW,
     SAFEGUARDS,
     SIGN_IN_FOR_DATA,
@@ -52,23 +54,24 @@ def test_id_and_card_blocking_is_not_claimed_unconditionally() -> None:
 
 
 def test_the_thumbnail_is_not_called_blurred_or_signed() -> None:
-    _, _, title, text = PHOTO_FLOW[3]
+    _, title, text = PHOTO_FLOW[3]
     assert title == "Approved thumbnail"
     assert "the areas you chose blurred" in text
     assert "signed" not in text
 
 
-def test_cloud_matching_and_describe_are_disclosed() -> None:
-    assert "**Cloud AI only when you tick it.**" in AI_FEATURES
-    assert "Public item details (for matching) or the approved thumbnail" in AI_FEATURES
-    assert "only if Gemini is switched on and you tick" in AI_FEATURES
-    assert "for that one check or suggestion" in AI_FEATURES
+def test_the_page_says_what_the_cloud_may_and_never_gets() -> None:
+    assert "only when you press a button that says so, or tick the box" in CLOUD_RULES
+    assert "only for that one request" in CLOUD_RULES
+    assert "Google may use what a free Gemini plan receives" in CLOUD_RULES
+    for kept in ("original photos", "private details", "claim answers", "email address"):
+        assert kept in NEVER_SENT
 
 
 def test_object_detection_is_described_as_local_and_advisory() -> None:
-    assert "**Object detection**" in AI_FEATURES
-    assert "never in the cloud" in AI_FEATURES
-    assert "people are never listed" in AI_FEATURES
+    assert "never in the cloud" in DETECTION_TEXT
+    assert "never decides a category, a match or who owns an item" in DETECTION_TEXT
+    assert "people are never listed" in DETECTION_TEXT
 
 
 @pytest.mark.usefixtures("backend")

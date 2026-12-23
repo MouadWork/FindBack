@@ -146,7 +146,7 @@ def test_the_config_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv(API_URL_VAR, " http://127.0.0.1:9000/ ")
     config = load_config()
     assert config.api_url == "http://127.0.0.1:9000"
-    assert config.dev_login_url == "http://127.0.0.1:9000/api/v1/auth/dev/login"
+    assert config.sign_in_url == "http://127.0.0.1:9000/api/v1/auth/login"
     assert config.logout_complete_url("a b&c") == (
         "http://127.0.0.1:9000/api/v1/auth/logout/complete?ticket=a+b%26c"
     )
@@ -186,5 +186,5 @@ def test_a_different_category_is_a_difference() -> None:
     agreeing, differing = simple_match_lines(
         simple(sameCategory=False, sharedWords=["key", "red"], sameCampusArea=True)
     )
-    assert agreeing == ["Both mention: key, red", "Same campus area"]
+    assert agreeing == ["Both mention: key, red", "Same location"]
     assert differing == ["Different category"]

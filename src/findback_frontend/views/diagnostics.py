@@ -13,7 +13,7 @@ from findback_frontend.api_client import ApiError
 from findback_frontend.presentation import ERROR_TEXT, DiagnosticLine, diagnostic_lines
 from findback_frontend.session import config, open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import note, page_header, status_card
+from findback_frontend.ui.components import Tone, feature_rows, note, page_header
 from findback_frontend.views.claims import signed_in_user
 
 NOT_AVAILABLE = (
@@ -32,9 +32,11 @@ def failure_text(error: ApiError) -> str:
     return ERROR_TEXT.get(error.code, FAILED)
 
 
-def show(line: DiagnosticLine) -> None:
+def row(line: DiagnosticLine) -> tuple[str, str, str, str, Tone]:
+    tone: Tone = "bad" if line.problem else "neutral" if line.status == "Off" else "good"
     mark = "⚠" if line.problem else "●"
-    status_card(line.title, line.text, f"{mark} {line.status}", _ICONS.get(line.title, icons.CPU))
+    icon = _ICONS.get(line.title, icons.CPU)
+    return icon, line.title, line.text, f"{mark} {line.status}", tone
 
 
 def not_available() -> None:
@@ -76,8 +78,7 @@ def render() -> None:
         st.warning("Something needs attention. See the details below.")
     else:
         st.success("Everything that is switched on is working.")
-    for line in lines:
-        show(line)
+    feature_rows([row(line) for line in lines])
     note(
         "Status labels only: no key, address or configuration value is ever shown. "
         "AI providers are not called and object detection is not run by this check.",

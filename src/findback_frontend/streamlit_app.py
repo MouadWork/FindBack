@@ -7,9 +7,9 @@ import streamlit as st
 from findback_frontend import routes
 from findback_frontend.api_client import ApiError
 from findback_frontend.presentation import error_text
-from findback_frontend.session import config, open_api
+from findback_frontend.session import ACCOUNT_NAME_STATE, config, open_api
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import auth_link, footer, sign_in_button
+from findback_frontend.ui.components import auth_link, footer, register_button, sign_in_button
 from findback_frontend.ui.theme import apply_theme
 from findback_frontend.views.notifications import BADGE_SECONDS, sidebar_badge
 
@@ -32,7 +32,8 @@ CURRENT_NAV_KEY = "fb-nav-current"
 
 BRAND = (
     f'<div class="fb-brand"><div class="fb-logo">{icons.SEARCH}</div><div>'
-    '<div class="name">FindBack</div><div class="tag">Campus lost &amp; found</div></div></div>'
+    '<div class="name">FindBack</div><div class="tag">Lost &amp; found, everywhere</div>'
+    "</div></div>"
 )
 
 
@@ -50,6 +51,7 @@ def account_box() -> None:
         if not api.signed_in:
             st.caption("Browsing as a guest")
             sign_in_button(width="stretch")
+            register_button(width="stretch")
             return
         try:
             me = api.me()
@@ -57,12 +59,12 @@ def account_box() -> None:
             st.caption(error_text(error))
             sign_in_button(width="stretch")
             return
+        st.session_state[ACCOUNT_NAME_STATE] = me.display_name
         initial = escape(me.display_name.strip()[:1].upper() or "?")
-        avatar, who = st.columns([1, 4], vertical_alignment="center")
-        avatar.html(f'<div class="fb-avatar">{initial}</div>')
-        with who:
-            st.caption("Signed in as")
-            st.text(me.display_name)
+        st.html(
+            f'<div class="fb-me"><div class="fb-avatar">{initial}</div><div>'
+            f"<small>Signed in as</small><b>{escape(me.display_name)}</b></div></div>"
+        )
         st.fragment(sidebar_badge, run_every=BADGE_SECONDS)()
         if st.button("Sign out", icon=":material/logout:", width="stretch"):
             try:

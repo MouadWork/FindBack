@@ -122,6 +122,11 @@ header[data-testid="stHeader"] {{ background: transparent; height: 2.6rem; }}
   background: linear-gradient(135deg, #7aa2ff, {PRIMARY}); color: #fff; font-weight: 700;
   box-shadow: 0 0 0 2px rgba(255,255,255,.15);
 }}
+.fb-me {{ display: flex; align-items: center; gap: .75rem; padding: .1rem .2rem .4rem; }}
+.fb-me .fb-avatar {{ flex: none; }}
+.fb-me small {{ display: block; color: #93a3c0; font-size: .76rem; line-height: 1.3; }}
+.fb-me b {{ display: block; color: #fff; font-size: .98rem; line-height: 1.3;
+  overflow-wrap: anywhere; }}
 .fb-count {{ display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.35rem;
   padding: 0 .35rem; border-radius: var(--fb-pill); background: #ef4466; color: #fff;
   font-size: .72rem; font-weight: 800; }}
@@ -218,6 +223,17 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 [data-testid="stToast"] {{ border-radius: 14px; box-shadow: var(--fb-shadow-lg); }}
 [data-testid="stForm"] {{ border: none; padding: 0; }}
 [data-testid="stChatMessage"] {{ border-radius: 14px; }}
+[class*="st-key-fbmsg-"] [data-testid="stChatMessage"] {{
+  width: fit-content; max-width: min(34rem, 88%); padding: .65rem .95rem;
+  background: #f1f4fa; border: 1px solid var(--fb-line);
+}}
+[class*="st-key-fbmsg-them"] [data-testid="stChatMessage"] {{ border-bottom-left-radius: 4px; }}
+[class*="st-key-fbmsg-me"] [data-testid="stChatMessage"] {{
+  margin-left: auto; background: #e8eeff; border-color: #cbd8ff; border-bottom-right-radius: 4px;
+}}
+.fb-chat-head {{ display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; }}
+.fb-chat-head h2 {{ margin: 0; padding: 0; font-size: 1.3rem; font-weight: 750; }}
+.fb-chat-head p {{ flex-basis: 100%; margin: 0; color: #5b6678; font-size: .9rem; }}
 
 /* ===== surfaces (keyed Streamlit containers) ===== */
 [class*="st-key-fbpanel"] {{
@@ -233,6 +249,7 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 [class*="st-key-fbcard"]:hover {{ transform: translateY(-3px); box-shadow: var(--fb-shadow-lg);
   border-color: #c7d4ee; }}
 [class*="st-key-fbcard"] [data-testid="stButton"] {{ padding: 0 1rem; }}
+[class*="st-key-fbcard"] > [data-testid="stElementContainer"]:last-child {{ margin-top: auto; }}
 [class*="st-key-fbmatch"] {{
   background: #fff; border: 1px solid var(--fb-line); border-left: 4px solid var(--fb-primary);
   border-radius: 12px; padding: 1rem 1.2rem; box-shadow: var(--fb-shadow-sm);
@@ -248,27 +265,94 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 
 /* ===== hero ===== */
 .fb-hero {{
-  position: relative; overflow: hidden; color: #fff; border-radius: var(--fb-radius-lg);
-  padding: 2.3rem 2.5rem; min-height: 100%;
-  background: radial-gradient(80% 120% at 100% 0%, rgba(122,162,255,.5) 0%, transparent 55%),
+  position: relative; overflow: hidden; color: #fff; border-radius: 24px;
+  padding: 2.2rem 2.5rem;
+  background: radial-gradient(70% 130% at 100% 0%, rgba(122,162,255,.5) 0%, transparent 55%),
               linear-gradient(125deg, {NAVY} 0%, #15306b 55%, {PRIMARY_DARK} 120%);
   box-shadow: var(--fb-shadow-lg);
 }}
-.fb-hero::after {{ content: ""; position: absolute; right: -70px; bottom: -90px; width: 280px;
-  height: 280px; border-radius: 50%; border: 40px solid rgba(255,255,255,.06); }}
+.fb-hero.with-art {{ display: grid; grid-template-columns: 1.35fr 1fr; gap: 2.5rem;
+  align-items: center; padding: 3rem 2.8rem; }}
+.fb-hero-text {{ position: relative; z-index: 1; }}
 .fb-eyebrow {{ display: inline-flex; align-items: center; gap: .4rem; font-size: .74rem;
   font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #a9c2ff; }}
 .fb-hero h1 {{ color: #fff; font-size: var(--fb-text-3xl); line-height: 1.1;
   margin: .55rem 0 .65rem 0; font-weight: 800; letter-spacing: -.03em; padding: 0; }}
-.fb-hero p {{ color: #d9e3f7; font-size: 1.04rem; margin: 0; max-width: 40rem; }}
-.fb-howto {{ display: flex; gap: .7rem; margin-top: 1.6rem; flex-wrap: wrap; position: relative;
-  z-index: 1; }}
-.fb-howto div {{ display: flex; align-items: center; gap: .55rem;
-  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
-  border-radius: var(--fb-pill); padding: .38rem .9rem .38rem .42rem; color: #eef3ff;
-  font-size: .86rem; font-weight: 500; }}
-.fb-howto b {{ width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
-  background: #fff; color: {NAVY}; font-size: .78rem; }}
+.fb-hero.with-art h1 {{ font-size: 2.9rem; }}
+.fb-hero p {{ color: #d9e3f7; font-size: 1.04rem; line-height: 1.6; margin: 0;
+  max-width: 40rem; }}
+.fb-hero-actions {{ display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.5rem; }}
+.fb-hero a.fb-authlink {{ min-height: 2.9rem; padding: .55rem 1.3rem; }}
+.fb-hero a.fb-authlink.primary {{ background: #fff; border-color: #fff; color: {NAVY};
+  box-shadow: 0 14px 28px -14px rgba(0,0,0,.7); }}
+.fb-hero a.fb-authlink.primary:hover {{ background: #eaf0ff; color: {NAVY}; }}
+.fb-hero a.fb-authlink.secondary {{ background: rgba(255,255,255,.08); color: #fff;
+  border-color: rgba(255,255,255,.35); }}
+.fb-hero a.fb-authlink.secondary:hover {{ background: rgba(255,255,255,.16); color: #fff; }}
+.fb-hero-points {{ display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin-top: 1.2rem;
+  color: #c4d3f3; font-size: .86rem; font-weight: 600; }}
+.fb-hero-points span {{ display: inline-flex; align-items: center; gap: .4rem; }}
+.fb-hero-points .fb-i {{ color: #7fe3bd; }}
+/* The landing illustration: two example reports and a possible match. */
+.fb-art {{ position: relative; display: flex; flex-direction: column; gap: .8rem;
+  max-width: 340px; width: 100%; margin-left: auto; }}
+.fb-art .note {{ background: #fff; color: var(--fb-ink); border-radius: 16px;
+  padding: .95rem 1.1rem; display: flex; flex-direction: column; gap: .35rem;
+  align-items: flex-start; box-shadow: 0 24px 40px -22px rgba(0,0,0,.75); }}
+.fb-art .note.lost {{ margin-right: 2.2rem; transform: rotate(-1.5deg); }}
+.fb-art .note.found {{ margin-left: 2.2rem; transform: rotate(1.5deg); }}
+.fb-art .note small {{ color: var(--fb-muted); display: inline-flex; align-items: center;
+  gap: .35rem; font-size: .82rem; }}
+.fb-art .link {{ align-self: center; display: inline-flex; align-items: center; gap: .45rem;
+  background: #0f9d6b; color: #fff; font-weight: 700; font-size: .84rem;
+  padding: .42rem .95rem; border-radius: var(--fb-pill); z-index: 1;
+  box-shadow: 0 10px 22px -10px rgba(0,0,0,.7); }}
+.fb-art .eg {{ align-self: flex-end; color: #a9c2ff; font-size: .7rem; font-weight: 700;
+  letter-spacing: .12em; text-transform: uppercase; }}
+
+/* ===== home: the three main choices, call to action ===== */
+[class*="st-key-fbaction-"] {{ background: #fff; border: 1px solid #e6ebf3;
+  border-radius: 18px; padding: 1.3rem 1.35rem; box-shadow: var(--fb-shadow); height: 100%;
+  justify-content: space-between;
+  transition: transform .18s var(--fb-ease), box-shadow .18s var(--fb-ease); }}
+[class*="st-key-fbaction-"]:hover {{ transform: translateY(-2px);
+  box-shadow: var(--fb-shadow-lg); }}
+.st-key-fbactions {{ margin-top: .4rem; }}
+.fb-action {{ display: flex; gap: .95rem; align-items: flex-start; }}
+.fb-action .ico {{ width: 48px; height: 48px; border-radius: 14px; display: grid; flex: none;
+  place-items: center; font-size: 1.4rem; }}
+.fb-action h4 {{ margin: 0 0 .2rem; padding: 0; font-size: 1.1rem; font-weight: 750;
+  color: var(--fb-ink); }}
+.fb-action p {{ margin: 0; color: var(--fb-muted); font-size: .9rem; line-height: 1.5; }}
+.st-key-fbcta {{ margin-top: 1.4rem; padding: 2.2rem 1.5rem; border-radius: 20px;
+  text-align: center; border: 1px solid #d6e0fa;
+  background: linear-gradient(180deg, #f3f6ff 0%, #e8eeff 100%); }}
+.st-key-fbcta h3 {{ margin: 0; padding: 0; font-size: 1.4rem; font-weight: 800;
+  letter-spacing: -.02em; color: var(--fb-ink); }}
+.st-key-fbcta p {{ margin: .3rem 0 0; color: var(--fb-muted); }}
+/* Rows of whole cards share one height. */
+:is(.st-key-fbactions, [class*="st-key-fbgrid"]) [data-testid="stColumn"]
+  [data-testid="stLayoutWrapper"] {{ flex: 1 1 auto; }}
+:is([class*="st-key-fbstats"], [class*="st-key-fbtiles"]) [data-testid="stColumn"]
+  :is([data-testid="stElementContainer"]:first-child, [data-testid="stHtml"], .fb-stat) {{
+  flex: 1 1 auto; height: 100%; }}
+
+/* ===== what each feature needs (privacy page) ===== */
+.fb-features {{ background: #fff; border: 1px solid #e6ebf3; border-radius: 18px;
+  box-shadow: var(--fb-shadow); overflow: hidden; }}
+.fb-features .row {{ display: flex; align-items: flex-start; gap: 1rem; padding: 1.05rem 1.3rem;
+  border-bottom: 1px solid var(--fb-line); }}
+.fb-features .row:last-child {{ border-bottom: none; }}
+.fb-features .ico {{ width: 38px; height: 38px; border-radius: 11px; display: grid; flex: none;
+  place-items: center; background: var(--fb-primary-soft); color: var(--fb-primary); }}
+.fb-features .txt {{ flex: 1; min-width: 0; }}
+.fb-features h4 {{ margin: 0 0 .15rem; padding: 0; font-size: .98rem; font-weight: 700;
+  color: var(--fb-ink); }}
+.fb-features p {{ margin: 0; color: #4b5870; font-size: .88rem; line-height: 1.5; }}
+.fb-features .fb-pill {{ flex: none; white-space: nowrap; }}
+
+/* ===== short lead text inside a panel ===== */
+.fb-lead {{ color: #475569; font-size: .93rem; line-height: 1.55; margin: 0; }}
 
 /* ===== statistics ===== */
 .fb-stat {{
@@ -312,7 +396,7 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 .fb-media .over {{ position: absolute; top: .7rem; left: .7rem; right: .7rem; display: flex;
   flex-wrap: wrap; gap: .3rem; }}
 .fb-noimg {{
-  width: 100%; height: 100%; min-height: 184px; display: flex; flex-direction: column;
+  width: 100%; height: 100%; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: .45rem;
   background: radial-gradient(80% 80% at 50% 30%, #f6f8fd 0%, #e5ebf6 100%);
   color: #7b89a1; font-size: .76rem; font-weight: 600; letter-spacing: .05em;
@@ -393,8 +477,9 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
   margin-left: auto; box-shadow: 0 0 0 3px var(--fb-primary-soft); }}
 .fb-group {{ font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
   color: var(--fb-muted); margin: .9rem 0 .1rem; }}
-.fb-empty {{ text-align: center; background: #fff; border: 1.5px dashed #cdd8eb;
-  border-radius: var(--fb-radius); padding: 2.6rem 1.5rem; color: var(--fb-muted); }}
+[class*="st-key-fbempty-"] {{ background: linear-gradient(180deg, #fff 0%, #f8faff 100%);
+  border: 1.5px dashed #cdd8eb; border-radius: 18px; padding: 2.4rem 1.5rem; }}
+.fb-empty {{ text-align: center; color: var(--fb-muted); }}
 .fb-empty .big {{ width: 62px; height: 62px; margin: 0 auto .85rem auto; border-radius: 18px;
   display: grid; place-items: center; background: var(--fb-primary-soft);
   color: var(--fb-primary); font-size: 1.6rem; }}
@@ -446,7 +531,8 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 .fb-tile h4 {{ margin: 0 0 .3rem 0; padding: 0; font-size: 1rem; color: var(--fb-ink);
   font-weight: 700; }}
 .fb-tile p {{ margin: 0; color: #4b5870; font-size: .89rem; line-height: 1.5; }}
-.fb-flow {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: .9rem; }}
+.fb-flow {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: .9rem; }}
 .fb-flow .stage {{ position: relative; background: #fff; border: 1px solid var(--fb-line);
   border-radius: var(--fb-radius); padding: 1.1rem; box-shadow: var(--fb-shadow); }}
 .fb-flow .stage:not(:last-child)::after {{ content: "→"; position: absolute; right: -.85rem;
@@ -455,15 +541,12 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
   color: var(--fb-primary); }}
 .fb-flow h4 {{ margin: .35rem 0 .25rem 0; padding: 0; font-size: .98rem; color: var(--fb-ink); }}
 .fb-flow p {{ margin: 0; font-size: .85rem; color: #4b5870; line-height: 1.45; }}
+.fb-flow .top {{ display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: .6rem; }}
+.fb-flow .top .n {{ text-transform: uppercase; }}
+.fb-flow .top .ico {{ width: 40px; height: 40px; border-radius: 12px; display: grid;
+  place-items: center; background: var(--fb-primary-soft); font-size: 1.15rem; }}
 .fb-flow .ico {{ font-size: 1.3rem; color: var(--fb-primary); }}
-.fb-status {{ display: flex; gap: 1.1rem; align-items: flex-start; border-radius: var(--fb-radius);
-  padding: 1.3rem 1.4rem; background: linear-gradient(135deg, #fffaf0 0%, #fff 70%);
-  border: 1px solid #f1ddb2; box-shadow: var(--fb-shadow); }}
-.fb-status .ico {{ width: 48px; height: 48px; border-radius: 14px; display: grid; flex: none;
-  place-items: center; background: var(--fb-warning-soft); color: var(--fb-warning);
-  font-size: 1.4rem; }}
-.fb-status h4 {{ margin: 0 0 .25rem 0; padding: 0; color: var(--fb-ink); font-size: 1.08rem; }}
-.fb-status p {{ margin: 0; color: #4b5870; font-size: .92rem; line-height: 1.5; }}
 .fb-fact {{ display: flex; align-items: center; gap: .4rem; color: var(--fb-muted);
   font-size: var(--fb-text-xs); font-weight: 700; text-transform: uppercase;
   letter-spacing: .07em; }}
@@ -500,7 +583,9 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 @media (max-width: 768px) {{
   [data-testid="stMainBlockContainer"] {{ padding: 1rem .9rem 2rem; }}
   .fb-hero {{ padding: 1.6rem 1.4rem; }}
-  .fb-hero h1 {{ font-size: 1.7rem; }}
+  .fb-hero.with-art {{ grid-template-columns: 1fr; padding: 1.9rem 1.4rem; gap: 1.8rem; }}
+  .fb-hero h1, .fb-hero.with-art h1 {{ font-size: 1.85rem; }}
+  .fb-art {{ margin: 0 auto; }}
   .fb-head {{ gap: .75rem; }}
   .fb-head .chip {{ width: 42px; height: 42px; font-size: 1.15rem; }}
   .fb-head h1 {{ font-size: 1.45rem; }}
@@ -513,7 +598,6 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 }}
 @media (max-width: 480px) {{
   .fb-flow {{ grid-template-columns: 1fr; }}
-  .fb-howto div {{ font-size: .8rem; }}
   .fb-media, .fb-media img {{ height: 160px; }}
 }}
 /* Streamlit stacks columns when the *viewport* is under 640 px. With the sidebar open on
@@ -584,19 +668,6 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
 [data-testid="stSpinner"] {{ color: var(--fb-primary); font-weight: 600; }}
 [data-testid="stExpander"] details {{ background: #fff; box-shadow: var(--fb-shadow-sm); }}
 [data-testid="stExpander"] summary:hover p {{ color: var(--fb-primary); }}
-/* Dashboard shortcuts (views.dashboard.quick_bar): tiles with a big icon. */
-.st-key-fbquick {{ margin: .9rem 0 .3rem; }}
-.st-key-fbquick [data-testid="stBaseButton-secondary"] {{
-  min-height: 5.6rem; flex-direction: column; gap: .35rem; border-radius: var(--fb-radius);
-  border: 1px solid var(--fb-line); box-shadow: var(--fb-shadow); background: #fff;
-  transition: transform .18s var(--fb-ease), box-shadow .18s var(--fb-ease), border-color .18s; }}
-.st-key-fbquick [data-testid="stBaseButton-secondary"]:hover {{ transform: translateY(-2px);
-  box-shadow: var(--fb-shadow-lg); border-color: #c9d5f5; }}
-.st-key-fbquick [data-testid="stBaseButton-secondary"] [data-testid="stIconMaterial"] {{
-  font-size: 1.6rem; color: var(--fb-primary); background: var(--fb-primary-soft);
-  border-radius: 12px; padding: .35rem; margin: 0; }}
-.st-key-fbquick [data-testid="stBaseButton-secondary"] > div {{
-  flex-direction: column; gap: .4rem; }}
 /* Item cards: the photo zooms slightly on hover; titles stay on two lines. */
 [class*="st-key-fbcard"] .fb-media img {{ transition: transform .35s var(--fb-ease); }}
 [class*="st-key-fbcard"]:hover .fb-media img {{ transform: scale(1.03); }}
@@ -604,12 +675,17 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
   overflow: hidden; }}
 /* Item page: a framed photo. */
 .fb-photo {{ border-radius: var(--fb-radius); overflow: hidden; box-shadow: var(--fb-shadow); }}
+/* Small screens: statistics two by two, filters in pairs, instead of one long column. */
 @container (max-width: 640px) {{
-  .st-key-fbquick [data-testid="stBaseButton-secondary"] {{ min-height: 3.1rem;
-    flex-direction: row; }}
-  .st-key-fbquick [data-testid="stBaseButton-secondary"] > div {{ flex-direction: row; }}
-  .st-key-fbquick [data-testid="stBaseButton-secondary"] [data-testid="stIconMaterial"] {{
-    font-size: 1.2rem; padding: .2rem; }}
+  [class*="st-key-fbstats"] [data-testid="stColumn"] {{ min-width: calc(50% - 1rem);
+    flex: 1 1 calc(50% - 1rem); }}
+  [class*="st-key-fbstats"] .fb-stat {{ padding: .9rem 1rem; gap: .4rem; border-radius: 14px; }}
+  [class*="st-key-fbstats"] .fb-stat .ico {{ width: 34px; height: 34px; font-size: 1rem; }}
+  .st-key-fbpanel-filters [data-testid="stColumn"]:not(:first-child):not(:last-child) {{
+    min-width: calc(50% - 1rem); flex: 1 1 calc(50% - 1rem); }}
+  .fb-features .row {{ flex-wrap: wrap; }}
+  .fb-features .txt {{ flex: 1 1 70%; }}
+  .fb-features .fb-pill {{ margin-left: 3.4rem; }}
 }}
 /* ===== refinement layer (2026-12-19, round 2): calmer, more premium ===== */
 /* Page: a soft blue glow at the top, more breathing room, crisper text. */
@@ -654,8 +730,6 @@ div[role="dialog"] {{ border-radius: var(--fb-radius-lg); }}
   transition: transform .18s var(--fb-ease), box-shadow .18s var(--fb-ease); }}
 .fb-stat:hover {{ transform: translateY(-2px); box-shadow: var(--fb-shadow-lg); }}
 .fb-stat .value {{ letter-spacing: -.03em; }}
-.fb-empty {{ border-radius: 18px; background: linear-gradient(180deg, #fff 0%, #f8faff 100%); }}
-.fb-hero {{ border-radius: 24px; }}
 /* Footer: centred and quiet. */
 .fb-footer {{ justify-content: center; gap: 1.5rem; flex-wrap: wrap; text-align: center;
   opacity: .9; }}

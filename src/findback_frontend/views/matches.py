@@ -8,8 +8,9 @@
   ``matching_unavailable`` and this page says so plainly; it never shows the simple
   comparison in its place.
 
-Cloud consent covers one AI check only, as in smart search: the box is unticked again as
-soon as the check has been sent, whatever its answer.
+Cloud consent covers one AI check only, as in smart search: a box that is unticked again as
+soon as the check has been sent, or, where only the cloud AI is available, a button that
+says so (``ui.ai_help``).
 """
 
 from html import escape
@@ -31,19 +32,19 @@ from findback_frontend.api_client import ApiError
 from findback_frontend.presentation import TYPE_LABELS, error_text, simple_match_lines
 from findback_frontend.session import open_api
 from findback_frontend.ui import icons
+from findback_frontend.ui.ai_help import GEMINI_TERMS, LIMIT_TEXT, AiHelp, ai_help
 from findback_frontend.ui.components import (
     empty_state,
+    flow,
     note,
     page_header,
-    status_card,
     sub_heading,
-    tile,
 )
 
 TIER_LABELS = {"strong": "Strong match", "possible": "Possible match", "weak": "Weak match"}
 SIMPLE_MATCH_LABEL = "Simple attribute match (no AI)"
 SIMPLE_MATCH_NOTE = (
-    "Counts the public details both posts share: category, words, colour, campus area, "
+    "Counts the public details both posts share: category, words, colour, location, "
     "date and detected objects. It can miss a match and list an unrelated post, so "
     "check the post yourself."
 )
@@ -58,10 +59,16 @@ AI_UNAVAILABLE = (
 )
 CONSENT_LABEL = "Allow cloud AI help for this check"
 CONSENT_HELP = (
-    "Only the two posts' public details (title, category, colour, description, campus "
-    "area, date) are sent to the cloud AI (Google Gemini), and only for this check. "
+    "Only the two posts' public details (title, category, colour, description, "
+    "location, date) are sent to the cloud AI (Google Gemini), and only for this check. "
     "Without this box nothing leaves the FindBack server."
 )
+
+MATCH_CLOUD = (
+    "The AI check sends the two posts' public details to Google Gemini, never private notes, "
+    "claims or chats. " + GEMINI_TERMS
+)
+MATCH_OFF = "The AI check is not available on this site right now. The comparison always works."
 
 
 def consent_key(item_id: str) -> str:
@@ -79,6 +86,7 @@ def run_ai_check(item_id: str) -> None:
     st.session_state[key] = False
     try:
         with open_api() as api:
+            consent = consent or ai_help(api) is AiHelp.CLOUD
             st.session_state[f"matches-{item_id}"] = api.rank_matches(
                 item_id, cloud_consent=consent
             )
@@ -90,6 +98,9 @@ def show_matches(item_id: str) -> None:
     """Both methods run on request; each answer is kept so its buttons keep working."""
     sub_heading("⇄", "Possible matches", "Open posts of the opposite type, compared on request.")
     simple_state, ai_state = f"simple-matches-{item_id}", f"matches-{item_id}"
+    with open_api() as api:
+        help_ = ai_help(api)
+    can_ask = help_ not in {AiHelp.OFF, AiHelp.LIMIT}
     buttons = st.columns(2, gap="small")
     if buttons[0].button(
         "Compare details (no AI)",
@@ -108,11 +119,15 @@ def show_matches(item_id: str) -> None:
         key=f"match-{item_id}",
         icon=":material/compare_arrows:",
         width="stretch",
-        help="The comparison, checked by an AI on the server when one is switched on.",
+        disabled=not can_ask,
+        help="The comparison, then an AI rates how likely each candidate is the same object.",
         on_click=run_ai_check,
         args=(item_id,),
     )
-    st.checkbox(CONSENT_LABEL, key=consent_key(item_id), help=CONSENT_HELP)
+    if help_ is AiHelp.CHOICE:
+        st.checkbox(CONSENT_LABEL, key=consent_key(item_id), help=CONSENT_HELP)
+    elif help_ is not AiHelp.SERVER:
+        st.caption({AiHelp.CLOUD: MATCH_CLOUD, AiHelp.LIMIT: LIMIT_TEXT}.get(help_, MATCH_OFF))
     simple, ranked = st.session_state.get(simple_state), st.session_state.get(ai_state)
     if simple is None and ranked is None:
         st.caption(
@@ -155,7 +170,7 @@ def _show_ranked(item_id: str, result: MatchResponse | ApiError) -> None:
             st.warning(AI_UNAVAILABLE)
             note(
                 "Use \u201cCompare details (no AI)\u201d above, or browse the open posts by "
-                "category and campus area: both run on the server without any AI.",
+                "category and location: both run on the server without any AI.",
                 icons.SEARCH,
             )
         else:
@@ -208,31 +223,21 @@ def render() -> None:
         icons.SPARK,
         ("Discover", "Matches"),
     )
-    status_card(
-        "Two ways to compare",
-        "\u201cCompare details (no AI)\u201d always works: the server lists exactly which "
-        "public details two posts share. \u201cFind possible matches\u201d has an AI on "
-        "the server check those candidates when one is switched on, and says plainly "
-        "when none is. Neither guesses or invents a match.",
-        "AI optional",
-    )
-    st.write("")
-    flow = st.columns(3, gap="medium")
-    flow[0].html(tile(icons.TAG, "1. Pick a post", "Choose any open lost or found post."))
-    flow[1].html(
-        tile(
-            icons.SERVER,
-            "2. Server compares",
-            "Open posts of the opposite type are ranked on the server, on request only.",
-        )
-    )
-    flow[2].html(
-        tile(
-            icons.LOCK,
-            "3. Privacy kept",
-            "Private details and claim answers are never sent to an AI provider; "
-            "the cloud AI is used only when you tick the box for one check.",
-        )
+    flow(
+        [
+            (icons.TAG, "Pick a post", "Any open lost or found post, yours or not."),
+            (
+                icons.LINK,
+                "Compare details",
+                "Always works, without AI: lists exactly which public details two posts share.",
+            ),
+            (
+                icons.SPARK,
+                "Ask the AI",
+                "Optional: rates the closest posts from their public details only. It can be "
+                "wrong, so check every detail yourself.",
+            ),
+        ]
     )
     st.write("")
     try:
