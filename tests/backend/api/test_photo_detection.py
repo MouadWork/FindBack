@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from findback_backend.api.container import ServiceContainer
 from findback_backend.domain.actor import Actor
+from findback_backend.imaging.decode import DETAIL_DIMENSION, MAX_DIMENSION, fitted_size
 from findback_backend.main import create_app
 from findback_backend.security.tokens import TokenSigner
 from findback_backend.services.photos import person_regions
@@ -76,9 +77,11 @@ def test_detections_are_returned_with_the_check_but_do_not_decide_it() -> None:
     assert parsed.detection == FOUND
     # No AI is configured: the check is still unavailable, whatever was detected.
     assert parsed.result is PhotoCheckResult.UNAVAILABLE
-    # The detector saw the decoded, resized image (at most 640 px), exactly once.
-    assert detector.seen == [(parsed.width, parsed.height)]
-    assert max(detector.seen[0]) <= 640
+    # The detector saw the decoded photo once, with more detail than the stored thumbnail
+    # will have (at most 1280 px), and never enlarged.
+    (seen,) = detector.seen
+    assert (parsed.width, parsed.height) == fitted_size(*seen)
+    assert max(parsed.width, parsed.height) <= MAX_DIMENSION < max(seen) <= DETAIL_DIMENSION
 
 
 def test_people_become_blur_suggestions_and_are_never_listed() -> None:
@@ -90,6 +93,7 @@ def test_people_become_blur_suggestions_and_are_never_listed() -> None:
         "y": int(0.25 * height),
         "width": round(0.75 * width) - int(0.5 * width),
         "height": round(0.75 * height) - int(0.25 * height),
+        "kind": "person",
     }
     assert "person" not in json.dumps(body["detection"])
 

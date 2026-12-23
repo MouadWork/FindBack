@@ -52,6 +52,7 @@ def build_detector(settings: Settings, *, loader: NetLoader = load_onnx) -> Obje
         min_confidence=settings.detector_min_confidence,
         max_detections=settings.detector_max_detections,
         input_size=settings.detector_input_size,
+        tiles=settings.detector_tiles,
         loader=loader,
     )
 
@@ -63,6 +64,7 @@ def detector_from_file(
     min_confidence: float,
     max_detections: int,
     input_size: int = YOLOX_TINY_INPUT,
+    tiles: int = 1,
     loader: NetLoader = load_onnx,
 ) -> ObjectDetector:
     """The detector for one model file, verified against its pinned SHA-256 first."""
@@ -90,4 +92,5 @@ def detector_from_file(
         min_confidence=min_confidence,
         max_detections=max_detections,
         input_size=input_size,
+        tiles=tiles,
     )

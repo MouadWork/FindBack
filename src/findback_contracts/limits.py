@@ -70,7 +70,8 @@ IDEMPOTENCY_KEY_MIN: Final = 16
 IDEMPOTENCY_KEY_MAX: Final = 128
 
 # Local object detection (architecture section 8.6, amendment Y1)
-DETECTIONS_MAX: Final = 10
+DETECTIONS_MAX: Final = 25
+DETECTION_ID_MAX: Final = 8
 DETECTION_LABEL_MAX: Final = 40
 DETECTION_MODEL_NAME_MAX: Final = 80
 DETECTION_CHECKSUM_LENGTH: Final = 12  # leading hex digits of the model's SHA-256

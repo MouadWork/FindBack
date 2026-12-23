@@ -6,6 +6,10 @@ peer of the connection; ``X-Forwarded-For`` and similar headers are never read, 
 anyone can send them. Behind a proxy or the Streamlit server, signed-out users therefore
 share one limit. Counts live in this process only and are lost on restart.
 
+Each caller also has a limit for any 24 hours, ``USER_DAY_LIMIT`` or ``ADDRESS_DAY_LIMIT``.
+All users share the free cloud allowance of a day (``FINDBACK_GEMINI_DAILY_CAP``); this keeps
+one of them from using it up.
+
 Writes (items, claims, messages, chat actions, reports and photo redaction) have their own
 limit of ``WRITE_LIMIT`` a minute per signed-in user (security checklist RL-5). It is a
 brake on scripted flooding, far above what a person can do by hand; retries of the same
@@ -30,23 +34,32 @@ from findback_backend.domain.clock import MonotonicClock, SystemMonotonicClock
 
 USER_LIMIT: Final = 10
 ADDRESS_LIMIT: Final = 5
+USER_DAY_LIMIT: Final = 40
+ADDRESS_DAY_LIMIT: Final = 60
 WRITE_LIMIT: Final = 60
 WINDOW_MS: Final = 60_000
+DAY_MS: Final = 86_400_000
 MAX_KEYS: Final = 10_000
 _IPV6_NETWORK_BITS: Final = 64  # one customer can use a whole /64
 
 
 class RateLimiter:
-    """At most ``limit`` accepted requests per key in any ``WINDOW_MS``.
+    """At most ``limit`` accepted requests per key in any ``window_ms``.
 
     Refused requests do not count. At most ``max_keys`` keys are remembered: when all are
     in use, new keys are refused rather than let in uncounted.
     """
 
     def __init__(
-        self, limit: int, clock: MonotonicClock | None = None, max_keys: int = MAX_KEYS
+        self,
+        limit: int,
+        clock: MonotonicClock | None = None,
+        max_keys: int = MAX_KEYS,
+        *,
+        window_ms: int = WINDOW_MS,
     ) -> None:
         self._limit = limit
+        self._window_ms = window_ms
         self._clock = clock or SystemMonotonicClock()
         self._max_keys = max_keys
         self._lock = threading.Lock()
@@ -60,13 +73,13 @@ class RateLimiter:
         """Count one request and return 0, or how long the caller must wait."""
         with self._lock:
             now = self._clock.monotonic_ms()
-            start = now - WINDOW_MS
+            start = now - self._window_ms
             times = self._accepted.get(key)
             if times is None:
                 if len(self._accepted) >= self._max_keys:
                     self._forget_old_keys(start)
                 if len(self._accepted) >= self._max_keys:
-                    return WINDOW_MS
+                    return self._window_ms
                 times = self._accepted[key] = deque()
             while times and times[0] <= start:
                 times.popleft()
@@ -82,6 +95,8 @@ class AiRateLimits:
     def __init__(self, clock: MonotonicClock | None = None) -> None:
         self.users = RateLimiter(USER_LIMIT, clock)
         self.addresses = RateLimiter(ADDRESS_LIMIT, clock)
+        self.users_day = RateLimiter(USER_DAY_LIMIT, clock, window_ms=DAY_MS)
+        self.addresses_day = RateLimiter(ADDRESS_DAY_LIMIT, clock, window_ms=DAY_MS)
 
 
 def address_key(request: Request) -> str:
@@ -103,9 +118,10 @@ async def limit_ai_requests(request: Request) -> None:
     limits: AiRateLimits = request.app.state.ai_rate_limits
     actor = await optional_actor(request)
     if actor is not None:
-        wait = limits.users.wait_ms(actor.uid)
+        key, minute, day = actor.uid, limits.users, limits.users_day
     else:
-        wait = limits.addresses.wait_ms(address_key(request))
+        key, minute, day = address_key(request), limits.addresses, limits.addresses_day
+    wait = minute.wait_ms(key) or day.wait_ms(key)
     if wait:
         raise ApiError(RATE_LIMITED, {"Retry-After": str(math.ceil(wait / 1000))})
 

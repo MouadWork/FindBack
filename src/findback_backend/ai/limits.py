@@ -72,6 +72,12 @@ class DailyCap:
         self._day = 0
         self._used = 0
 
+    def reached(self) -> bool:
+        """Whether today's allowance is used up (nothing is counted)."""
+        with self._lock:
+            today = self._clock.now_ms() // _DAY_MS <= self._day
+            return self._limit <= 0 or (today and self._used >= self._limit)
+
     def take(self) -> bool:
         with self._lock:
             day = self._clock.now_ms() // _DAY_MS

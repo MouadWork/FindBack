@@ -13,7 +13,11 @@ from findback_backend.auth.firebase_identity import (
     SIGN_IN_TIMEOUT_SECONDS,
     FirebaseIdentity,
 )
-from findback_backend.auth.sessions import AuthUnavailableError, SessionRejectedError
+from findback_backend.auth.sessions import (
+    AuthUnavailableError,
+    SessionRejectedError,
+    TooManyAttemptsError,
+)
 from findback_backend.settings import Environment
 from tests._factories import settings_for
 
@@ -138,6 +142,53 @@ def test_unexpected_answers_are_unavailable(handler: Handler) -> None:
         identity.sign_in_with_google(GOOGLE_TOKEN)
 
 
+# --- email accounts -------------------------------------------------------------------
+
+EMAIL, PASSWORD = "amine@example.com", "correct horse"
+
+
+def test_password_sign_in_sends_the_password_in_the_body_only() -> None:
+    identity, recorded = identity_with(answer(200, {"idToken": FIREBASE_TOKEN}))
+    assert identity.sign_in_with_password(EMAIL, PASSWORD) == FIREBASE_TOKEN
+    (request,) = recorded.requests
+    assert str(request.url) == f"{BASE}/accounts:signInWithPassword"
+    body = {"email": EMAIL, "password": PASSWORD, "returnSecureToken": True}
+    assert json.loads(request.content) == body
+
+
+def test_registration_signs_in_again_so_that_the_token_carries_the_name() -> None:
+    identity, recorded = identity_with(answer(200, {"idToken": FIREBASE_TOKEN}))
+    assert identity.register(EMAIL, PASSWORD, "Amine") == FIREBASE_TOKEN
+    created, signed_in = recorded.requests
+    assert str(created.url).endswith("accounts:signUp")
+    assert json.loads(created.content)["displayName"] == "Amine"
+    assert str(signed_in.url).endswith("accounts:signInWithPassword")
+
+
+def test_reset_and_verification_ask_firebase_to_send_the_email() -> None:
+    identity, recorded = identity_with(answer(200, {"email": EMAIL}))
+    identity.send_password_reset(EMAIL)
+    identity.send_verification(FIREBASE_TOKEN)
+    assert [json.loads(r.content) for r in recorded.requests] == [
+        {"requestType": "PASSWORD_RESET", "email": EMAIL},
+        {"requestType": "VERIFY_EMAIL", "idToken": FIREBASE_TOKEN},
+    ]
+
+
+def test_too_many_attempts_are_told_apart_and_nothing_private_is_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    identity, _ = identity_with(answer(400, {"error": {"message": "TOO_MANY_ATTEMPTS_TRY_LATER"}}))
+    with pytest.raises(TooManyAttemptsError):
+        identity.sign_in_with_password(EMAIL, PASSWORD)
+    identity, _ = identity_with(answer(400, {"error": {"message": "EMAIL_NOT_FOUND"}}))
+    with pytest.raises(SessionRejectedError) as info:
+        identity.sign_in_with_password(EMAIL, PASSWORD)
+    for private in (EMAIL, PASSWORD):
+        assert private not in caplog.text
+        assert private not in str(info.value)
+
+
 def test_an_api_key_is_required() -> None:
     with pytest.raises(ValueError, match="API key"):
         FirebaseIdentity(BASE, "", "http://localhost:8000")
@@ -147,13 +198,13 @@ def test_an_api_key_is_required() -> None:
 @pytest.mark.parametrize("env", [Environment.DEV, Environment.TEST])
 def test_emulator_profiles_call_the_loopback_emulator(env: Environment) -> None:
     identity = FirebaseIdentity.from_settings(settings_for(env))
-    assert identity._url == f"{BASE}/accounts:signInWithIdp"
+    assert identity._accounts == f"{BASE}/accounts:"
     assert identity._api_key == "demo-api-key"
     assert identity._request_uri == "http://localhost:8000"
 
 
 def test_production_calls_google_with_the_configured_key_and_url() -> None:
     identity = FirebaseIdentity.from_settings(settings_for(Environment.PROD))
-    assert identity._url == f"{PRODUCTION_BASE_URL}/accounts:signInWithIdp"
+    assert identity._accounts == f"{PRODUCTION_BASE_URL}/accounts:"
     assert identity._api_key == "web-api-key-value"
     assert identity._request_uri == "https://api.findback.example.edu"

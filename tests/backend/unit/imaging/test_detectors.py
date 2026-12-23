@@ -6,10 +6,18 @@ import pytest
 from PIL import Image, ImageDraw
 
 from findback_backend.imaging import detectors
-from findback_backend.imaging.detectors import CASCADE, suggest_regions
+from findback_backend.imaging.detectors import CASCADE
 from findback_backend.imaging.redact import Box
 from findback_contracts.limits import PHOTO_REGIONS_MAX
 from tests.fakes.images import photo
+
+
+def suggest_regions(image: Image.Image) -> list[Box]:
+    return [box for _, box in detectors.suggest_regions(image)]
+
+
+def kinds(image: Image.Image) -> set[str]:
+    return {kind for kind, _ in detectors.suggest_regions(image)}
 
 
 def covers(region: Box, inner: Box) -> bool:
@@ -56,6 +64,7 @@ def test_face_model_ships_with_the_package() -> None:
 def test_qr_code_is_suggested() -> None:
     picture, code = qr_picture()
     assert any(covers(region, code) for region in suggest_regions(picture))
+    assert "code" in kinds(picture)
 
 
 def test_barcode_is_suggested() -> None:
@@ -73,6 +82,14 @@ def test_card_shape_is_suggested(turned: int) -> None:
     regions = suggest_regions(picture)
     assert any(covers(region, Box(200, 170, 230, 130)) for region in regions)
     assert len(regions) == 1  # inner and outer edge of one card count once
+    assert kinds(picture) == {"card"}
+
+
+def test_the_edge_of_the_picture_itself_is_not_a_card() -> None:
+    """A plain border inside the photo's own edge used to mark the whole photo."""
+    framed = Image.new("RGB", (640, 420), (70, 60, 50))
+    ImageDraw.Draw(framed).rectangle((3, 3, 636, 360), fill=(225, 230, 235))
+    assert suggest_regions(framed) == []
 
 
 def test_squares_and_tiny_rectangles_are_not_cards() -> None:
@@ -106,7 +123,7 @@ def test_face_boxes_are_padded_and_kept_inside(monkeypatch: pytest.MonkeyPatch) 
 
 def test_number_of_suggestions_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
     many = [Box(10 * i, 10 * j, 5, 5) for i in range(10) for j in range(10)]
-    monkeypatch.setattr(detectors, "DETECTORS", (lambda _gray: many,))
+    monkeypatch.setattr(detectors, "DETECTORS", (("card", lambda _gray: many),))
     assert len(suggest_regions(photo())) == PHOTO_REGIONS_MAX
 
 
@@ -119,7 +136,7 @@ def test_a_failing_detector_does_not_stop_the_others(
     def working(_gray: object) -> list[Box]:
         return [Box(10, 10, 20, 20)]
 
-    monkeypatch.setattr(detectors, "DETECTORS", (broken, working))
+    monkeypatch.setattr(detectors, "DETECTORS", (("face", broken), ("code", working)))
     assert suggest_regions(photo()) == [Box(8, 8, 24, 24)]
     assert "detector broken failed" in caplog.text
     assert "internal detail" not in caplog.text

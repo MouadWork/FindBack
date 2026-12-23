@@ -22,8 +22,14 @@ from pathlib import Path
 from typing import Any
 
 import cv2
+from PIL import Image
 
-from findback_backend.imaging.decode import decode_photo
+from findback_backend.imaging.decode import DETAIL_DIMENSION, decode_photo
+from findback_backend.settings import (
+    DETECTOR_MIN_CONFIDENCE_DEFAULT,
+    DETECTOR_TILES_DEFAULT,
+    DETECTOR_TILES_MAX,
+)
 from findback_backend.vision.evaluation import (
     DEFAULT_IOU,
     EvaluationError,
@@ -38,7 +44,10 @@ from findback_backend.vision.null import NullDetector
 from findback_backend.vision.onnx_yolox import YOLOX_TINY_INPUT
 from findback_contracts.limits import DETECTIONS_MAX
 
-DEFAULT_MIN_CONFIDENCE = 0.35  # the app's default (settings: detector_min_confidence)
+
+def _decode(data: bytes) -> Image.Image:
+    """The copy the app gives to its detector."""
+    return decode_photo(data, DETAIL_DIMENSION)
 
 
 def _input_size(text: str) -> int:
@@ -55,10 +64,17 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--manifest", type=Path, required=True, help="labels (JSON)")
     parser.add_argument("--photos", type=Path, required=True, help="folder of the photos")
     parser.add_argument("--out", type=Path, required=True, help="where to write the report")
-    parser.add_argument("--min-confidence", type=float, default=DEFAULT_MIN_CONFIDENCE)
+    parser.add_argument("--min-confidence", type=float, default=DETECTOR_MIN_CONFIDENCE_DEFAULT)
     parser.add_argument("--max-detections", type=int, default=DETECTIONS_MAX)
     parser.add_argument(
         "--input-size", type=_input_size, default=YOLOX_TINY_INPUT, help="416 (Tiny), 640 (S)"
+    )
+    parser.add_argument(
+        "--tiles",
+        type=int,
+        choices=range(1, DETECTOR_TILES_MAX + 1),
+        default=DETECTOR_TILES_DEFAULT,
+        help="1: the whole photo only; 2: also 2 x 2 overlapping tiles (the app's default)",
     )
     parser.add_argument("--iou", type=float, default=DEFAULT_IOU)
     return parser.parse_args(argv)
@@ -82,13 +98,14 @@ def evaluate(argv: Sequence[str] | None = None, *, loader: NetLoader = load_onnx
         min_confidence=args.min_confidence,
         max_detections=args.max_detections,
         input_size=args.input_size,
+        tiles=args.tiles,
         loader=loader,
     )
     if isinstance(detector, NullDetector):
         raise EvaluationError(f"the model cannot be used ({detector.reason.value})")
     manifest = args.manifest.read_bytes()
     images = parse_manifest(manifest.decode("utf-8"))
-    cases = run(detector, images, folder_loader(args.photos, decode_photo))
+    cases = run(detector, images, folder_loader(args.photos, _decode))
     report = score(cases, args.iou).as_dict()
     return {
         "measuredAt": datetime.datetime.now(tz=datetime.UTC).isoformat(timespec="seconds"),
@@ -101,6 +118,7 @@ def evaluate(argv: Sequence[str] | None = None, *, loader: NetLoader = load_onnx
             "minConfidence": args.min_confidence,
             "maxDetections": args.max_detections,
             "inputSize": args.input_size,
+            "tiles": args.tiles,
             "iouThreshold": args.iou,
         },
         "environment": {

@@ -26,6 +26,7 @@ from findback_backend.api.middleware import (
 from findback_backend.api.rate_limit import WRITE_LIMIT, AiRateLimits, RateLimiter
 from findback_backend.api.registry import API_PREFIX, ROUTER_SPECS, mount_routers
 from findback_backend.api.routers.auth import LOGOUT_COMPLETE_PATH
+from findback_backend.api.routers.auth_email import EMAIL_PATHS, EmailIdentity, EmailLimits
 from findback_backend.api.routers.photos import MAX_IMAGE_JOBS
 from findback_backend.auth.firebase_identity import FirebaseIdentity
 from findback_backend.auth.google_oauth import GoogleOAuthClient, HttpGoogleOAuthClient
@@ -64,6 +65,7 @@ def create_app(
     session_issuer: SessionIssuer | None = None,
     token_signer: TokenSigner | None = None,
     google_oauth: GoogleOAuthClient | None = None,
+    email_identity: EmailIdentity | None = None,
 ) -> FastAPI:
     """Build the backend app for a validated configuration.
 
@@ -80,7 +82,8 @@ def create_app(
     (P6-4; a random per-process key in dev/test when none is set). ``google_oauth``
     defaults to the real Google client when an OAuth client is configured (prod) and
     to none otherwise, so Google sign-in answers ``503 oauth_unavailable`` (D7-6);
-    tests pass a fake. CORS is deliberately not configured (section 5.3).
+    tests pass a fake. ``email_identity`` (email accounts) defaults to ``FirebaseIdentity``.
+    CORS is deliberately not configured (section 5.3).
     """
     resolved = settings if settings is not None else load_settings()
     docs_enabled = resolved.api_docs_enabled
@@ -106,10 +109,12 @@ def create_app(
             )
     if google_oauth is None:
         google_oauth = HttpGoogleOAuthClient.from_settings(resolved)
-    # P6-7: the dev login form posts from the backend's own origin (dev/test only).
-    extra_origins: dict[str, tuple[str, ...]] = {}
+    # The email sign-in forms post from the backend's own origin; so does the dev login
+    # form (P6-7, dev/test only). No other path accepts that origin.
+    own_origin = (resolved.effective_backend_public_url,)
+    extra_origins = {API_PREFIX + path: own_origin for path in EMAIL_PATHS}
     if resolved.dev_routes_enabled:
-        extra_origins[API_PREFIX + DEV_LOGIN_PATH] = (resolved.effective_backend_public_url,)
+        extra_origins[API_PREFIX + DEV_LOGIN_PATH] = own_origin
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -135,6 +140,8 @@ def create_app(
     app.state.session_issuer = session_issuer
     app.state.token_signer = token_signer
     app.state.google_oauth = google_oauth
+    app.state.email_identity = email_identity or FirebaseIdentity.from_settings(resolved)
+    app.state.email_limits = EmailLimits()
     app.state.services = container
     app.state.image_jobs = asyncio.Semaphore(MAX_IMAGE_JOBS)
     app.state.ai_rate_limits = AiRateLimits()

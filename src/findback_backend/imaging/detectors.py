@@ -8,7 +8,7 @@ OpenCV ones whose data ships with the package, so nothing is downloaded.
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import cv2
 import numpy as np
@@ -29,6 +29,7 @@ BARCODE_ZOOM: Final = 2
 CARD_RATIO: Final = (1.3, 1.95)
 CARD_AREA: Final = (0.03, 0.9)  # of the whole image
 SAME_REGION_OVERLAP: Final = 0.7
+FRAME_MARGIN: Final = 6  # pixels
 
 
 def _faces(gray: Gray) -> list[Box]:
@@ -59,6 +60,17 @@ def _barcodes(gray: Gray) -> list[Box]:
     return [_around(corners / BARCODE_ZOOM) for corners in points] if found else []
 
 
+def _is_frame(box: Box, width: int, height: int) -> bool:
+    """Whether the box is the picture's own edge: it touches at least three of its sides."""
+    sides = (
+        box.x <= FRAME_MARGIN,
+        box.y <= FRAME_MARGIN,
+        box.x + box.width >= width - FRAME_MARGIN,
+        box.y + box.height >= height - FRAME_MARGIN,
+    )
+    return sum(sides) >= 3
+
+
 def _cards(gray: Gray) -> list[Box]:
     edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 50, 150)
     edges = cv2.dilate(edges, np.ones((3, 3), np.uint8))
@@ -73,11 +85,20 @@ def _cards(gray: Gray) -> list[Box]:
             continue
         sides = cv2.minAreaRect(contour)[1]
         if CARD_RATIO[0] <= max(sides) / min(sides) <= CARD_RATIO[1]:
-            cards.append(_around(corners))
+            box = _around(corners)
+            if not _is_frame(box, gray.shape[1], gray.shape[0]):
+                cards.append(box)
     return cards
 
 
-DETECTORS: tuple[Callable[[Gray], list[Box]], ...] = (_faces, _qr_codes, _barcodes, _cards)
+type RegionKind = Literal["person", "face", "code", "card"]
+
+DETECTORS: tuple[tuple[RegionKind, Callable[[Gray], list[Box]]], ...] = (
+    ("face", _faces),
+    ("code", _qr_codes),
+    ("code", _barcodes),
+    ("card", _cards),
+)
 
 
 def _padded(box: Box, size: tuple[int, int]) -> Box | None:
@@ -86,21 +107,21 @@ def _padded(box: Box, size: tuple[int, int]) -> Box | None:
     return clamp(grown, size)
 
 
-def _same(a: Box, b: Box) -> bool:
+def same_region(a: Box, b: Box, overlap: float = SAME_REGION_OVERLAP) -> bool:
     """Whether two boxes mark the same thing (intersection over union)."""
     width = min(a.x + a.width, b.x + b.width) - max(a.x, b.x)
     height = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
     if width <= 0 or height <= 0:
         return False
     shared = width * height
-    return shared / (a.width * a.height + b.width * b.height - shared) >= SAME_REGION_OVERLAP
+    return shared / (a.width * a.height + b.width * b.height - shared) >= overlap
 
 
-def suggest_regions(image: Image.Image) -> list[Box]:
-    """Up to ``PHOTO_REGIONS_MAX`` padded boxes inside ``image`` (RGB)."""
+def suggest_regions(image: Image.Image) -> list[tuple[RegionKind, Box]]:
+    """Up to ``PHOTO_REGIONS_MAX`` padded boxes inside ``image`` (RGB), and what each may be."""
     gray: Gray = np.asarray(image.convert("L"), dtype=np.uint8)
-    regions: list[Box] = []
-    for detect in DETECTORS:
+    regions: list[tuple[RegionKind, Box]] = []
+    for kind, detect in DETECTORS:
         try:
             found = detect(gray)
         except cv2.error:
@@ -109,6 +130,6 @@ def suggest_regions(image: Image.Image) -> list[Box]:
             continue
         for box in found:
             padded = _padded(box, image.size)
-            if padded is not None and not any(_same(padded, kept) for kept in regions):
-                regions.append(padded)
+            if padded is not None and not any(same_region(padded, kept) for _, kept in regions):
+                regions.append((kind, padded))
     return regions[:PHOTO_REGIONS_MAX]

@@ -30,9 +30,11 @@ from findback_backend.vision.onnx_yolox import (
     FloatArray,
     OnnxYoloDetector,
     letterbox,
+    tile_layout,
 )
 from findback_contracts.detections import UNAVAILABLE
 from findback_contracts.enums import DetectionStatus, ItemCategory
+from findback_contracts.limits import DETECTIONS_MAX
 
 SIZE = YOLOX_TINY_INPUT
 ROWS = sum((SIZE // s) ** 2 for s in STRIDES)
@@ -496,13 +498,95 @@ def test_a_file_named_only_by_its_suffix_still_gets_a_model_name(tmp_path: Path)
     assert built.model_name == ".onnx"
 
 
-def test_at_most_ten_person_boxes_are_kept() -> None:
+def test_the_number_of_person_boxes_is_capped() -> None:
     output = blank()
-    for row in range(3):
-        for column in range(4):
-            box = (column * 100 + 5, row * 100 + 5, column * 100 + 85, row * 100 + 85)
-            put(output, box=box, cls=PERSON, score=0.9 - (row * 4 + column) / 100)
-    assert len(detector(FakeNet(output)).inspect(square()).people) == 10
+    for row in range(6):
+        for column in range(5):
+            box = (column * 64 + 5, row * 64 + 5, column * 64 + 55, row * 64 + 55)
+            put(output, box=box, cls=PERSON, score=0.9 - (row * 5 + column) / 100)
+    assert len(detector(FakeNet(output)).inspect(square()).people) == DETECTIONS_MAX
+
+
+# --- Tiles -------------------------------------------------------------------------
+
+
+class TileNet:
+    """Answers each pass (the whole photo, then the tiles) with its own output."""
+
+    def __init__(self, *outputs: FloatArray) -> None:
+        self.outputs = list(outputs)
+        self.passes = 0
+
+    def setInput(self, blob: FloatArray) -> None:  # noqa: N802 (OpenCV name)
+        assert blob.shape == (1, 3, SIZE, SIZE)
+
+    def forward(self) -> FloatArray:
+        self.passes += 1
+        return self.outputs.pop(0)
+
+
+def seen(
+    box: tuple[float, float, float, float], cls: int = CELL_PHONE, score: float = 0.9
+) -> FloatArray:
+    output = blank()
+    put(output, box=box, cls=cls, score=score)
+    return output
+
+
+def tiled(net: TileNet) -> OnnxYoloDetector:
+    options: dict[str, Any] = {"model_name": "m", "model_sha256": DIGEST, "min_confidence": 0.35}
+    return OnnxYoloDetector(net, tiles=2, **options)
+
+
+@pytest.mark.parametrize("size", [(1280, 960), (333, 1001), (2, 2)])
+def test_tiles_cover_the_whole_photo_and_stay_inside(size: tuple[int, int]) -> None:
+    width, height = size
+    covered = np.zeros((height, width), dtype=bool)
+    tiles = tile_layout(width, height, 2)
+    assert len(tiles) == 4
+    for tile in tiles:
+        assert min(tile.left, tile.top) >= 0
+        assert tile.left + tile.width <= width
+        assert tile.top + tile.height <= height
+        covered[tile.top : tile.top + tile.height, tile.left : tile.left + tile.width] = True
+    assert covered.all()
+
+
+def test_an_object_seen_only_in_a_tile_is_mapped_back_to_the_photo() -> None:
+    photo = Image.new("RGB", (SIZE * 2, SIZE * 2), "white")
+    last = tile_layout(photo.width, photo.height, 2)[3]
+    scale = last.width / SIZE
+    net = TileNet(blank(), blank(), blank(), blank(), seen((100, 120, 140, 200)))
+    (found,) = tiled(net).detect(photo).objects
+    assert net.passes == 5
+    assert (found.id, found.label) == ("d1", "cell phone")
+    assert found.box.x == pytest.approx((last.left + 100 * scale) / photo.width, abs=0.002)
+    assert found.box.y == pytest.approx((last.top + 120 * scale) / photo.height, abs=0.002)
+    assert found.box.width == pytest.approx(40 * scale / photo.width, abs=0.002)
+
+
+def test_an_object_cut_by_a_tile_border_or_seen_twice_is_reported_once() -> None:
+    photo = Image.new("RGB", (SIZE * 2, SIZE * 2), "white")
+    first = tile_layout(photo.width, photo.height, 2)[0]
+    scale = first.width / SIZE
+    whole = (100 * scale / 2, 100 * scale / 2, 200 * scale / 2, 200 * scale / 2)
+    net = TileNet(
+        seen(whole),
+        seen((100, 100, 200, 200)),  # the same phone, in the first tile
+        seen((0, 100, 60, 200)),  # a piece, cut by the second tile's left border
+        blank(),
+        blank(),
+    )
+    assert len(tiled(net).detect(photo).objects) == 1
+
+
+def test_a_tile_needs_a_surer_answer_than_the_whole_photo() -> None:
+    photo = Image.new("RGB", (SIZE * 2, SIZE * 2), "white")
+    box = (100.0, 100.0, 200.0, 200.0)
+    weak = TileNet(blank(), seen(box, score=0.45), blank(), blank(), blank())
+    assert tiled(weak).detect(photo).objects == []
+    whole = TileNet(seen(box, score=0.45), blank(), blank(), blank(), blank())
+    assert len(tiled(whole).detect(photo).objects) == 1
 
 
 def test_a_detector_without_person_support_reports_no_people() -> None:

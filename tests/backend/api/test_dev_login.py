@@ -29,6 +29,7 @@ from tests.fakes.clock import FakeClock
 from tests.fakes.firebase import COOKIE, START_MS, FakeFirebase
 
 LOGIN = "/api/v1/auth/dev/login"
+EMAIL_FORMS = [f"/api/v1/auth/{name}" for name in ("login", "register", "reset")]
 FRONTEND = "http://localhost:8501"
 BACKEND = "http://localhost:8000"
 FORM = {"display_name": "Amine", "email": "amine@example.edu"}
@@ -101,8 +102,9 @@ def test_the_page_is_branded_and_says_it_is_a_development_sign_in(client: TestCl
     page = client.get(LOGIN).text
     assert "<title>Sign in · FindBack (development)</title>" in page
     assert "Welcome back" in page
-    assert "Development sign-in &middot; Firebase emulator" in page
-    assert "Emulator only. No password" in page
+    # Owner decision (2026-12-22): no development badge or emulator note on the page.
+    assert "Development sign-in" not in page
+    assert "Emulator only" not in page
     assert "Google" not in page.replace("uses Google sign-in", "")  # no fake Google button
     assert f'href="{FRONTEND}/"' in page  # "Back to FindBack" and the logo
     for request in ("<script", "<img", "<link", "@import", "url(", "src="):
@@ -369,14 +371,15 @@ def origin_guard_options(app: FastAPI) -> dict[str, Any]:
     return dict(guard.kwargs)
 
 
-def test_production_origin_guard_has_no_extra_origins() -> None:
+def test_the_production_origin_guard_adds_the_backend_for_the_email_forms_only() -> None:
     options = origin_guard_options(create_app(settings_for(Environment.PROD)))
-    assert options["extra_origins"] == {}
+    own = ("https://api.findback.example.edu",)
+    assert options["extra_origins"] == dict.fromkeys(EMAIL_FORMS, own)  # no dev login
     assert options["allowed_origins"] == ("https://findback.example.edu",)
 
 
-def test_emulator_origin_guard_adds_the_backend_for_the_dev_login_only(
+def test_the_emulator_origin_guard_also_adds_the_dev_login(
     env: Environment, firebase: FakeFirebase
 ) -> None:
     options = origin_guard_options(app_for(env, firebase))
-    assert options["extra_origins"] == {LOGIN: (BACKEND,)}
+    assert options["extra_origins"] == dict.fromkeys([*EMAIL_FORMS, LOGIN], (BACKEND,))

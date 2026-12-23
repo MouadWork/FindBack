@@ -7,7 +7,7 @@ from findback_backend.api.actor import ApiRoute
 from findback_backend.api.deps import CurrentActor, IdempotencyKey, ServicesDep
 from findback_backend.api.rate_limit import WRITE_LIMITED, AiRateLimit
 from findback_backend.api.responses import idempotent_response
-from findback_contracts.ai import ScamCheckResponse
+from findback_contracts.ai import ScamCheckRequest, ScamCheckResponse
 from findback_contracts.chats import (
     ChatListResponse,
     ChatView,
@@ -60,10 +60,15 @@ def send_message(
 
 @router.post("/chats/{chat_id}/scam-check", response_model=ScamCheckResponse)
 def scam_check(
-    chat_id: str, actor: CurrentActor, services: ServicesDep, _limit: AiRateLimit
+    chat_id: str,
+    actor: CurrentActor,
+    services: ServicesDep,
+    _limit: AiRateLimit,
+    request: ScamCheckRequest | None = None,
 ) -> ScamCheckResponse:
-    """The server loads the messages itself; the client sends none."""
-    return services.safety.scam_check(actor, chat_id)
+    """The server loads the messages itself; the client sends at most its consent."""
+    consent = request is not None and request.cloud_consent
+    return services.safety.scam_check(actor, chat_id, cloud_consent=consent)
 
 
 @router.post("/chats/{chat_id}/block", response_model=ChatView, dependencies=WRITE_LIMITED)

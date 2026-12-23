@@ -9,7 +9,7 @@ from typing import Final, Self
 
 from findback_contracts.limits import OWNER_NAME_MAX
 
-DEFAULT_DISPLAY_NAME: Final = "Campus Student"
+DEFAULT_DISPLAY_NAME: Final = "FindBack user"
 
 
 def sanitize_display_name(display_name: str | None) -> str:

@@ -11,5 +11,5 @@ STATIC_QUESTION_TEMPLATES: Final = (
 STATIC_CHAT_SAFETY_TIPS: Final = (
     'Never send money, gift cards, or a "reward deposit" before seeing your item in person.',
     "Never share SMS verification codes, passwords, or bank/card details.",
-    "Meet during daylight in a public campus spot (e.g., Library front desk or Student Center).",
+    "Meet during daylight in a busy public place, such as a reception desk or a cafe.",
 )

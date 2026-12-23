@@ -85,7 +85,8 @@ def test_object_fields_and_camel_case_names() -> None:
     assert found.label == "backpack"
     assert found.category_hint is ItemCategory.BAGS
     assert found.confidence == 0.87
-    assert found.model_dump(mode="json") == obj()
+    assert found.id is None  # items stored before objects had ids
+    assert found.model_dump(mode="json") == obj(id=None)
 
 
 @pytest.mark.parametrize(("raw", "shown"), [(0.876, 0.88), (0.0, 0.0), (1.0, 1.0), (0.999, 1.0)])
@@ -172,9 +173,18 @@ def test_the_suggestion_must_come_from_an_object() -> None:
         DetectionResult.model_validate(ok(suggestedCategory="books"))
 
 
+def test_object_ids_are_unique_in_one_result() -> None:
+    found = DetectionResult.model_validate(ok(objects=[obj(id="d1"), obj(id="d2")]))
+    assert [o.id for o in found.objects] == ["d1", "d2"]
+    with pytest.raises(ValidationError):
+        DetectionResult.model_validate(ok(objects=[obj(id="d1"), obj(id="d1")]))
+    with pytest.raises(ValidationError):
+        DetectedObject.model_validate(obj(id="<b>1</b>"))
+
+
 def test_at_most_the_maximum_number_of_objects() -> None:
-    assert len(DetectionResult.model_validate(ok(objects=[obj()] * DETECTIONS_MAX)).objects) == 10
-    with pytest.raises(ValidationError, match="at most 10"):
+    assert len(DetectionResult.model_validate(ok(objects=[obj()] * DETECTIONS_MAX)).objects) == 25
+    with pytest.raises(ValidationError, match="at most 25"):
         DetectionResult.model_validate(ok(objects=[obj()] * (DETECTIONS_MAX + 1)))
 
 

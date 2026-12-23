@@ -1,8 +1,8 @@
 # FindBack-Python: HTTP API reference
 
-Reference for the FastAPI backend as implemented. Written for Phase 13 (item A6), 2026-12-17,
-against branch `phase-11` at commit `203dc2f`. Everything here is read from the code; planned
-endpoints are not listed.
+Reference for the FastAPI backend as implemented. First written for Phase 13 (item A6); updated
+2026-12-23 for the final release. Everything here is read from the code; planned endpoints are
+not listed.
 
 `tests/architecture/test_api_docs.py` checks the route inventory in section 2 against the app's
 registered routes in every environment. It checks the method, path, environments, sign-in,
@@ -25,7 +25,7 @@ Sources:
   - The interactive documentation, `/api/docs` and `/api/openapi.json`, exists in `dev` and
     `test` only (`Settings.api_docs_enabled`).
 - Bodies are JSON with **camelCase** field names, except two kinds of request: photo uploads
-  (`multipart/form-data`) and the dev login form (`application/x-www-form-urlencoded`).
+  (`multipart/form-data`) and the sign-in forms (`application/x-www-form-urlencoded`).
 - A request body may not contain unknown fields (`extra="forbid"`): any unknown field gives
   `422 validation_failed`.
 - Field lengths and list sizes are defined once in `src/findback_contracts/limits.py`.
@@ -39,10 +39,10 @@ Sources:
 |---|---|---|
 | `Authorization: Bearer <token>` | Request | The only way to sign in to the API. The token is a Firebase session cookie value, at most 4,096 characters. In `test` only, a raw Firebase ID token is also accepted against the emulator. Cookies are never used for API authentication. |
 | `X-FindBack-Client: streamlit` | Request | Required on every POST, PUT, PATCH or DELETE that carries `Authorization`; otherwise `403 client_header_required`. |
-| `Origin`, `Referer` | Request | On POST, PUT, PATCH and DELETE, and on `GET /auth/logout/complete`, each one present must be on the allowlist (the frontend origin); otherwise `403 origin_rejected`. `Origin: null` is refused. |
+| `Origin`, `Referer` | Request | On POST, PUT, PATCH and DELETE, and on `GET /auth/logout/complete`, each one present must be on the allowlist (the frontend origin, and on the sign-in forms the backend's own); otherwise `403 origin_rejected`. `Origin: null` is refused. |
 | `Idempotency-Key` | Request | Required on the routes marked "key" in section 2. A missing or invalid key gives `400 idempotency_key_required`. A key reused for a different request gives `422 idempotency_key_reused`. A retry with the same key and body within 24 hours gets the stored response. |
 | `X-Request-ID` | Response | A new random ID for every response. Any ID the client sends is ignored. |
-| `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer` | Response | On every response. The dev login page relaxes the referrer policy so the browser sends its origin. |
+| `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer` | Response | On every response. The sign-in pages relax the referrer policy so the browser sends its origin. |
 | `Retry-After` | Response | On `429` and on `503 temporarily_unavailable`. |
 | `WWW-Authenticate: Bearer` | Response | On `401`. |
 
@@ -79,7 +79,7 @@ Every error has the same body, with exactly three fields (`src/findback_contract
 | 429 | `rate_limited` | Over an AI rate limit or the write limit (section 1.4) |
 | 500 | `internal_error` | An unexpected error |
 | 503 | `temporarily_unavailable` | Firestore or Firebase Auth cannot answer, or transaction contention. Comes with `Retry-After`. |
-| 503 | `oauth_unavailable` | Google sign-in is not configured (dev) |
+| 503 | `oauth_unavailable` | Google sign-in is not configured |
 | 503 | `matching_unavailable` | No AI provider could rank matches |
 | — | `recent_login_required` | Defined in the contracts but **never sent** by any route. A sign-in older than 5 minutes redirects to `?signin=failed` instead (architecture D7-3). |
 
@@ -100,10 +100,18 @@ Mappings: `src/findback_backend/api/errors.py` (`BY_REASON`, `BY_CODE`, `BY_STAT
   The photo file itself may be at most 10 MB.
 - **AI rate limits** (`src/findback_backend/api/rate_limit.py`): the routes marked "yes" in the
   rate-limit column of section 2 share one limit.
-  - A signed-in user gets 10 requests a minute in total.
-  - A signed-out caller gets 5 a minute per network address. Forwarded headers are ignored.
+  - A signed-in user gets 10 requests a minute and 40 in any 24 hours, in total.
+  - A signed-out caller gets 5 a minute and 60 in any 24 hours per network address. Forwarded
+    headers are ignored, so visitors behind one proxy (or using the Streamlit app signed out)
+    share this limit.
   - Over the limit: `429 rate_limited` with `Retry-After`.
   - Counts live in one process.
+- **Cloud AI allowance:** at most `FINDBACK_GEMINI_DAILY_CAP` Gemini calls (default 200) per UTC
+  day for all users together. When it is used up, the cloud answers are unavailable until the
+  next day and `GET /ai/features` says so.
+- **Sign-in attempts** (`src/findback_backend/api/routers/auth_email.py`, `EmailLimits`): 5 a
+  minute per email address and form, and 60 a minute in total. Over it the page answers `429`.
+  Firebase Authentication has its own limits on top.
 - **Write limit** (same module, `limit_writes`): the routes marked "yes" in the write-limit
   column of section 2 share one limit of 60 requests a minute per signed-in user, counted
   apart from the AI limit. Over it: `429 rate_limited` with `Retry-After`. Logout and marking
@@ -119,8 +127,9 @@ Mappings: `src/findback_backend/api/errors.py` (`BY_REASON`, `BY_CODE`, `BY_STAT
 - Public item views never include the owner's account ID or private details.
 - Display names never contain an email address.
 - Photos: only a reviewed, approved thumbnail can be stored. Originals are never stored.
-- AI: private content never goes to a cloud provider, and a search goes to the cloud only with
-  `cloudConsent: true`.
+- AI: nothing goes to a cloud provider without `cloudConsent: true` on that one request. Private
+  details, claim answers and original photos never go there at all. Chat messages go only for a
+  scam check with that consent, with email addresses, links and long numbers removed first.
 
 Details are in `docs/privacy.md` and `docs/security.md`.
 
@@ -171,8 +180,15 @@ Columns:
 | POST | `/api/v1/photos/redact` | all | sign-in | no | yes | no | 200 |
 | POST | `/api/v1/photos/describe` | all | sign-in | yes | no | no | 200 |
 | POST | `/api/v1/search/intent` | all | public | yes | no | no | 200 |
+| GET | `/api/v1/ai/features` | all | public | no | no | no | 200 |
 | POST | `/api/v1/ai/ownership-questions` | all | sign-in | yes | no | no | 200 |
 | POST | `/api/v1/reports` | all | sign-in | no | yes | yes | 201 |
+| GET | `/api/v1/auth/login` | all | public | no | no | no | 200 |
+| POST | `/api/v1/auth/login` | all | public | no | no | no | 303 |
+| GET | `/api/v1/auth/register` | all | public | no | no | no | 200 |
+| POST | `/api/v1/auth/register` | all | public | no | no | no | 303 |
+| GET | `/api/v1/auth/reset` | all | public | no | no | no | 200 |
+| POST | `/api/v1/auth/reset` | all | public | no | no | no | 200 |
 | GET | `/api/v1/auth/google/start` | all | public | no | no | no | 303 |
 | GET | `/api/v1/auth/google/callback` | all | public | no | no | no | 303 |
 | POST | `/api/v1/auth/logout` | all | sign-in | no | no | no | 200 |
@@ -182,7 +198,7 @@ Columns:
 | GET | `/api/v1/diagnostics` | dev, test | sign-in | no | no | no | 200 |
 <!-- route-inventory:end -->
 
-That is 40 routes in `dev` and `test`, and 37 in `prod`.
+That is 50 routes in `dev` and `test`, and 47 in `prod`.
 
 ## 3. Routes in detail
 
@@ -346,7 +362,7 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
 | `GET /chats/{chat_id}` | — | `ChatView` | `id`, `claimId`, `itemId`, `itemTitle`, `participants`, `finderUid`, `claimantUid`, `status` (`open`, `blocked`, `closed`), `blockedBy`, `createdAt`, `updatedAt` |
 | `GET /chats/{chat_id}/messages?after=&limit=` | Query: `after` (the previous `nextCursor`), `limit` (at most 200) | `{messages, nextCursor, overlapTruncated}` | Polling contract: known issue "Message polling: cursor, overlap and their limits". A bad cursor or limit is refused. |
 | `POST /chats/{chat_id}/messages` (key) | `{text}` | `201 MessageView` (`id`, `senderUid`, `text`, `createdAt`) | `409 invalid_state` if the chat is not open |
-| `POST /chats/{chat_id}/scam-check` (rate limited) | — | `ScamCheckResponse` | The server loads the other person's latest 10 messages itself; the client sends none. A local AI is needed. `riskLevel` is `null` when nothing was checked. |
+| `POST /chats/{chat_id}/scam-check` (rate limited) | Optional `{cloudConsent}` | `ScamCheckResponse` | The server loads the other person's latest 10 messages itself; the client sends none. Fixed rules (`safety/scam_rules.py`) always run and need no AI; a match is a `warning`, with `source` `null`. The server's own AI adds its answer when there is one; Gemini only with `cloudConsent: true`, on masked text. `riskLevel` is `null` when no AI answered and no rule matched: never shown as safe. |
 | `POST /chats/{chat_id}/block` (key) | — | `ChatView` | Either participant, while the chat is open (otherwise `409 invalid_state`). Stops further messages. |
 | `POST /chats/{chat_id}/return` (key) | — | `ChatView` | The finder only, while the chat is open (otherwise `403 forbidden` or `409 invalid_state`). Marks the item returned and closes the chat. |
 
@@ -376,17 +392,23 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
 - Multipart: one file, `photo` (JPEG, PNG or WebP, at most 10 MB and 50 million pixels).
 - Response: `{result, checkToken, width, height, suggestedRegions, detectedItems, advice,
   source, model, latencyMs, detection}`.
-- **In this version `result` is always `unavailable`, because no local AI is connected.** The
-  user must review the photo. The token is valid for 15 minutes.
+- `result` is `unavailable` unless the server has its own vision model (Ollama, optional): the
+  original photo never goes to a cloud AI. The user must review the photo either way. The token is
+  valid for 15 minutes.
+- `suggestedRegions`: each `{x, y, width, height, kind}` in pixels of the `width` x `height`
+  picture; `kind` is `person`, `face`, `code` (QR or barcode) or `card`. Advice only: nothing is
+  blurred until the user sends areas to `/photos/redact`.
 - `detection` (`DetectionResult`): local object detection on this photo (architecture
-  section 8.6). Transient: never stored. `status` is `unavailable` unless a verified model is
-  configured, which no deployment has yet. It never changes `result`. People are never
+  section 8.6). It sees the photo at up to 1280 px, whole and, with `FINDBACK_DETECTOR_TILES=2`,
+  in four overlapping parts. Transient: never stored. `status` is `unavailable` unless a verified
+  model is configured (the container image has one). It never changes `result`. People are never
   listed; a person's area is added first to `suggestedRegions` as a blur suggestion.
 - **`DetectionResult`**: `{status, model, modelSha256, latencyMs, objects, suggestedCategory}`.
   `status` is `ok` or `unavailable`; `modelSha256` is the first 12 hex digits of the model
-  file's SHA-256; each object is `{label, categoryHint, confidence, box}` with a COCO label,
+  file's SHA-256; each object is `{id, label, categoryHint, confidence, box}` with an `id` that is
+  unique in this result (`d1`, `d2`, …, surest first; `null` in items stored before), a COCO label,
   a confidence rounded to 2 decimals (not a calibrated probability) and a box `{x, y, width,
-  height}` as fractions (0 to 1) of the image. At most 10 objects.
+  height}` as fractions (0 to 1) of the image. At most 25 objects.
 - Errors: `422 invalid_image`.
 
 **`POST /photos/redact`** (no AI rate limit; write limit)
@@ -403,11 +425,12 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
 **`POST /photos/describe`** (rate limited)
 - Body: `{thumbnailDataUrl, approvalToken, cloudConsent?, focus?}`. Only the caller's approved
   thumbnail is accepted. `cloudConsent` accepts only a JSON `true` (owner decision Q7, option b).
-- `focus`: `{label, box}`, the detected object the user chose on `/photos/check` (box in
-  fractions). The label must be one of the detector's own labels and never `person`, else
-  `422 validation_failed`. The server crops the approved thumbnail to the box (plus a 15%
-  margin) and tells the AI which object it is; the label's mapped category replaces the AI's
-  category guess.
+- `focus`: `{label?, box}`, the object the user chose: one from `/photos/check`, or a box they
+  drew (`label` missing or `null`). The box is in fractions. A label must be one of the detector's
+  own labels and never `person`, else `422 validation_failed`. The server crops the approved
+  thumbnail to the box (plus a 15% margin) and tells the AI which object it is. The label's mapped
+  category is used only when the AI answers `other` or is unsure; otherwise the AI's own category,
+  from what it sees, is kept.
 - Response: suggested `title`, `category`, `color` and `description`, with `source`, `model`,
   `latencyMs` and `withheldFields`. Also `brand` (only a readable brand on the object, else
   empty; placeholders such as "unknown" are dropped) and `confidence` (`high`, `medium` or
@@ -451,8 +474,14 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
 - Errors: `404` if the item is missing.
 
 **`POST /ai/ownership-questions`** (sign-in, rate limited)
-- Body: `{title, description?}`. Response: `{questions, source, model, latencyMs}`.
-- Local AI only. Without one, static templates are returned.
+- Body: `{title, description?, cloudConsent?}`. Response: `{questions, source, model, latencyMs}`.
+- The server's own AI answers when there is one; Gemini only with `cloudConsent: true`. Otherwise
+  static templates are returned, with `source` `null`. Private details cannot be sent at all: an
+  unknown field is `422`.
+
+**`GET /ai/features`** (public)
+- Response: `{serverTextAi, serverPhotoAi, cloudAi, cloudLimitReached, detection}`, all booleans:
+  what can answer now, so that pages offer only what works. Runs no AI and names no setting.
 
 ### 3.9 Reports
 
@@ -462,8 +491,23 @@ All chat routes are for the two participants only. **Anyone else gets `404`.**
 
 ### 3.10 Sign-in and logout
 
-`src/findback_backend/api/routers/auth.py`; architecture sections 5.1 and 5.4. These are browser
-navigations, not JSON calls, except `POST /auth/logout`.
+`src/findback_backend/api/routers/auth.py` and `auth_email.py`; architecture sections 5.1 and
+5.4. These are browser navigations, not JSON calls, except `POST /auth/logout`.
+
+**`GET` and `POST /auth/login`, `/auth/register`, `/auth/reset`** (email and password accounts)
+- GET returns an HTML page without scripts. POST takes that page's form
+  (`application/x-www-form-urlencoded`) from the backend's own origin only:
+  - `/auth/login`: `email`, `password`
+  - `/auth/register`: `display_name`, `email`, `password` (8 to 128 characters), `password_again`
+  - `/auth/reset`: `email`
+- The password goes to Firebase Authentication and nowhere else; it is never stored or logged.
+- A successful sign-in or registration sets the session cookie and redirects (`303`) to the
+  frontend. Registration also asks Firebase to send a verification email.
+- A refusal shows the page again: `400` with one fixed text for a wrong password, an unknown
+  address and a disabled account; `429` over the attempt limit (section 1.4); `503` if Firebase
+  cannot answer. A missing, repeated or unknown field is `400 invalid_request`.
+- `/auth/reset` answers the same text whether or not the address has an account.
+- "Continue with Google" is on the page only when a Google client is configured.
 
 **`GET /auth/google/start`**
 - Sets the signed `findback_oauth` cookie (state, nonce and PKCE verifier, valid 10 minutes)
@@ -473,7 +517,7 @@ navigations, not JSON calls, except `POST /auth/logout`.
 - Verifies everything, sets the session cookie and redirects (`303`) to the frontend.
 - Any refusal redirects to `<frontend>/?signin=failed`.
 - An outage gives `503 temporarily_unavailable`.
-- Without a configured Google client (dev), both Google routes answer `503 oauth_unavailable`.
+- Without a configured Google client, both Google routes answer `503 oauth_unavailable`.
 
 **`POST /auth/logout`** (sign-in)
 - First revokes every session of the user on every device.
@@ -505,8 +549,8 @@ navigations, not JSON calls, except `POST /auth/logout`.
 
 These do not exist; the route inventory test would fail if one were documented in section 2
 without being implemented:
-- deleting claims, chats, messages, notifications, reports or the user's account
-- data export
+- deleting single claims, chats, messages, notifications or reports
+- changing a password while signed in (use `/auth/reset`)
 - reading reports
 - a separate object-detection route: detections appear only inside `POST /photos/check`
   and `ItemPublic`, and no request may carry one (architecture section 8.6)

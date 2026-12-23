@@ -130,7 +130,8 @@ def test_check_returns_suggested_regions_inside_the_image(setup: Setup) -> None:
     card = Image.new("RGB", (1280, 960), (70, 60, 50))
     card.paste((230, 230, 230), (300, 300, 936, 700))
     (found,) = setup.check(encoded(card)).json()["suggestedRegions"]
-    assert set(found) == {"x", "y", "width", "height"}
+    assert set(found) == {"x", "y", "width", "height", "kind"}
+    assert found["kind"] == "card"
     assert found["x"] <= 150
     assert found["x"] + found["width"] >= 468
 

@@ -5,8 +5,8 @@ app can start (and refuse unauthenticated requests) without reaching Firestore.
 ``build_client`` keeps its safety checks: loopback emulator and ``demo-*`` project
 in dev/test, no emulator variable in prod.
 
-No AI provider is configured here, in any environment: real AI calls are not approved
-yet (Phase 8.6), so every AI task uses its fallback. Tests pass fake providers.
+AI providers come from the settings: Ollama (this machine) when a local model is named,
+Gemini when an API key is set, neither otherwise. Tests pass fake providers.
 """
 
 import threading
@@ -37,6 +37,8 @@ from findback_backend.services.search import SearchService
 from findback_backend.settings import Settings
 from findback_backend.vision.base import ObjectDetector
 from findback_backend.vision.factory import build_detector
+from findback_backend.vision.null import NullDetector
+from findback_contracts.ai import AiFeaturesResponse
 
 READY_PROBE_COLLECTION = "items"
 READY_PROBE_TIMEOUT_SECONDS = 2.0
@@ -76,6 +78,9 @@ class Services(Protocol):
     def diagnostics(self) -> DiagnosticsService: ...
     @property
     def account(self) -> AccountService: ...
+
+    def ai_features(self) -> AiFeaturesResponse:
+        """Which AI features work now. Never runs a model and never needs Firestore."""
 
     def ping(self) -> None:
         """Raise if Firestore cannot be reached (used by ``GET /ready``)."""
@@ -134,9 +139,13 @@ class ServiceContainer:
             cloud = GeminiProvider.from_settings(settings)
             ai_providers = AIProviders(local=self._own_local, cloud=cloud)
         providers = ai_providers
-        self._ai = AIRouters(
-            providers, self._ai_calls, DailyCap(settings.gemini_daily_cap, self._clock)
-        )
+        self._cloud_cap = DailyCap(settings.gemini_daily_cap, self._clock)
+        self._ai = AIRouters(providers, self._ai_calls, self._cloud_cap)
+        self._has_cloud_ai = providers.cloud is not None
+        # A provider built from the settings has only the models named there.
+        local, own = providers.local is not None, self._own_local is not None
+        self._has_local_text = local and (not own or bool(settings.ollama_text_model))
+        self._has_local_photo = local and (not own or bool(settings.ollama_vision_model))
         # Diagnostics (D9) learn only whether each provider exists, never the provider.
         self._diagnostics = DiagnosticsService(
             settings,
@@ -211,6 +220,15 @@ class ServiceContainer:
     def diagnostics(self) -> DiagnosticsService:
         """Builds the Firestore client only when a report is asked for."""
         return self._diagnostics
+
+    def ai_features(self) -> AiFeaturesResponse:
+        return AiFeaturesResponse(
+            server_text_ai=self._has_local_text,
+            server_photo_ai=self._has_local_photo,
+            cloud_ai=self._has_cloud_ai,
+            cloud_limit_reached=self._has_cloud_ai and self._cloud_cap.reached(),
+            detection=not isinstance(self._detector, NullDetector),
+        )
 
     def ping(self) -> None:
         """One read of at most one document, tried once, with a 2 s deadline.

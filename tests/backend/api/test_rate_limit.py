@@ -10,7 +10,10 @@ from httpx2 import Response  # Starlette's TestClient uses httpx2
 from findback_backend.api.actor import ApiRoute, CurrentActor
 from findback_backend.api.errors import install_error_handlers
 from findback_backend.api.rate_limit import (
+    ADDRESS_DAY_LIMIT,
     ADDRESS_LIMIT,
+    DAY_MS,
+    USER_DAY_LIMIT,
     USER_LIMIT,
     WINDOW_MS,
     WRITE_LIMIT,
@@ -67,6 +70,21 @@ def post(app: FastAPI, path: str, actor: Actor | None = None, ip: str = "203.0.1
 
 def test_the_approved_limits() -> None:
     assert (USER_LIMIT, ADDRESS_LIMIT, WINDOW_MS) == (10, 5, 60_000)
+    assert (USER_DAY_LIMIT, ADDRESS_DAY_LIMIT, DAY_MS) == (40, 60, 86_400_000)
+
+
+def test_one_user_cannot_use_up_the_shared_allowance_of_a_day() -> None:
+    clock = Ticks()
+    app = make_app(FakeVerifier([AMINE, SARA]), clock)
+    for _ in range(USER_DAY_LIMIT):
+        assert post(app, "/mine", AMINE).status_code == 200
+        clock.now += WINDOW_MS // USER_LIMIT
+    refused = post(app, "/mine", AMINE)
+    assert (refused.status_code, refused.json()["code"]) == (429, "rate_limited")
+    assert int(refused.headers["retry-after"]) > 80_000
+    assert post(app, "/mine", SARA).status_code == 200
+    clock.now += DAY_MS
+    assert post(app, "/mine", AMINE).status_code == 200
 
 
 def test_a_user_has_ten_requests_a_minute_over_all_ai_endpoints() -> None:

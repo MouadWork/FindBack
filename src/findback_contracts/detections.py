@@ -16,6 +16,7 @@ from findback_contracts.common import ReadModel
 from findback_contracts.enums import DetectionStatus, ItemCategory
 from findback_contracts.limits import (
     DETECTION_CHECKSUM_LENGTH,
+    DETECTION_ID_MAX,
     DETECTION_LABEL_MAX,
     DETECTION_MODEL_NAME_MAX,
     DETECTIONS_MAX,
@@ -56,8 +57,13 @@ class DetectionBox(ReadModel):
 
 
 class DetectedObject(ReadModel):
-    """One object the detector found. Never a person."""
+    """One object the detector found. Never a person.
 
+    ``id`` (``d1``, ``d2``, ...) is unique within one result. It is ``None`` only on items
+    stored before identifiers existed.
+    """
+
+    id: Annotated[str, Field(max_length=DETECTION_ID_MAX, pattern=r"^d[1-9][0-9]*$")] | None = None
     label: Annotated[
         str, Field(min_length=1, max_length=DETECTION_LABEL_MAX, pattern=r"^[a-z]+( [a-z]+)*$")
     ]
@@ -98,6 +104,9 @@ class DetectionResult(ReadModel):
             return self
         if self.model is None or self.model_sha256 is None or self.latency_ms is None:
             raise ValueError("an ok result names its model, checksum and latency")
+        ids = [found.id for found in self.objects if found.id is not None]
+        if len(ids) != len(set(ids)):
+            raise ValueError("detection identifiers must be unique")
         hints = {found.category_hint for found in self.objects}
         if self.suggested_category is not None and self.suggested_category not in hints:
             raise ValueError("the suggested category must come from a detected object")

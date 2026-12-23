@@ -53,13 +53,25 @@ INSTRUCTIONS: Final = (
 )
 
 
-def focus_note(label: str) -> str:
-    """Added to the prompt when the user chose one detected object. ``label`` comes from
-    the detector's fixed vocabulary (checked by the caller), never from free text."""
-    return (
-        f" The picture is cropped to the item being reported, which object detection "
-        f"identified as: {label}. Describe that {label} only and ignore anything else "
-        "partly visible."
+CROP_NOTE: Final = (
+    " The picture is cropped to the one item being reported. Describe only the object in the "
+    "middle and ignore anything else partly visible."
+)
+
+
+def focus_note(label: str | None) -> str:
+    """Added to the prompt when the user chose one object. ``label`` comes from the
+    detector's fixed vocabulary (checked by the caller), never from free text.
+
+    The detector knows 80 everyday things and no keys, wallets, glasses or earbuds: it calls
+    them the nearest thing it knows, often an electronic device. So its label is offered as
+    a guess the picture can overrule.
+    """
+    if label is None:
+        return CROP_NOTE
+    return CROP_NOTE + (
+        f" A simple object detector guessed '{label}'. It is often wrong, above all for keys, "
+        "wallets, glasses, earbuds and cards: trust the picture, not the guess."
     )
 
 
@@ -109,20 +121,27 @@ def describe_photo(
     *,
     cloud_consent: bool = False,
     focus_label: str | None = None,
+    cropped: bool = False,
     category_hint: ItemCategory | None = None,
 ) -> DescribePhotoResponse:
-    """Suggested details. With ``focus_label`` the image is the chosen object's crop.
+    """Suggested details. With ``cropped`` the image shows only the chosen object.
 
-    ``category_hint`` is the category the detector's label maps to (``vision.labels``):
-    a fixed table, more reliable than a small model's guess, so it replaces the model's
-    category when there is one.
+    ``category_hint`` is the category of the detector's label (``vision.labels``). It is
+    used only when the model has no clear answer itself ("other", or low confidence): the
+    detector has no class for many lost things and calls them the nearest one it knows, so
+    letting it win turned wallets and keys into electronics. When the two disagree the
+    answer is never reported as "high" confidence.
     """
-    instructions = INSTRUCTIONS + (focus_note(focus_label) if focus_label else "")
+    instructions = INSTRUCTIONS + (focus_note(focus_label) if cropped or focus_label else "")
     request = AIRequest(
         "describe_photo", instructions, (ImagePart(approved_jpeg, Sensitivity.PUBLIC),), SCHEMA
     )
     mode = CONSENTED_MODE if cloud_consent else MODE
     suggestion = ask(ai.for_mode(mode), request, REQUIRED, _read)
-    if category_hint is not None and suggestion.category is not category_hint:
+    if category_hint is None or suggestion.category is category_hint:
+        return suggestion
+    if suggestion.category is ItemCategory.OTHER or suggestion.confidence == "low":
         return suggestion.model_copy(update={"category": category_hint})
+    if suggestion.confidence == "high":
+        return suggestion.model_copy(update={"confidence": "medium"})
     return suggestion

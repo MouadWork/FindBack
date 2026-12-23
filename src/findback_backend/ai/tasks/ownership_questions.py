@@ -1,4 +1,8 @@
-"""Suggest questions that help a finder verify a claimant. LOCAL_ONLY."""
+"""Suggest questions that help a finder verify a claimant.
+
+LOCAL_ONLY unless the user consents for this one request. The text is the title and
+description of a post that will be public; private details are never part of it.
+"""
 
 from typing import Any, Final
 
@@ -11,6 +15,7 @@ from findback_backend.ai.untrusted import bounded, untrusted_json
 from findback_contracts.ai import OwnershipQuestionsResponse
 
 MODE: Final = AIMode.LOCAL_ONLY
+CONSENTED_MODE: Final = AIMode.PREFER_LOCAL
 TITLE_MAX: Final = 120
 DESCRIPTION_MAX: Final = 600  # as in the original
 
@@ -27,11 +32,15 @@ def _read(reply: AIReply, _fields: dict[str, Any]) -> OwnershipQuestionsResponse
     return parse_questions(reply.text, reply.source, model=reply.model, latency_ms=reply.latency_ms)
 
 
-def suggest_questions(ai: AIRouters, title: str, description: str) -> OwnershipQuestionsResponse:
+def suggest_questions(
+    ai: AIRouters, title: str, description: str, *, cloud_consent: bool = False
+) -> OwnershipQuestionsResponse:
     item = {
         "title": bounded(title, TITLE_MAX),
         "description": bounded(description, DESCRIPTION_MAX),
     }
-    part = TextPart(untrusted_json("item", item), Sensitivity.PRIVATE)
+    sensitivity = Sensitivity.PUBLIC if cloud_consent else Sensitivity.PRIVATE
+    part = TextPart(untrusted_json("item", item), sensitivity)
     request = AIRequest("ownership_questions", INSTRUCTIONS, (part,), SCHEMA)
-    return ask(ai.for_mode(MODE), request, REQUIRED, _read)
+    mode = CONSENTED_MODE if cloud_consent else MODE
+    return ask(ai.for_mode(mode), request, REQUIRED, _read)

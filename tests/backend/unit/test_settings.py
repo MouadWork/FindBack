@@ -261,8 +261,13 @@ def test_prod_refuses_loopback_origin() -> None:
 
 
 @pytest.mark.parametrize("missing", ["google_oauth_client_id", "google_oauth_client_secret"])
-def test_prod_requires_oauth_client(missing: str) -> None:
-    assert_refused("requires Google OAuth client", prod_settings, **{missing: None})
+def test_prod_refuses_half_a_google_client(missing: str) -> None:
+    assert_refused("OAuth client", prod_settings, **{missing: None})
+
+
+def test_prod_works_with_email_accounts_only() -> None:
+    settings = prod_settings(google_oauth_client_id=None, google_oauth_client_secret=None)
+    assert settings.google_oauth_client_id is None
 
 
 # --- P6-6: backend public URL and Firebase Web API key -------------------------------

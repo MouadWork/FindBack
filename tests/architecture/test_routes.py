@@ -150,10 +150,17 @@ PUBLIC_AI_QUERIES = frozenset(
 )
 
 
+# The email account forms: nobody is signed in yet. They are accepted from the backend's own
+# origin only (Origin guard) and have their own attempt limits (``EmailLimits``).
+SIGN_IN_FORMS = frozenset(
+    ("auth_email", "POST", path) for path in ("/auth/login", "/auth/register", "/auth/reset")
+)
+
+
 def test_writes_are_never_public() -> None:
     for spec in ROUTER_SPECS:
         for method, path in spec.public_routes:
-            if (spec.name, method, path) in PUBLIC_AI_QUERIES:
+            if (spec.name, method, path) in PUBLIC_AI_QUERIES | SIGN_IN_FORMS:
                 continue
             if (spec.name, method, path) in DEV_ONLY_PUBLIC_WRITES:
                 assert Environment.PROD not in spec.environments, spec.name
@@ -161,8 +168,9 @@ def test_writes_are_never_public() -> None:
             assert method == "GET", f"{spec.name}: {method} {path} must not be public"
 
 
-def test_no_public_write_exists_in_production() -> None:
-    queries = {(method, API_PREFIX + path) for _, method, path in PUBLIC_AI_QUERIES}
+def test_no_other_public_write_exists_in_production() -> None:
+    allowed = PUBLIC_AI_QUERIES | SIGN_IN_FORMS
+    queries = {(method, API_PREFIX + path) for _, method, path in allowed}
     public = public_routes(ROUTER_SPECS, Environment.PROD)
     assert queries <= public
     assert all(method == "GET" for method, _ in public - queries)

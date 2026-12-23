@@ -15,7 +15,7 @@ privacy check. Person boxes become advisory blur suggestions and are never liste
 
 import base64
 import io
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -27,8 +27,13 @@ from findback_backend.ai.router import AIRouters
 from findback_backend.ai.tasks.describe_photo import describe_photo
 from findback_backend.ai.tasks.sensitive_check import check_photo
 from findback_backend.domain.actor import Actor
-from findback_backend.imaging.decode import InvalidImageError, decode_photo
-from findback_backend.imaging.detectors import suggest_regions
+from findback_backend.imaging.decode import (
+    DETAIL_DIMENSION,
+    MAX_DIMENSION,
+    InvalidImageError,
+    decode_photo,
+)
+from findback_backend.imaging.detectors import RegionKind, same_region, suggest_regions
 from findback_backend.imaging.export import ThumbnailTooLargeError, export_jpeg
 from findback_backend.imaging.redact import Box, RegionOutsideImageError, blur_regions
 from findback_backend.policies.decision import DenyReason
@@ -55,7 +60,7 @@ from findback_contracts.photos import (
     PhotoRedactRequest,
     PhotoRedactResponse,
     PhotoRegion,
-    Region,
+    SuggestedRegion,
 )
 
 REVIEW_ADVICE: Final = (
@@ -74,10 +79,11 @@ class PreparedPhoto:
     """The image work of a check, done before the AI call."""
 
     image: Image.Image
-    regions: list[Box]
+    regions: list[tuple[RegionKind, Box]]
     inspection: Inspection
 
 
+OBJECT_OVERLAP: Final = 0.5  # a "card" this close to a detected object is that object
 FOCUS_MARGIN: Final = 0.15  # context kept around the chosen object, per side
 FOCUS_MIN_PIXELS: Final = 24  # a smaller crop says nothing; the whole thumbnail is used
 
@@ -108,23 +114,46 @@ def _refused(rule: str, code: ErrorCode) -> ServiceError:
     return ServiceError(DenyReason.INVALID_REQUEST, rule, code)
 
 
-def _decoded(photo: bytes, rule: str) -> Image.Image:
+def _decoded(photo: bytes, rule: str, limit: int = MAX_DIMENSION) -> Image.Image:
     try:
-        return decode_photo(photo)
+        return decode_photo(photo, limit)
     except InvalidImageError:
         raise _refused(rule, ErrorCode.INVALID_IMAGE) from None
 
 
-def person_regions(inspection: Inspection, width: int, height: int) -> list[Box]:
-    """Person boxes as pixel rectangles of the resized image, for blur suggestions."""
+def pixel_boxes(boxes: Iterable[DetectionBox], width: int, height: int) -> list[Box]:
+    """Fractional boxes as pixel rectangles of the resized image, never empty or outside."""
     found: list[Box] = []
-    for box in inspection.people:
+    for box in boxes:
         x, y = int(box.x * width), int(box.y * height)
         right = min(width, max(x + 1, round((box.x + box.width) * width)))
         bottom = min(height, max(y + 1, round((box.y + box.height) * height)))
         if x < width and y < height:
             found.append(Box(x, y, right - x, bottom - y))
     return found
+
+
+def person_regions(inspection: Inspection, width: int, height: int) -> list[Box]:
+    """Person boxes as pixel rectangles of the resized image, for blur suggestions."""
+    return pixel_boxes(inspection.people, width, height)
+
+
+def blur_suggestions(image: Image.Image, inspection: Inspection) -> list[tuple[RegionKind, Box]]:
+    """Areas the user may want to blur, people first.
+
+    A laptop, a book or a phone is card-shaped too: a "card" that is the same rectangle as a
+    detected object is that object, so it is not suggested.
+    """
+    width, height = image.size
+    objects = pixel_boxes((found.box for found in inspection.result.objects), width, height)
+    suggestions: list[tuple[RegionKind, Box]] = [
+        ("person", box) for box in person_regions(inspection, width, height)
+    ]
+    for kind, box in suggest_regions(image):
+        if kind == "card" and any(same_region(box, found, OBJECT_OVERLAP) for found in objects):
+            continue
+        suggestions.append((kind, box))
+    return suggestions[:PHOTO_REGIONS_MAX]
 
 
 def _boxes(regions: Sequence[PhotoRegion]) -> list[Box]:
@@ -151,10 +180,11 @@ class PhotoService:
     def prepare(self, photo: bytes) -> PreparedPhoto:
         """The CPU-bound part of ``check``, so that an image job never waits for an AI."""
         image = _decoded(photo, "photos.check.valid_image")
-        inspection = self._detector.inspect(image)
-        people = person_regions(inspection, image.width, image.height)
-        regions = people + suggest_regions(image)  # at most ten people come first
-        return PreparedPhoto(image, regions[:PHOTO_REGIONS_MAX], inspection)
+        # The detector gets its own sharper copy: boxes are fractions, so they fit both.
+        inspection = self._detector.inspect(
+            _decoded(photo, "photos.check.valid_image", DETAIL_DIMENSION)
+        )
+        return PreparedPhoto(image, blur_suggestions(image, inspection), inspection)
 
     def check(self, actor: Actor, photo: bytes, prepared: PreparedPhoto) -> PhotoCheckResponse:
         """``POST /photos/check``. ``prepared`` is ``prepare(photo)``."""
@@ -174,7 +204,9 @@ class PhotoService:
             height=image.height,
             detected_items=list(found.detected_items) if found else [],
             advice=advice,
-            suggested_regions=[Region(**box._asdict()) for box in prepared.regions],
+            suggested_regions=[
+                SuggestedRegion(kind=kind, **box._asdict()) for kind, box in prepared.regions
+            ],
             source=found.source if found else None,
             model=found.model if found else None,
             latency_ms=found.latency_ms if found else None,
@@ -193,13 +225,14 @@ class PhotoService:
         label: str | None = None
         hint: ItemCategory | None = None
         if focus is not None:
-            try:
-                hint = category_hint(focus.label)  # only this detector's own labels
-            except KeyError:
-                raise _refused("photos.describe.focus_label", ErrorCode.VALIDATION_FAILED) from None
-            if focus.label == PERSON_LABEL:
-                raise _refused("photos.describe.focus_label", ErrorCode.VALIDATION_FAILED)
             label = focus.label
+            if label is not None:  # None: a box the user drew
+                try:
+                    hint = category_hint(label)  # only this detector's own labels
+                except KeyError:
+                    label = PERSON_LABEL  # refused below, like a person
+                if label == PERSON_LABEL:
+                    raise _refused("photos.describe.focus_label", ErrorCode.VALIDATION_FAILED)
             jpeg = focused(jpeg, focus.box)
         try:
             return describe_photo(
@@ -207,6 +240,7 @@ class PhotoService:
                 jpeg,
                 cloud_consent=request.cloud_consent,
                 focus_label=label,
+                cropped=focus is not None,
                 category_hint=hint,
             )
         except AIUnavailableError:

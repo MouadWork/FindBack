@@ -31,6 +31,7 @@ from findback_backend.services.reports import ReportService
 from findback_backend.services.safety import SafetyService
 from findback_backend.services.search import SearchService
 from findback_backend.settings import Environment
+from findback_contracts.ai import AiFeaturesResponse
 from tests._factories import settings_for
 from tests.fakes.actors import CLIENT_HEADERS, FakeVerifier, auth_headers
 from tests.fakes.clock import FakeClock
@@ -71,6 +72,9 @@ class TicketServices:
 
     def _unused(self) -> Any:
         raise AssertionError("not used by logout")
+
+    def ai_features(self) -> AiFeaturesResponse:
+        return self._unused()  # type: ignore[no-any-return]
 
     @property
     def items(self) -> ItemService:

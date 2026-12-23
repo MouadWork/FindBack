@@ -17,6 +17,7 @@ from findback_backend.api.routers import (
     ai,
     auth,
     auth_dev,
+    auth_email,
     chats,
     claims,
     diagnostics,
@@ -84,7 +85,12 @@ ROUTER_SPECS: tuple[RouterSpec, ...] = (
             {("POST", "/items/{item_id}/matches"), ("GET", "/items/{item_id}/matches/simple")}
         ),
     ),
-    RouterSpec(name="ai", router=ai.router, environments=ALL_ENVIRONMENTS),
+    RouterSpec(
+        name="ai",
+        router=ai.router,
+        environments=ALL_ENVIRONMENTS,
+        public_routes=frozenset({("GET", "/ai/features")}),
+    ),
     RouterSpec(name="reports", router=reports.router, environments=ALL_ENVIRONMENTS),
     # Google sign-in (section 5.1): public browser navigations, in every environment
     # (D7-6); without an OAuth client (dev) they answer 503 oauth_unavailable.
@@ -100,6 +106,15 @@ ROUTER_SPECS: tuple[RouterSpec, ...] = (
                 # Public, but only with a valid ticket (section 7.1: "P + ticket").
                 ("GET", "/auth/logout/complete"),
             }
+        ),
+    ),
+    # Email and password accounts (Firebase Authentication), in every environment.
+    RouterSpec(
+        name="auth_email",
+        router=auth_email.router,
+        environments=ALL_ENVIRONMENTS,
+        public_routes=frozenset(
+            (method, path) for path in auth_email.EMAIL_PATHS for method in ("GET", "POST")
         ),
     ),
     # Fake sign-in (section 5.5): never mounted in prod, so the route does not exist there.

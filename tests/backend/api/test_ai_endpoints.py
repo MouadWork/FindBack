@@ -199,7 +199,7 @@ def test_search_query_limits() -> None:
 # --- Ownership questions ------------------------------------------------------------------
 
 
-def test_ownership_questions_are_local_with_static_templates_as_fallback() -> None:
+def test_ownership_questions_stay_local_with_static_templates_as_fallback() -> None:
     local, cloud = FakeLocal({"questions": ["What is inside?"]}), FakeCloud()
     api = Api(local, cloud)
     body = {"title": "Blue bag", "description": "Found in the library"}
@@ -213,6 +213,17 @@ def test_ownership_questions_are_local_with_static_templates_as_fallback() -> No
         assert fallback["source"] is None
     assert cloud.requests == []
     assert code(api.post(QUESTIONS, body)) == (401, "unauthenticated")
+
+
+def test_ownership_questions_go_to_the_cloud_only_with_consent() -> None:
+    cloud = FakeCloud({"questions": ["Which sticker is on it?"]})
+    api = Api(FakeLocal(DOWN), cloud)
+    body = {"title": "Blue bag", "description": "Found in the library"}
+    assert api.post(QUESTIONS, body, FINDER).json()["source"] is None
+    assert cloud.requests == []
+    answer = api.post(QUESTIONS, body | {"cloudConsent": True}, FINDER).json()
+    assert (answer["questions"], answer["source"]) == (["Which sticker is on it?"], "CLOUD_GEMINI")
+    assert len(cloud.requests) == 1
 
 
 def test_a_secret_cannot_even_be_sent_to_ownership_questions() -> None:
@@ -372,10 +383,38 @@ def test_scam_check_reads_only_the_other_persons_latest_messages(store: Store) -
 
 @pytest.mark.parametrize("answer", [DOWN, "nonsense", {"reasons": []}, {"isSuspicious": "no"}])
 def test_an_unchecked_chat_is_never_called_safe(store: Store, answer: Any) -> None:
-    del store
+    store.messages = [message(CLAIMANT.uid, "hello, is it still there?")]
     body = Api(FakeLocal(answer), FakeCloud()).post(SCAM, actor=FINDER).json()
     assert (body["riskLevel"], body["source"], body["isSuspicious"]) == (None, None, False)
     assert body["advice"] == STATIC_CHAT_SAFETY_TIPS[0]
+
+
+def test_a_known_warning_sign_is_reported_without_any_ai(store: Store) -> None:
+    store.messages = [message(CLAIMANT.uid, "Send me 20 euros first and I bring it")]
+    body = Api().post(SCAM, actor=FINDER).json()
+    assert (body["riskLevel"], body["isSuspicious"], body["source"]) == ("warning", True, None)
+    assert body["reasons"] == ["Asks for money, a fee or a deposit"]
+    # An AI answer cannot take the warning back: the messages may be written to mislead it.
+    calm = FakeLocal({"isSuspicious": False, "reasons": []})
+    assert Api(calm).post(SCAM, actor=FINDER).json()["riskLevel"] == "warning"
+
+
+def test_the_cloud_reads_a_chat_only_with_consent_and_without_contact_details(
+    store: Store,
+) -> None:
+    store.messages = [message(CLAIMANT.uid, "Write to a.b@example.com or 0612345678")]
+    cloud = FakeCloud({"isSuspicious": False, "reasons": []})
+    api = Api(FakeLocal(DOWN), cloud)
+    api.post(SCAM, actor=FINDER)
+    api.post(SCAM, {"cloudConsent": False}, FINDER)
+    assert cloud.requests == []
+    api.post(SCAM, {"cloudConsent": True}, FINDER)
+    (request,) = cloud.requests
+    sent = text_of(request)
+    assert "[email]" in sent
+    assert "[number]" in sent
+    for private in ("a.b@example.com", "0612345678", FINDER.uid, CLAIMANT.uid):
+        assert private not in sent
 
 
 def test_no_message_from_the_other_person_means_no_ai_call(store: Store) -> None:
@@ -732,12 +771,36 @@ def test_without_the_sdk_the_app_starts_with_cloud_ai_off(
     assert (app.clients, app.models.calls) == ([], [])
 
 
-def test_local_only_tasks_never_reach_a_configured_gemini(
+def test_a_chat_never_reaches_a_configured_gemini_without_consent(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    del store
+    store.messages = [message(CLAIMANT.uid, "hello, is it still there?")]
     app = GeminiApp(monkeypatch)
     app.models.reply = gemini_answer({"isSuspicious": True, "reasons": ["x"]})
     body = app.post(SCAM, actor=FINDER).json()
     assert (body["riskLevel"], body["source"]) == (None, None)  # static tips, no AI
     assert app.models.calls == []
+
+
+# --- GET /ai/features -------------------------------------------------------------------
+
+
+def features(app: Api | GeminiApp) -> dict[str, Any]:
+    response = app.client.get("/api/v1/ai/features")
+    assert response.status_code == 200
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def test_the_features_say_what_works_and_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
+    nothing = {
+        "serverTextAi": False,
+        "serverPhotoAi": False,
+        "cloudAi": False,
+        "cloudLimitReached": False,
+        "detection": False,
+    }
+    assert features(Api()) == nothing
+    app = GeminiApp(monkeypatch)
+    assert features(app) == nothing | {"cloudAi": True}
+    assert app.models.calls == []  # asking never runs an AI

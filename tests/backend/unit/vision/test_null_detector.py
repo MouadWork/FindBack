@@ -71,9 +71,10 @@ def test_detection_is_off_by_default() -> None:
     assert configured.detector_enabled is False
     assert configured.detector_model_path is None
     assert configured.detector_model_sha256 is None
-    assert configured.detector_min_confidence == 0.35
-    assert configured.detector_max_detections == 10
+    assert configured.detector_min_confidence == 0.3
+    assert configured.detector_max_detections == 25
     assert configured.detector_input_size == 416
+    assert configured.detector_tiles == 2
 
 
 @pytest.mark.usefixtures("emulator_env")
@@ -112,7 +113,9 @@ def test_enabling_detection_requires_a_pinned_model(missing: dict[str, str]) -> 
         {"detector_min_confidence": 1.01},
         {"detector_min_confidence": float("nan")},
         {"detector_max_detections": 0},
-        {"detector_max_detections": 11},
+        {"detector_max_detections": 26},
+        {"detector_tiles": 0},
+        {"detector_tiles": 4},
         {"detector_input_size": 0},
         {"detector_input_size": 288},
         {"detector_input_size": 600},

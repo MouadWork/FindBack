@@ -30,6 +30,12 @@ class Region(ReadModel):
     height: int
 
 
+class SuggestedRegion(Region):
+    """An area the server suggests to blur, and why. Advice only: nothing is blurred by it."""
+
+    kind: Literal["person", "face", "code", "card"] | None = None
+
+
 class PhotoCheckResponse(AIResult):
     """``POST /photos/check``. Suggested regions are advisory only.
 
@@ -46,7 +52,7 @@ class PhotoCheckResponse(AIResult):
     height: int
     detected_items: list[str] = Field(default_factory=list)
     advice: str = ""
-    suggested_regions: list[Region] = Field(default_factory=list)
+    suggested_regions: list[SuggestedRegion] = Field(default_factory=list)
     detection: DetectionResult = UNAVAILABLE
 
 

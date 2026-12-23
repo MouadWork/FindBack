@@ -22,7 +22,7 @@ from findback_contracts.enums import InferenceSource, ItemType
 
 LIKELIHOOD_MAX: Final = 10
 INSTRUCTIONS: Final = (
-    "Someone lost an object and someone else found an object on a campus. Read both short "
+    "Someone lost an object and someone else found an object. Read both short "
     "notes. Rate from 0 to 10 how likely it is that they are the same physical object. 0 "
     "means clearly different kinds of object or a contradicting colour or brand. 10 means "
     "the same kind of object with matching colour and distinctive details. Different "

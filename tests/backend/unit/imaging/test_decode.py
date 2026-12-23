@@ -80,7 +80,7 @@ def test_pixel_cap_is_checked_before_decoding() -> None:
 
 
 def test_running_out_of_memory_is_not_called_a_bad_image(monkeypatch: pytest.MonkeyPatch) -> None:
-    def no_memory(_data: bytes) -> Image.Image:
+    def no_memory(_data: bytes, _limit: int) -> Image.Image:
         raise MemoryError
 
     monkeypatch.setattr(decode, "_decode", no_memory)

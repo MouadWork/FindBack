@@ -144,7 +144,9 @@ def test_services_never_build_or_load_a_detector_themselves() -> None:
     for name in ("items.py", "photos.py"):
         path = SRC / "findback_backend" / "services" / name
         vision = {m for m in _imports(path) if m.startswith("findback_backend.vision")}
-        assert vision <= {"findback_backend.vision.base", "findback_backend.vision.null"}, name
+        # ``labels`` is the fixed table of label names; it opens no file and no model.
+        allowed = {f"findback_backend.vision.{part}" for part in ("base", "null", "labels")}
+        assert vision <= allowed, name
         source = path.read_text(encoding="utf-8")
         assert "build_detector" not in source
         assert "load_onnx" not in source
@@ -188,6 +190,11 @@ def _all_subclasses(base: type[BaseModel]) -> set[type[BaseModel]]:
     return found
 
 
+# The box the user chose or drew: it only says which part of the approved thumbnail the
+# photo AI may look at. It is never stored and never becomes a detection.
+USER_CHOSEN_BOX = ("DescribeFocus", "box", DetectionBox)
+
+
 def test_no_request_model_accepts_a_detection() -> None:
     """A client can never send detections: no write model has a field holding one."""
     for info in pkgutil.iter_modules(findback_contracts.__path__, "findback_contracts."):
@@ -196,6 +203,8 @@ def test_no_request_model_accepts_a_detection() -> None:
     assert len(writers) > 10
     for model in writers:
         for name, field in model.model_fields.items():
+            if (model.__name__, name, field.annotation) == USER_CHOSEN_BOX:
+                continue
             assert not _mentions(field.annotation, DETECTION_MODELS), f"{model.__name__}.{name}"
 
 

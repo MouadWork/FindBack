@@ -325,16 +325,18 @@ def backpack_net(_: bytes) -> FakeNet:
 
 
 def test_the_tool_reports_what_it_measured(workspace: dict[str, Path]) -> None:
-    report = evaluate_detector.evaluate(argv(workspace), loader=backpack_net)
+    # One look: the fake network would give the same answer again for each part of the photo.
+    report = evaluate_detector.evaluate([*argv(workspace), "--tiles", "1"], loader=backpack_net)
     results = report["results"]
     assert (results["truePositives"], results["precision"], results["recall"]) == (1, 1.0, 1.0)
     assert results["categoryAccuracy"] == 1.0
     assert report["model"] == {"file": "yolox_tiny.onnx", "sha256": argv(workspace)[3].lower()}
     assert len(report["dataset"]["sha256"]) == 64
     assert report["settings"] == {
-        "minConfidence": 0.35,
-        "maxDetections": 10,
+        "minConfidence": 0.3,
+        "maxDetections": 25,
         "inputSize": 416,
+        "tiles": 1,
         "iouThreshold": 0.5,
     }
     assert set(report["environment"]) == {"python", "opencv", "machine"}

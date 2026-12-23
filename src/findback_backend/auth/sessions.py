@@ -89,6 +89,10 @@ class SessionRejectedError(Exception):
     """Firebase Auth refused the token. Maps to 401 (or a failed sign-in)."""
 
 
+class TooManyAttemptsError(SessionRejectedError):
+    """Firebase refuses more attempts for this account for a while."""
+
+
 class RecentLoginRequiredError(SessionRejectedError):
     """The sign-in is too old to start a session (section 5.1: ``recent_login_required``)."""
 
@@ -344,7 +348,10 @@ class SessionIssuer:
         self._clock: Clock = clock if clock is not None else SystemClock()
 
     def sign_in_with_google(self, google_id_token: str) -> IssuedSession:
-        firebase_id_token = self._identity.sign_in_with_google(google_id_token)
+        return self.start(self._identity.sign_in_with_google(google_id_token))
+
+    def start(self, firebase_id_token: str) -> IssuedSession:
+        """Steps 5 and 6 for a Firebase ID token that Firebase has just issued to us."""
         claims = self._auth.verify_id_token(firebase_id_token)
         now_ms = self._clock.now_ms()
         problem = claims_problem(claims, now_ms)
