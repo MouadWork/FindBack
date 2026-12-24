@@ -44,6 +44,21 @@ def test_the_signing_key_is_generated_by_the_host() -> None:
     assert source == "generateValue: true"
 
 
+def test_the_guide_sets_the_same_values_by_hand_as_the_blueprint() -> None:
+    block = re.search(r"```dotenv\n(.*?)```", GUIDE, re.DOTALL)
+    assert block is not None
+    by_hand = dict(line.strip().split("=", 1) for line in block[1].strip().splitlines())
+    blueprint = blueprint_entries()
+    assert by_hand.keys() == blueprint.keys() - {"FINDBACK_GEMINI_API_KEY"}  # optional
+    fixed = {
+        name: source.removeprefix("value: ").strip('"')
+        for name, source in blueprint.items()
+        if source.startswith("value: ")
+    }
+    assert fixed
+    assert fixed.items() <= by_hand.items()
+
+
 @pytest.mark.parametrize("text", [BLUEPRINT, DOCKERFILE, START, GUIDE])
 def test_only_settings_that_exist_are_named(text: str) -> None:
     named = set(re.findall(r"\bFINDBACK_[A-Z0-9_]*[A-Z0-9]\b", text))

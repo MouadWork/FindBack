@@ -217,9 +217,9 @@ are in [docs/model_card.md](docs/model_card.md) and
 
 ## Deployment
 
-The repository contains a [Dockerfile](Dockerfile) (nginx, API and website in one container) and a
-[Render Blueprint](render.yaml) for a free web service. **[docs/deployment.md](docs/deployment.md)**
-is the step-by-step guide, with every setting, the health checks and what to expect on a free plan.
+The repository contains a [Dockerfile](Dockerfile) (nginx, API and website in one container) that
+runs as a free web service on Render. **[docs/deployment.md](docs/deployment.md)** is the
+step-by-step guide, with every setting, the health checks and what to expect on a free plan.
 
 GitHub stores the code. It does not run the app, and GitHub Pages cannot.
 

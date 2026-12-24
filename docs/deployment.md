@@ -26,6 +26,8 @@ Browser ── https ──> Render (free web service, one container)
 | **Render, free web service, Docker** | Chosen. One host name for the API and the pages (the session cookie requires it), WebSockets, secret files, no payment for this plan. |
 | Streamlit Community Cloud | Not suitable: it runs a Streamlit script only, so the API cannot be on the same address and the session cookie would not reach it. |
 | Hugging Face Spaces | Docker Spaces needed a paid plan when checked in December 2026. |
+| Koyeb | Has a small free service, but asks for a payment card first (December 2026). |
+| Back4App Containers | Free without a card, but with 256 MB of memory. FindBack needs up to 477 MB. |
 | GitHub Pages, Firebase Hosting | Static files only. They cannot run Python. |
 | Firebase Cloud Functions, Cloud Run | Need the Blaze plan, which has billing enabled. |
 | Any own server with Docker | Works with the same image. Set `FINDBACK_PUBLIC_URL` and put HTTPS in front. |
@@ -80,15 +82,34 @@ search, the chat safety check and "Compare details" use fixed rules instead.
 
 ## 4. Deploy on Render
 
-1. Push the repository to GitHub and sign in to [Render](https://render.com/) with GitHub.
-2. **New > Blueprint**, choose the repository. Render reads [render.yaml](../render.yaml).
-3. Enter the values it asks for: `FINDBACK_FIREBASE_PROJECT_ID`,
-   `FINDBACK_FIREBASE_WEB_API_KEY`, and `FINDBACK_GEMINI_API_KEY` (or leave it empty).
-4. In the service, **Environment > Secret Files**: add a file named exactly `firebase-service-account.json` and
-   paste the content of the service account key. The first start fails until it is there.
-5. **Manual Deploy > Deploy latest commit.** The address is `https://<name>.onrender.com`.
+Create the service by hand. Render's [tutorial](https://render.com/docs/your-first-deploy) says
+that this needs no payment.
 
-Check that the plan says **Free** before confirming. FindBack needs no paid option.
+1. In the [Render dashboard](https://dashboard.render.com/): **New > Web Service > Public Git
+   Repository**. Enter the address of the repository and choose **Connect**.
+2. **Language:** Docker. **Branch:** `main`. **Compute:** **Free**.
+3. **Environment variables > Import from .env:** paste this block and replace the first three values.
+
+   ```dotenv
+   FINDBACK_FIREBASE_PROJECT_ID=your-project-id
+   FINDBACK_FIREBASE_WEB_API_KEY=your-web-api-key
+   FINDBACK_TOKEN_SIGNING_KEY=a-random-key
+   GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/firebase-service-account.json
+   FINDBACK_GEMINI_DAILY_CAP=200
+   FINDBACK_DETECTOR_TILES=1
+   ```
+
+   This prints a random key: `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+   For cloud AI, also add `FINDBACK_GEMINI_API_KEY`.
+4. **Advanced > Secret Files:** add a file named exactly `firebase-service-account.json` and paste
+   the content of the service account key. Without it the start fails.
+5. **Advanced > Health Check Path:** `/api/v1/health`.
+6. Deploy. The address is `https://<name>.onrender.com`. For a later version of the code, choose
+   **Manual Deploy > Deploy latest commit**.
+
+[render.yaml](../render.yaml) holds the same settings as a Render Blueprint. That way is shorter,
+but it asked for a payment card when it was tried on 2026-12-24, although its only service is on
+the free plan. FindBack needs no paid option: if Render asks for a card, cancel.
 
 ### Settings
 
@@ -135,8 +156,9 @@ Measured locally with the same image (512 MB of memory, throwaway keys), not on 
 | Object detection, one look | 1.4 CPU-seconds, so about 14 s with Render's 0.1 CPU (calculated) |
 | Object detection, 2 x 2 parts | 16 to 17 s with half a CPU, so about 80 s with 0.1 (calculated); off in the Blueprint |
 
-- **The service sleeps** after 15 minutes without visitors, and the next visitor waits about a
-  minute. Open the site shortly before a demonstration.
+- **The service sleeps** after 15 minutes without visitors. Render needs about a minute to wake it,
+  and FindBack's own start comes on top: up to about 3.5 minutes with 0.1 CPU (calculated from the
+  table). Open the site well before a demonstration.
 - **It is small.** It suits a demonstration and a handful of visitors at a time. Memory is
   close to the limit when two people check photos at once.
 - **Quotas.** Render: 750 hours a month. Firestore on Spark: 50,000 reads and 20,000 writes a
