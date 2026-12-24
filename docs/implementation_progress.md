@@ -4,10 +4,11 @@ Tracks the "full project completion directive" batch by batch: what is done, wit
 what remains, what is blocked and the exact next task. Statements follow the project rule:
 nothing is called done, tested or verified without a run that shows it.
 
-- **Last updated:** 2026-12-23 (section 3g)
-- **Branch:** `phase-11`. PR #1 was merged into `main` before 2026-12-23. Base commit `203f593`.
-- **State of this work:** sections 3a to 3f are pushed and merged. Section 3g is the final pass on
-  `phase-11`. Statements in older sections describe the day they were written.
+- **Last updated:** 2026-12-24 (section 3g)
+- **Branch:** everything is on `main`. PR #1 was merged on 2026-12-22; section 3g followed from
+  `phase-11` on 2026-12-24 as a fast-forward. Base commit `203f593`.
+- **State of this work:** section 3g is the final pass. Statements in older sections describe the
+  day they were written.
 
 ## 1. Batches
 

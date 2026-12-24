@@ -103,4 +103,4 @@ Enabling Gemini needs an API key and approval of the provider terms (privacy Q3)
 ## Commits and pushes
 
 - **Pushes:** each push to `origin` needs the owner's approval. The seven completion-directive commits were pushed on 2026-12-17 with approval.
-- **PR #1:** stays open and unmerged.
+- **PR #1:** merged into `main` on 2026-12-22. The final pass followed on 2026-12-24, at the owner's request.
