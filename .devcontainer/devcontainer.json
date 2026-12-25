@@ -1,0 +1,18 @@
+// "Open in GitHub Codespaces": FindBack with demo posts in the visitor's browser.
+// Nothing here uses the owners' Firebase project or any key. See demo/README.md.
+{
+    "name": "FindBack demo",
+    "build": { "dockerfile": "../demo/Dockerfile", "context": ".." },
+    "remoteUser": "findback",
+    "hostRequirements": { "cpus": 2, "memory": "8gb" },
+    "postAttachCommand": "bash /app/demo/start.sh --detach",
+    "forwardPorts": [8600],
+    "portsAttributes": { "8600": { "label": "FindBack", "onAutoForward": "openBrowser" } },
+    "otherPortsAttributes": { "onAutoForward": "ignore" },
+    "secrets": {
+        "FINDBACK_GEMINI_API_KEY": {
+            "description": "Optional: your own free Gemini key turns on the cloud AI. Everything else works without it.",
+            "documentationUrl": "https://aistudio.google.com/apikey"
+        }
+    }
+}

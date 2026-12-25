@@ -15,7 +15,13 @@ from findback_frontend.session import (
     session_refused,
 )
 from findback_frontend.ui import icons
-from findback_frontend.ui.components import footer, leave_for, register_button, sign_in_button
+from findback_frontend.ui.components import (
+    DEMO_MARKER,
+    footer,
+    leave_for,
+    register_button,
+    sign_in_button,
+)
 from findback_frontend.ui.theme import apply_theme
 from findback_frontend.views.notifications import BADGE_SECONDS, sidebar_badge
 
@@ -82,7 +88,7 @@ def account_box() -> None:
                 register_button(width="stretch")
             return
         st.session_state[ACCOUNT_NAME_STATE] = me.display_name
-        initial = escape(me.display_name.strip()[:1].upper() or "?")
+        initial = escape(me.display_name.removeprefix(DEMO_MARKER).strip()[:1].upper() or "?")
         st.html(
             f'<div class="fb-me"><div class="fb-avatar">{initial}</div><div>'
             f"<small>Signed in as</small><b>{escape(me.display_name)}</b></div></div>"

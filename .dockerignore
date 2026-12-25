@@ -6,5 +6,11 @@
 !.streamlit/config.toml
 !deploy
 !scripts/fetch_detector_model.py
+# For demo/Dockerfile only; ../Dockerfile copies none of these.
+!demo
+!scripts/seed_demo_data.py
+!firebase.json
+!firestore.rules
+!firestore.indexes.json
 **/__pycache__
 **/*.pyc

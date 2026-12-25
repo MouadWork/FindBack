@@ -64,6 +64,15 @@ def test_loopback_addresses_are_accepted(url: str) -> None:
     assert seed.check_api_url(url) == url.rstrip("/")
 
 
+def test_behind_a_proxy_the_sign_in_names_the_public_address() -> None:
+    api = FakeApi()
+    seed.Seeder("http://localhost:8000", api, "https://demo.example").seed(TODAY)
+    logins = [call for call in api.calls if call[1].endswith("/auth/dev/login")]
+    assert {(call[1].split("/api/")[0], call[2]["Origin"]) for call in logins} == {
+        ("http://localhost:8000", "https://demo.example")
+    }
+
+
 def test_seeding_creates_every_labelled_item_through_the_api() -> None:
     api = FakeApi()
     assert seed.Seeder("http://localhost:8000", api).seed(TODAY) == len(seed.ITEMS)

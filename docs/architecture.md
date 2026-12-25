@@ -262,6 +262,15 @@ FindBack-Python/
 
 Startup checks in `settings.py` refuse any mixed configuration, for example emulator variables together with a production project. Tests prove that each mismatch causes a refusal.
 
+**`preview` (added 2026-12-25, owner's request).** The real Firebase project, with the site on this computer only. It follows the `prod` column, with these differences:
+- both public addresses must be **loopback** addresses (`http://localhost` by default), and the frontend refuses a backend that is not;
+- the cookie is `findback_session`, not `Secure`, because it never crosses a network;
+- the signing key is optional and random per process if unset.
+
+`scripts/run_backend.ps1 -FirebaseKeyFile <file>` starts it. `scripts/run_frontend.ps1` follows the backend that is running.
+
+**`demo/` (added 2026-12-25).** A separate container that runs the `dev` profile with its emulators behind one address, for visitors who want to try FindBack in GitHub Codespaces or Docker. It holds no key and is never deployed as the public site. Codespaces replaces the browser's `Origin` with `localhost`; `demo/origin.conf.template` translates it back to the visitor's address before the Origin check. The `Referer` check still refuses other sites.
+
 ---
 
 ## 5. Authentication and authorization flows

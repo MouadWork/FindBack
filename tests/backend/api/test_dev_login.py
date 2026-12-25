@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from findback_backend.api.middleware import OriginGuardMiddleware
+from findback_backend.api.routers.auth_dev import DEMO_PEOPLE
 from findback_backend.auth.sessions import (
     AuthUnavailableError,
     RecentLoginRequiredError,
@@ -23,6 +24,7 @@ from findback_backend.auth.sessions import (
 )
 from findback_backend.main import create_app
 from findback_backend.settings import AUTH_EMULATOR_VAR, Environment
+from scripts.seed_demo_data import ACCOUNTS
 from tests._factories import settings_for
 from tests.fakes.actors import FakeVerifier
 from tests.fakes.clock import FakeClock
@@ -110,6 +112,16 @@ def test_the_page_is_branded_and_says_it_is_a_development_sign_in(client: TestCl
     for request in ("<script", "<img", "<link", "@import", "url(", "src="):
         assert request not in page
     assert 'name="viewport"' in page
+
+
+def test_the_demo_people_of_the_seed_script_need_one_click(client: TestClient) -> None:
+    assert [(person.name, person.email) for person in ACCOUNTS] == list(DEMO_PEOPLE)
+    page = client.get(LOGIN).text
+    for name, email in DEMO_PEOPLE:
+        assert f'name="display_name" value="{name}"' in page
+        response = post(client, {"display_name": name, "email": email})
+        assert response.status_code == 303
+        assert "findback_session=" in response.headers["set-cookie"]
 
 
 def test_an_error_is_shown_in_the_styled_alert(client: TestClient) -> None:

@@ -1,6 +1,6 @@
 """Fill the LOCAL demo backend with clearly labelled demonstration items.
 
-    python scripts/seed_demo_data.py [--api http://localhost:8000]
+    python scripts/seed_demo_data.py [--api http://localhost:8000] [--origin PUBLIC_ADDRESS]
 
 Safety:
 * The API address must be loopback (localhost, 127.0.0.1 or ::1) over plain http.
@@ -106,9 +106,10 @@ ACCOUNTS: Final = (
 ITEMS: Final = (
     DemoItem(0, "lost", "Black wireless earbuds", "electronics", "Black",
              "Main library, 2nd floor", 1, "Small black charging case with a scratch on the lid. "
-             "Lost near the quiet study tables.", questions=("What is engraved inside the case?",)),
+             "Lost near the quiet study tables."),
     DemoItem(1, "found", "Wireless earbuds in a black case", "electronics", "Black",
-             "Main library", 0, "Found on a desk on the second floor. Handed in to the help desk."),
+             "Main library", 0, "Found on a desk on the second floor. Handed in to the help desk.",
+             questions=("What does the case look like up close?",)),
     DemoItem(0, "lost", "Blue water bottle", "other", "Blue", "Sports centre", 3,
              "Steel bottle, 750 ml, with a sticker of a mountain."),
     DemoItem(1, "found", "Set of keys with a red keyring", "keys", "Silver",
@@ -144,9 +145,10 @@ def check_api_url(value: str) -> str:
 
 
 class Seeder:
-    def __init__(self, api_url: str, send: Send = http_send) -> None:
+    def __init__(self, api_url: str, send: Send = http_send, origin: str | None = None) -> None:
         self._base = api_url + API_PREFIX
-        self._origin = api_url
+        # The address the backend knows itself by; another one behind a proxy (demo/start.sh).
+        self._origin = origin or api_url
         self._send = send
 
     def sign_in(self, account: DemoAccount) -> str:
@@ -210,9 +212,11 @@ class Seeder:
 def main(argv: Sequence[str] | None = None, send: Send = http_send) -> int:
     parser = argparse.ArgumentParser(description="Seed the LOCAL demo backend.")
     parser.add_argument("--api", default="http://localhost:8000")
+    parser.add_argument("--origin", help="FINDBACK_BACKEND_PUBLIC_URL, if it is not --api")
     args = parser.parse_args(argv)
     try:
-        count = Seeder(check_api_url(args.api), send).seed(datetime.date.today())
+        seeder = Seeder(check_api_url(args.api), send, args.origin)
+        count = seeder.seed(datetime.date.today())
     except SeedError as error:
         print(f"Refused: {error}", file=sys.stderr)
         return 1

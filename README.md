@@ -18,8 +18,23 @@ It is written in Python: a **Streamlit** website on top of a **FastAPI** backend
 
 The posts in the pictures are demo data.
 
+## Try it now
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/MouadWork/FindBack?quickstart=1)
+
+FindBack starts in your browser with demo posts. No key and no registration, only a GitHub account;
+the first start takes several minutes. With Docker instead:
+
+```shell
+docker build -f demo/Dockerfile -t findback-demo .
+docker run --rm -p 8600:8600 findback-demo      # then open http://localhost:8600
+```
+
+**[demo/README.md](demo/README.md)** has a five-minute tour through both sides of a claim.
+
 ## Contents
 
+[Try it now](#try-it-now) ·
 [Features](#features) ·
 [What needs AI](#what-works-without-ai-and-what-needs-it) ·
 [Architecture](#architecture) ·
@@ -142,22 +157,34 @@ Open **http://localhost:8501**. For demo posts, run `scripts\seed_demo_data.py` 
 
 ## Firebase
 
-| | Development | Production |
-|---|---|---|
-| Project | `demo-findback-dev`, on the local emulators | Your own project, free Spark plan |
-| Accounts | Auth emulator, plus a sign-in without password | Email and password; Google if configured |
-| Data | Firestore emulator, in memory | Cloud Firestore |
+| `FINDBACK_ENV` | `dev` (and `test`) | `preview` | `prod` |
+|---|---|---|---|
+| Project | `demo-findback-dev`, on the local emulators | Your own project, free Spark plan | The same |
+| Accounts | Auth emulator, plus a sign-in without password | Email and password; Google if configured | The same |
+| Data | Firestore emulator, in memory | Cloud Firestore | The same |
+| Where the site is | This computer | This computer only | A public HTTPS address |
 
-The two never mix. With `FINDBACK_ENV=prod` the server refuses to start with an emulator address, a
-`demo-` project or a missing setting, and in development it refuses a real project. There is no
-fallback to another database.
+They never mix. With a real project the server refuses to start with an emulator address, a `demo-`
+project or a missing setting, and in development it refuses a real project. There is no fallback to
+another database.
 
-Production needs a Firebase project with **Email/Password** sign-in enabled, its project ID and web
-API key, a service account file on the server, and the rules and indexes of this repository:
+**Your own Firebase project** needs **Email/Password** sign-in turned on (Authentication, Sign-in
+method), a Firestore database, and the rules and indexes of this repository:
 
 ```powershell
 firebase deploy --only firestore --project <your project ID>
 ```
+
+**To use it from your computer,** download a service account key (Project settings, Service accounts),
+keep it outside this folder and give it to nobody. Then, in two windows:
+
+```powershell
+pwsh -NoProfile -File scripts\run_backend.ps1 -FirebaseKeyFile D:\keys\service-account.json
+pwsh -NoProfile -File scripts\run_frontend.ps1
+```
+
+Accounts and posts are then saved in your project and are still there after a restart. For a public
+address, see [Deployment](#deployment).
 
 The [Firestore rules](firestore.rules) refuse every request from a browser. Only the backend reads
 and writes, after checking the session and the access policy.
@@ -223,12 +250,13 @@ step-by-step guide, with every setting, the health checks and what to expect on 
 
 GitHub stores the code. It does not run the app, and GitHub Pages cannot.
 
-| | State on 2026-12-23 |
+| | State on 2026-12-25 |
 |---|---|
 | Offline test suite, on GitHub Actions (Linux) | Passed |
 | Main journeys on the Firebase emulators, in Chrome | Checked |
 | Production container, started locally with 512 MB of memory | Checked, with throwaway keys |
-| Email accounts against a real Firebase project | **Not checked** |
+| A real Firebase project, from the owner's computer | Checked: registration, sign-in, post, claim, chat, hand-over, data kept after a restart, account deletion. Whether the emails arrive is **not checked** |
+| Demo container ([demo/](demo/README.md)) | Checked with Docker and the dev container tool, also behind a stand-in for the Codespaces proxy; in GitHub Codespaces itself **not checked** |
 | Google sign-in by a real person | **Not checked** |
 | Gemini, with a real key | A smart search and photo suggestions worked on the owner's computer (2026-12-23); the other uses are **not checked** |
 | Public website | **Not deployed yet**: it needs the owners' Render and Firebase accounts |
@@ -283,6 +311,7 @@ firebase emulators:exec --only firestore,auth --project demo-findback-test "pyth
 |---|---|
 | `src/findback_frontend/`, `src/findback_backend/`, `src/findback_contracts/` | Website, API, shared models |
 | `deploy/`, `Dockerfile`, `render.yaml` | Production container |
+| `demo/`, `.devcontainer/` | Container with demo posts, for Codespaces or Docker |
 | `scripts/` | Start scripts, demo data, model download |
 | `tests/`, `tests_live/` | Tests; opt-in checks against a real Firebase project |
 | `docs/` | Documentation. [Project history and measurements](docs/project_history.md), [progress](docs/implementation_progress.md) |

@@ -21,6 +21,7 @@ from findback_frontend.presentation import Stats, error_text, stats_of
 from findback_frontend.session import ACCOUNT_NAME_STATE, config, open_api
 from findback_frontend.ui import icons
 from findback_frontend.ui.components import (
+    DEMO_MARKER,
     action_card,
     auth_anchor,
     empty_state,
@@ -126,7 +127,8 @@ def guest_hero() -> None:
 
 def member_hero() -> None:
     name = st.session_state.get(ACCOUNT_NAME_STATE)
-    first = name.split()[0] if isinstance(name, str) and name.split() else ""
+    words = name.removeprefix(DEMO_MARKER).split() if isinstance(name, str) else []
+    first = words[0] if words else ""
     hero(
         f"Welcome back, {first}" if first else "Welcome back",
         "What happened? Report it in about a minute, or look through the open posts.",

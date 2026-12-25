@@ -143,8 +143,8 @@ NEVER_SENT = (
     "address and your account."
 )
 DEMO_LIMITS = (
-    "This is a local demonstration: accounts and posts live in the Firebase emulator on this "
-    "computer and disappear when it stops."
+    "This is a demonstration: accounts and posts live in a Firebase emulator beside this site "
+    "and disappear when it stops."
 )
 # Owner decision Q2, option (c): export and deletion exist (amendment AD1). Shown in
 # every environment.

@@ -198,7 +198,7 @@ def _login(request: Request, status: int = 200, error: str = "", email: str = ""
     demo = ""
     if _settings(request).dev_routes_enabled:
         demo = (
-            '<p class="demo">Trying FindBack on this computer? '
+            '<p class="demo">Just trying FindBack out? '
             f'<a href="{_url(request, "/auth/dev/login")}">Use the quick demo sign-in</a>, '
             "which needs no password.</p>\n"
         )

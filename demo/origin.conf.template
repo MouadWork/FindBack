@@ -1,0 +1,5 @@
+# Used by demo/start.sh only, never on a public site.
+map $http_origin $visitor_origin {
+    default $http_origin;
+    "~^https?://localhost(:[0-9]+)?$" "${PUBLIC_ORIGIN}";
+}

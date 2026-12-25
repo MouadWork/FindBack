@@ -52,7 +52,12 @@ from findback_backend.settings import Settings
 router = APIRouter(prefix="/auth/dev", tags=["auth-dev"], route_class=ApiRoute)
 
 FORM_FIELDS = frozenset({"email", "display_name"})
-
+# One click each, to play both sides of a claim. Their posts come from scripts/seed_demo_data.py,
+# which uses the same names and addresses (a test compares them).
+DEMO_PEOPLE = (
+    ("[Demo] Sara (student)", "sara.demo@example.edu"),
+    ("[Demo] Campus help desk", "helpdesk.demo@example.edu"),
+)
 
 _BODY = (
     """{error}<form method="post" action="{action}">
@@ -63,8 +68,28 @@ _BODY = (
 <button type="submit">"""
     + LOGIN
     + """<span>Sign in</span></button>
-</form>"""
+</form>
+<p class="or">or continue as</p>
+"""
 )
+_PERSON = """<form class="person" method="post" action="{action}">
+<input type="hidden" name="display_name" value="{name}">
+<input type="hidden" name="email" value="{email}">
+<button type="submit">{label}</button>
+</form>
+"""
+
+
+def _demo_people(action: str) -> str:
+    return "".join(
+        _PERSON.format(
+            action=action,
+            name=html.escape(name, quote=True),
+            email=html.escape(email, quote=True),
+            label=html.escape(name.removeprefix("[Demo] ")),
+        )
+        for name, email in DEMO_PEOPLE
+    )
 
 
 def _settings(request: Request) -> Settings:
@@ -92,16 +117,18 @@ def _page(
     request: Request, *, status: int = 200, error: str = "", name: str = "", email: str = ""
 ) -> HTMLResponse:
     home = _settings(request).effective_frontend_origin
+    action = html.escape(request.url.path, quote=True)
     body = render(
         title="Sign in · FindBack (development)",
         heading="Welcome back",
         lead="Sign in to report items, send claims and chat with finders.",
         body=_BODY.format(
-            action=html.escape(request.url.path, quote=True),
+            action=action,
             error=message(error),
             name=html.escape(name, quote=True),
             email=html.escape(email, quote=True),
-        ),
+        )
+        + _demo_people(action),
         home=home + "/",
     )
     return HTMLResponse(

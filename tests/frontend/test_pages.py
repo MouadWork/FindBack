@@ -229,6 +229,14 @@ def test_an_expired_session_sees_the_welcome_page_not_a_dashboard(backend: FakeB
 
 
 @pytest.mark.usefixtures("signed_in")
+def test_a_demo_person_is_greeted_by_name(backend: FakeBackend) -> None:
+    backend.user = "[Demo] Sara (student)"
+    page = html(no_exceptions(app()))
+    assert "Welcome back, Sara" in page
+    assert '<div class="fb-avatar">S</div>' in page
+
+
+@pytest.mark.usefixtures("signed_in")
 def test_a_server_problem_is_not_an_ended_session(backend: FakeBackend) -> None:
     backend.fail["GET /me"] = error(503, "temporarily_unavailable")
     at = no_exceptions(app())

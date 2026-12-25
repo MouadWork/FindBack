@@ -131,6 +131,11 @@ padding:.72rem 1rem;background:#fff}
 .google svg{width:18px;height:18px}
 .demo{margin:1.2rem 0 0;padding:.8rem .9rem;border-radius:12px;background:var(--soft);
 font-size:.86rem;line-height:1.5;color:var(--ink2)}
+.person{margin-top:.6rem}
+.person button{margin:0;color:var(--ink2);background:#fff;border:1.5px solid var(--line);
+box-shadow:none;font-size:.95rem;padding:.68rem 1rem}
+.person button:hover{border-color:var(--primary);color:var(--primary);filter:none}
+.person button:focus-visible{box-shadow:var(--ring)}
 @media (max-width:860px){body{grid-template-columns:1fr}.side{display:none}
 .mobile-brand{display:flex}main{align-items:start;padding:2rem 1rem}}
 @media (max-width:420px){.card{padding:1.7rem 1.3rem 1.5rem;border-radius:18px}

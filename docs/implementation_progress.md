@@ -4,11 +4,11 @@ Tracks the "full project completion directive" batch by batch: what is done, wit
 what remains, what is blocked and the exact next task. Statements follow the project rule:
 nothing is called done, tested or verified without a run that shows it.
 
-- **Last updated:** 2026-12-24 (section 3g)
+- **Last updated:** 2026-12-25 (section 3h)
 - **Branch:** everything is on `main`. PR #1 was merged on 2026-12-22; section 3g followed from
   `phase-11` on 2026-12-24 as a fast-forward. Base commit `203f593`.
-- **State of this work:** section 3g is the final pass. Statements in older sections describe the
-  day they were written.
+- **State of this work:** section 3g is the final pass and section 3h what followed it. Statements
+  in older sections describe the day they were written.
 
 ## 1. Batches
 
@@ -426,6 +426,34 @@ ownership questions and the scam check with the real Gemini, Render, browsers ot
 
 **Failing before this pass, repaired in it:** 13 frontend tests (blur editor and object picker) and
 2 architecture tests (vision boundaries), left behind by the earlier picker and editor commit.
+
+## 3h. A real Firebase project, and a demo to try (2026-12-25)
+
+**Built**
+
+- **Real Firebase on the owner's computer:** `scripts/run_backend.ps1 -FirebaseKeyFile <file>` starts
+  the new `preview` environment. Accounts and posts are kept in the owner's Firebase project. It
+  answers only on this computer's own address and has no demo sign-in and no diagnostics.
+- **Demo for judges and reviewers:** `demo/` and `.devcontainer/` start the complete application with
+  12 demo posts in GitHub Codespaces or Docker. It uses the emulators and needs no key. Two people
+  can be played with one click each ([demo/README.md](../demo/README.md)).
+
+**Checked against the real Firebase project (Spark plan)**
+
+- Two made-up accounts: registration, a post, a claim, a chat message and the confirmed hand-over.
+- After a restart of the backend: sign-in in Chrome, and the post was still there.
+- Both accounts were then deleted through the application, which left four documents without names or
+  addresses; these were removed by hand.
+
+**Checked for the demo, on one Windows laptop**
+
+- The guide's tour in Chrome, from the one-click sign-in to the confirmed hand-over.
+- Object detection on an uploaded photo; a sign-in posted from another website is refused.
+- The official Dev Containers tool starts it; Chrome also reached it through a stand-in for the
+  address that Codespaces gives.
+
+**Not checked:** GitHub Codespaces itself (it needs a GitHub sign-in), whether Firebase's emails
+arrive, Google sign-in by a person, Gemini inside the demo, and Render, which asked for a payment card.
 
 ## 4. Remaining work (not blocked)
 
