@@ -5,6 +5,7 @@ from findback_backend.settings import TEST_PROJECT_ID, Environment, Settings
 PROJECT_BY_ENV = {
     Environment.DEV: "demo-findback-dev",
     Environment.TEST: TEST_PROJECT_ID,
+    Environment.PREVIEW: "findback-campus-prod",
     Environment.PROD: "findback-campus-prod",
 }
 
@@ -22,6 +23,14 @@ def settings_for(env: Environment) -> Settings:
                 "token_signing_key": "test-signing-key-0123456789abcdefghij",
                 "google_oauth_client_id": "client-id.apps.googleusercontent.com",
                 "google_oauth_client_secret": "client-secret-value",
+            }
+        )
+    if env is Environment.PREVIEW:
+        return Settings.model_validate(
+            {
+                "env": "preview",
+                "firebase_project_id": PROJECT_BY_ENV[env],
+                "firebase_web_api_key": "web-api-key-value",
             }
         )
     return Settings.model_validate(

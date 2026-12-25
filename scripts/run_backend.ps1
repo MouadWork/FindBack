@@ -1,10 +1,18 @@
-# Local demo backend: Firebase emulators (Firestore + Auth) and the FastAPI API.
+# The backend on this computer: the FastAPI API with the Firebase emulators (Firestore + Auth),
+# or with your real Firebase project.
 #
 #   pwsh -NoProfile -File scripts\run_backend.ps1
 #
-# Local only: a "demo-" project, emulators on 127.0.0.1, development profile, no
+# By default: a "demo-" project, emulators on 127.0.0.1, development profile, no
 # production Firebase, and no cloud AI unless you ask for it with -Gemini. Data lives in
 # the emulator and is gone when it stops. Press Ctrl+C to stop both the API and the emulators.
+#
+#   pwsh -NoProfile -File scripts\run_backend.ps1 -FirebaseKeyFile D:\keys\service-account.json
+#
+# Your real Firebase project instead: accounts and posts are saved there and stay. The site is
+# still on this computer only (http://localhost). The file is the project's service account key
+# (Firebase console, Project settings, Service accounts); keep it outside the repository and
+# give it to nobody. Needs an internet connection, but neither Java nor Node.js.
 #
 # Optional, all free and local (docs/local_setup.md):
 #   -OllamaTextModel qwen2.5:1.5b   local AI through Ollama on 127.0.0.1:11434
@@ -18,7 +26,7 @@
 #
 # Before starting, the script checks Java (needed by the emulators), the ports and, when a
 # model is named, whether Ollama answers and has it; with -Gemini, whether Google accepts
-# the key. It never downloads anything.
+# the key; with -FirebaseKeyFile, whether Firebase does. It never downloads anything.
 # Stop with Ctrl+C in this window: the API and the emulators stop together.
 param(
     [string]$Python = "$env:USERPROFILE\.venvs\findback-python\Scripts\python.exe",
@@ -27,6 +35,9 @@ param(
     # Optional: preload that blocks every non-loopback connection of the Firebase CLI.
     [string]$LoopbackGuard = "D:\dev-tmp\findback-python\loopback-only.js",
     [int]$Port = 8000,
+    [string]$FirebaseKeyFile = "",
+    # Only if the script cannot read it itself (console: Project settings, General).
+    [string]$FirebaseWebApiKey = "",
     [string]$OllamaTextModel = "",
     [string]$OllamaVisionModel = "",
     [string]$DetectorModel = "",
@@ -36,31 +47,64 @@ $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
 
-foreach ($path in @($Python, $Node, $FirebaseCli)) {
+$emulators = -not $FirebaseKeyFile
+foreach ($path in @($Python; if ($emulators) { $Node; $FirebaseCli })) {
     if (-not (Test-Path $path)) { throw "Not found: $path" }
 }
 if (Test-Path ".env") { throw ".env found: the demo backend must not read it. Move it away first." }
-if (-not (Get-Command java -ErrorAction SilentlyContinue)) {
+if ($emulators -and -not (Get-Command java -ErrorAction SilentlyContinue)) {
     throw "Java not found: the Firebase emulators need Java 11 or later on the PATH (see docs/local_setup.md)."
 }
-foreach ($busy in @($Port, 8080, 9099)) {
+foreach ($busy in @($Port; if ($emulators) { 8080; 9099 })) {
     if (Get-NetTCPConnection -LocalPort $busy -State Listen -ErrorAction SilentlyContinue) {
         throw "Port $busy is already in use: another FindBack backend or emulator is probably still running. Close its window (Ctrl+C) and try again."
     }
 }
 
-$project = "demo-findback-dev"
-$env:FINDBACK_ENV = "dev"
+if ($emulators) {
+    $project = "demo-findback-dev"
+    $env:FINDBACK_ENV = "dev"
+    $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"
+    $env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"
+} else {
+    if (-not (Test-Path $FirebaseKeyFile -PathType Leaf)) { throw "Not found: $FirebaseKeyFile" }
+    $FirebaseKeyFile = (Resolve-Path $FirebaseKeyFile).Path
+    if ($FirebaseKeyFile.StartsWith("$repo\", [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Move the service account file out of the project folder, so that it can never be committed."
+    }
+    # Only its type and its project's name are used here; Google's library reads the rest.
+    $account = try { Get-Content $FirebaseKeyFile -Raw | ConvertFrom-Json } catch { $null }
+    if ($account.type -ne "service_account" -or -not $account.project_id) {
+        throw "Not a service account file: $FirebaseKeyFile (Firebase console, Project settings, Service accounts)."
+    }
+    $project = $account.project_id
+    Remove-Variable account
+    $env:FINDBACK_ENV = "preview"
+    foreach ($name in @(
+            "FIRESTORE_EMULATOR_HOST", "FIREBASE_AUTH_EMULATOR_HOST", "FIREBASE_STORAGE_EMULATOR_HOST",
+            "FIREBASE_DATABASE_EMULATOR_HOST", "FIREBASE_EMULATOR_HUB", "FIREBASE_CONFIG")) {
+        Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+    }
+}
 $env:FINDBACK_FIREBASE_PROJECT_ID = $project
-$env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"
-$env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"
 $env:FINDBACK_FRONTEND_ORIGIN = "http://localhost:8501"
 $env:FINDBACK_BACKEND_PUBLIC_URL = "http://localhost:$Port"
 $env:PYTHONPATH = "$repo\src"
 $env:PYTHONDONTWRITEBYTECODE = "1"
 $env:NO_UPDATE_NOTIFIER = "1"
-foreach ($name in @("FINDBACK_GEMINI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS")) {
+foreach ($name in @("FINDBACK_GEMINI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "FINDBACK_FIREBASE_WEB_API_KEY")) {
     Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+}
+if (-not $emulators) {
+    $env:GOOGLE_APPLICATION_CREDENTIALS = $FirebaseKeyFile
+    if (-not $FirebaseWebApiKey) {
+        Write-Host "Connecting to the Firebase project $project ..."
+        $FirebaseWebApiKey = & $Python -m findback_backend.tools.firebase_web_key
+        if ($LASTEXITCODE -ne 0 -or -not $FirebaseWebApiKey) {
+            throw "Firebase could not be reached with this file (see the line above). Check the internet connection, or add -FirebaseWebApiKey with the Web API key of the project."
+        }
+    }
+    $env:FINDBACK_FIREBASE_WEB_API_KEY = $FirebaseWebApiKey
 }
 # Only the switches below turn AI or detection on; inherited values never do.
 foreach ($name in @(
@@ -141,11 +185,17 @@ if ($DetectorModel) {
     $env:FINDBACK_DETECTOR_INPUT_SIZE = "640"
     Write-Host "Object detection: on (hints only)."
 }
-if (Test-Path $LoopbackGuard) {
+if ($emulators -and (Test-Path $LoopbackGuard)) {
     $env:LOOPBACK_LOG = Join-Path $env:TEMP "findback-cli-blocked.log"
     $env:NODE_OPTIONS = "--require=$($LoopbackGuard.Replace('\', '/'))"
 }
 
+if (-not $emulators) {
+    Write-Host "Firebase: the REAL project $project. Accounts and posts are saved there and stay after you stop."
+    Write-Host "When 'Uvicorn running' appears, start the app in a second window: pwsh -NoProfile -File scripts\run_frontend.ps1"
+    & $Python -m uvicorn findback_backend.main:create_app --factory --host 127.0.0.1 --port $Port --no-proxy-headers
+    exit $LASTEXITCODE
+}
 $api = "`"$Python`" -m uvicorn findback_backend.main:create_app --factory --host 127.0.0.1 --port $Port --no-proxy-headers"
 Write-Host "Starting emulators ($project) and the API on http://localhost:$Port ..."
 Write-Host "When 'Uvicorn running' appears, start the app in a second window: pwsh -NoProfile -File scripts\run_frontend.ps1"

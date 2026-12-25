@@ -19,9 +19,10 @@ Sources:
 ### 1.1 Base path, environments and format
 
 - Every API route is under **`/api/v1`**.
-- The environments are `dev`, `test` and `prod` (`FINDBACK_ENV`).
-  - The Diagnostics router and the development login exist in `dev` and `test` only. In `prod`
-    they are not mounted, so their paths answer `404`.
+- The environments are `dev`, `test`, `preview` and `prod` (`FINDBACK_ENV`). `preview` is a real
+  Firebase project with the site on one computer only.
+  - The Diagnostics router and the development login exist in `dev` and `test` only. In `preview`
+    and `prod` they are not mounted, so their paths answer `404`.
   - The interactive documentation, `/api/docs` and `/api/openapi.json`, exists in `dev` and
     `test` only (`Settings.api_docs_enabled`).
 - Bodies are JSON with **camelCase** field names, except two kinds of request: photo uploads
@@ -137,7 +138,7 @@ Details are in `docs/privacy.md` and `docs/security.md`.
 ## 2. Route inventory
 
 Columns:
-- **Env:** `all`, or `dev, test` for routes absent in production.
+- **Env:** `all`, or `dev, test` for routes absent with a real project.
 - **Access:** `public` (no sign-in needed) or `sign-in` (`401` without a valid bearer token).
 - **Rate limit:** whether the AI rate limit applies.
 - **Write limit:** whether the per-user write limit applies (section 1.4).

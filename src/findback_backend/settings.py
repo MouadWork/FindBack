@@ -1,7 +1,7 @@
 """Backend settings: environment profiles and startup safety checks.
 
-Implements docs/architecture.md section 4 (dev/test/prod kept strictly apart)
-and section 8.1 (the Ollama loopback rule). A configuration that mixes profiles,
+Implements docs/architecture.md section 4 (emulators and real projects kept strictly
+apart) and section 8.1 (the Ollama loopback rule). A configuration that mixes profiles,
 for example emulator variables in production or a real project in development,
 fails validation, so the backend refuses to start.
 """
@@ -32,6 +32,7 @@ from findback_contracts.limits import DETECTIONS_MAX
 class Environment(StrEnum):
     DEV = "dev"
     TEST = "test"
+    PREVIEW = "preview"  # a real Firebase project, with the site on this computer only
     PROD = "prod"
 
 
@@ -69,7 +70,7 @@ SESSION_TTL_DEFAULT_SECONDS = 5 * 24 * 3600
 
 FIRESTORE_EMULATOR_VAR = "FIRESTORE_EMULATOR_HOST"
 AUTH_EMULATOR_VAR = "FIREBASE_AUTH_EMULATOR_HOST"
-# Every emulator variable the Firebase SDKs honour. None may exist in production.
+# Every emulator variable the Firebase SDKs honour. None may exist with a real project.
 ALL_EMULATOR_VARS = (
     FIRESTORE_EMULATOR_VAR,
     AUTH_EMULATOR_VAR,
@@ -127,7 +128,8 @@ class Settings(BaseSettings):
     )
     frontend_origin: str | None = None
     # P6-6: the backend's own public origin (OAuth redirect URI, dev login form origin)
-    # and the Firebase Web API key used for signInWithIdp. Both required in prod.
+    # and the Firebase Web API key used for signInWithIdp. Both required in prod; preview
+    # needs the key only.
     backend_public_url: str | None = None
     firebase_web_api_key: SecretStr | None = None
     session_ttl_seconds: int = Field(
@@ -135,7 +137,7 @@ class Settings(BaseSettings):
         ge=SESSION_TTL_MIN_SECONDS,
         le=SESSION_TTL_MAX_SECONDS,
     )
-    # P6-4: required in prod; dev/test use a random key per process when unset.
+    # P6-4: required in prod; the others use a random key per process when unset.
     token_signing_key: SecretStr | None = None
     google_oauth_client_id: str | None = None
     google_oauth_client_secret: SecretStr | None = None
@@ -166,7 +168,7 @@ class Settings(BaseSettings):
         multiple_of=32,
     )
     detector_tiles: int = Field(default=DETECTOR_TILES_DEFAULT, ge=1, le=DETECTOR_TILES_MAX)
-    # Dev/test only, when no key is configured: lives as long as this Settings object
+    # Outside prod, when no key is configured: lives as long as this Settings object
     # (one per process), so tokens signed before a restart are refused afterwards.
     _process_signing_key: bytes = PrivateAttr(
         default_factory=lambda: secrets.token_bytes(TOKEN_SIGNING_KEY_MIN_BYTES)
@@ -209,7 +211,7 @@ class Settings(BaseSettings):
         if self.env in EMULATOR_PROFILES:
             problems += self._emulator_profile_problems()
         else:
-            problems += self._production_problems()
+            problems += self._real_project_problems()
         if self.env is Environment.TEST:
             problems += self._test_profile_problems()
         problems += self._ollama_problems()
@@ -248,34 +250,51 @@ class Settings(BaseSettings):
             problems.append(f"{self.env} must not contain Google OAuth client credentials")
         return problems
 
-    def _production_problems(self) -> list[str]:
+    def _real_project_problems(self) -> list[str]:
+        """``prod`` and ``preview``: a real project, and never an emulator."""
         problems: list[str] = []
         if self.firebase_project_id.startswith(DEMO_PROJECT_PREFIX):
-            problems.append("prod must not use a 'demo-*' project ID")
+            problems.append(f"{self.env} must not use a 'demo-*' project ID")
         present = [var for var in ALL_EMULATOR_VARS if os.environ.get(var)]
         if self.firestore_emulator_host is not None or self.firebase_auth_emulator_host is not None:
             present.append("emulator host settings")
         if present:
-            problems.append("prod must not have emulator configuration: " + ", ".join(present))
+            problems.append(
+                f"{self.env} must not have emulator configuration: " + ", ".join(present)
+            )
         for label, variable, value in (
             ("frontend origin", "FINDBACK_FRONTEND_ORIGIN", self.frontend_origin),
             ("backend public URL", "FINDBACK_BACKEND_PUBLIC_URL", self.backend_public_url),
         ):
-            if value is None:
-                problems.append(f"prod requires {variable}")
-                continue
-            origin = urlsplit(value)
-            if origin.scheme != "https":
-                problems.append(f"prod {label} must use https")
-            if origin.hostname is not None and is_loopback_host(origin.hostname):
-                problems.append(f"prod {label} must not be a loopback address")
+            problems += self._real_project_origin_problems(label, variable, value)
         # Google sign-in is optional (email accounts always work), but never half set up.
         if bool(self.google_oauth_client_id) is not bool(
             self.google_oauth_client_secret and self.google_oauth_client_secret.get_secret_value()
         ):
-            problems.append("prod requires both the Google OAuth client ID and secret, or neither")
+            problems.append(
+                f"{self.env} requires both the Google OAuth client ID and secret, or neither"
+            )
         if self.firebase_web_api_key is None or not self.firebase_web_api_key.get_secret_value():
-            problems.append("prod requires FINDBACK_FIREBASE_WEB_API_KEY")
+            problems.append(f"{self.env} requires FINDBACK_FIREBASE_WEB_API_KEY")
+        return problems
+
+    def _real_project_origin_problems(
+        self, label: str, variable: str, value: str | None
+    ) -> list[str]:
+        """``prod`` is public and https; ``preview`` never leaves this computer."""
+        if value is None:
+            # preview falls back to http://localhost, like dev.
+            return [f"prod requires {variable}"] if self.env is Environment.PROD else []
+        origin = urlsplit(value)
+        loopback = origin.hostname is not None and is_loopback_host(origin.hostname)
+        if self.env is Environment.PREVIEW:
+            # Its session cookie is not Secure, so it must never travel over a network.
+            return [] if loopback else [f"preview {label} must be a loopback address"]
+        problems: list[str] = []
+        if origin.scheme != "https":
+            problems.append(f"prod {label} must use https")
+        if loopback:
+            problems.append(f"prod {label} must not be a loopback address")
         return problems
 
     def _signing_key_problems(self) -> list[str]:
@@ -341,7 +360,7 @@ class Settings(BaseSettings):
 
     @property
     def api_docs_enabled(self) -> bool:
-        return self.env is not Environment.PROD
+        return self.env in EMULATOR_PROFILES
 
     @property
     def effective_frontend_origin(self) -> str:
@@ -359,13 +378,13 @@ class Settings(BaseSettings):
     def effective_firebase_web_api_key(self) -> str:
         if self.firebase_web_api_key is not None:
             return self.firebase_web_api_key.get_secret_value()
-        return DEV_FIREBASE_WEB_API_KEY  # emulator profiles only: prod requires the key
+        return DEV_FIREBASE_WEB_API_KEY  # emulator profiles only: a real project needs its key
 
     @property
     def effective_token_signing_key(self) -> bytes:
         if self.token_signing_key is not None:
             return self.token_signing_key.get_secret_value().encode("utf-8")
-        return self._process_signing_key  # emulator profiles only: prod requires the key
+        return self._process_signing_key  # never in prod, which requires the key
 
     @property
     def allowed_origins(self) -> tuple[str, ...]:

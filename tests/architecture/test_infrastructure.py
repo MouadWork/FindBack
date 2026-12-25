@@ -117,6 +117,22 @@ def test_the_local_backend_uses_a_gemini_key_only_when_asked_and_never_shows_it(
     )  # checked first
 
 
+def test_the_local_backend_uses_a_real_project_only_with_a_key_file_outside_the_repository() -> (
+    None
+):
+    script = (ROOT / "scripts" / "run_backend.ps1").read_text(encoding="utf-8")
+    assert '[string]$FirebaseKeyFile = ""' in script  # off unless the owner names the file
+    assert "$emulators = -not $FirebaseKeyFile" in script
+    assert script.index('$FirebaseKeyFile.StartsWith("$repo\\"') < script.index("Get-Content")
+    assert '$env:FINDBACK_ENV = "preview"' in script
+    assert script.count("$env:GOOGLE_APPLICATION_CREDENTIALS = ") == 1
+    assert "findback-verif" not in script  # no owner's project or path in the repository
+    for variable in ("FIRESTORE_EMULATOR_HOST", "FIREBASE_AUTH_EMULATOR_HOST"):
+        assert f'"{variable}", ' in script  # cleared: an inherited one would be refused
+    shown = [line for line in script.splitlines() if "Write-" in line]
+    assert not [line for line in shown if "$FirebaseWebApiKey" in line or "$account" in line]
+
+
 # --- secrets and models stay out of Git ------------------------------------------------------
 
 

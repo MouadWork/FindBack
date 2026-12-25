@@ -5,7 +5,7 @@ FindBack install nothing: see [deployment.md](deployment.md).
 
 Everything runs on your computer: the Firebase emulators hold the data, FastAPI serves the
 API, Streamlit shows the app. No account, key or payment is needed. Data disappears when
-the backend stops.
+the backend stops. To keep it, use your own Firebase project instead (window 1, last example).
 
 ## Once
 
@@ -33,7 +33,14 @@ pwsh -NoProfile -File scripts\run_backend.ps1 -Gemini -DetectorModel D:\dev-tmp\
 
 # No AI and no detection (everything else works)
 pwsh -NoProfile -File scripts\run_backend.ps1
+
+# Your REAL Firebase project, with cloud AI: accounts and posts are saved and stay
+pwsh -NoProfile -File scripts\run_backend.ps1 -FirebaseKeyFile D:\keys\service-account.json -Gemini -DetectorModel D:\dev-tmp\findback-python\models\object_detection_yolox_2022nov.onnx
 ```
+
+With `-FirebaseKeyFile` there are no emulators (Java and Node.js are not needed), no demo posts and
+no sign-in without a password. The file is the project's service account key (put in your own
+path): never share it or copy it into the project folder.
 
 Wait for `Uvicorn running on http://127.0.0.1:8000`. The script warns, before starting, if
 Ollama does not answer or lacks a model, and stops with a message if Java is missing or a
@@ -87,5 +94,6 @@ Use two browser profiles (or a normal and a private window) for two people.
 | "The FindBack server cannot be reached" | Window 1 is not running or still starting; wait for `Uvicorn running` |
 | AI features say "unavailable" | Start Ollama; check `ollama list`; the backend needs no restart |
 | Diagnostics: "Local AI" unavailable although search uses AI | One of the named models is missing (the backend window warned which) |
-| Signed out after restarting the backend | Expected: emulator accounts live in memory. Sign in again, seed again |
+| Signed out after restarting the backend | Expected with the emulators: accounts live in memory. Sign in again, seed again |
+| "Firebase could not be reached with this file" | No internet connection, or the service account key was deleted in the Firebase console |
 | More | `docs/local_setup.md`, section 5 |

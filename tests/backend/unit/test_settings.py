@@ -49,6 +49,15 @@ def prod_settings(**overrides: Any) -> Settings:
     return build(**(PROD_BASE | overrides))
 
 
+def preview_settings(**overrides: Any) -> Settings:
+    defaults = {
+        "env": "preview",
+        "firebase_project_id": REAL_PROJECT_ID,
+        "firebase_web_api_key": "web-api-key-value",
+    }
+    return build(**(defaults | overrides))
+
+
 def assert_refused(match: str, factory: Any, **kwargs: Any) -> None:
     with pytest.raises(ValidationError, match=match):
         factory(**kwargs)
@@ -134,6 +143,52 @@ def test_a_refused_configuration_never_shows_secret_values(broken: dict[str, Any
         assert value not in text
     assert "test-signing-key" not in text
     assert "input_value" not in text
+
+
+# --- Preview: a real project, on this computer only --------------------------------------
+
+
+def test_preview_uses_the_real_project_without_any_development_route() -> None:
+    settings = preview_settings()
+    assert settings.env is Environment.PREVIEW
+    assert not settings.uses_emulators
+    assert not settings.dev_routes_enabled
+    assert not settings.diagnostics_enabled
+    assert not settings.api_docs_enabled
+    assert settings.effective_firebase_web_api_key == "web-api-key-value"
+    assert settings.ai_providers_active
+
+
+def test_preview_works_on_http_localhost_with_the_plain_cookie() -> None:
+    settings = preview_settings()
+    assert settings.allowed_origins == ("http://localhost:8501",)
+    assert settings.effective_backend_public_url == "http://localhost:8000"
+    assert settings.cookie_secure is False
+    assert settings.session_cookie_name == "findback_session"
+    assert len(settings.effective_token_signing_key) >= 32  # random, one per process
+
+
+@pytest.mark.parametrize("field", ["frontend_origin", "backend_public_url"])
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_preview_never_leaves_this_computer(field: str, scheme: str) -> None:
+    preview_settings(**{field: f"{scheme}://127.0.0.1:9000"})
+    assert_refused(
+        "preview .* must be a loopback address",
+        preview_settings,
+        **{field: f"{scheme}://findback.example.edu"},
+    )
+
+
+def test_preview_refuses_a_demo_project_and_a_missing_key() -> None:
+    assert_refused("preview must not use a 'demo-", preview_settings, firebase_project_id="demo-x1")
+    assert_refused("preview requires FINDBACK_FIREBASE_WEB_API_KEY", build, env="preview",
+                   firebase_project_id=REAL_PROJECT_ID)  # fmt: skip
+    assert_refused("preview requires both", preview_settings, google_oauth_client_id="only-the-id")
+
+
+@pytest.mark.usefixtures("emulator_env")
+def test_preview_refuses_emulators() -> None:
+    assert_refused("preview must not have emulator configuration", preview_settings)
 
 
 # --- Development / test refusals -----------------------------------------------------

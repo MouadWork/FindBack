@@ -124,7 +124,7 @@ def test_every_api_route_is_under_the_api_prefix(app: FastAPI) -> None:
 
 
 def test_only_documentation_routes_exist_outside_the_api(app: FastAPI) -> None:
-    expected = set() if _env(app) is Environment.PROD else set(DOCS_ROUTES)
+    expected = set(DOCS_ROUTES) if _env(app) in EMULATOR_PROFILES else set()
     assert _non_api_paths(app) == expected
 
 
@@ -163,15 +163,16 @@ def test_writes_are_never_public() -> None:
             if (spec.name, method, path) in PUBLIC_AI_QUERIES | SIGN_IN_FORMS:
                 continue
             if (spec.name, method, path) in DEV_ONLY_PUBLIC_WRITES:
-                assert Environment.PROD not in spec.environments, spec.name
+                assert spec.environments == EMULATOR_PROFILES, spec.name
                 continue
             assert method == "GET", f"{spec.name}: {method} {path} must not be public"
 
 
-def test_no_other_public_write_exists_in_production() -> None:
+@pytest.mark.parametrize("env", [Environment.PREVIEW, Environment.PROD])
+def test_no_other_public_write_exists_with_a_real_project(env: Environment) -> None:
     allowed = PUBLIC_AI_QUERIES | SIGN_IN_FORMS
     queries = {(method, API_PREFIX + path) for _, method, path in allowed}
-    public = public_routes(ROUTER_SPECS, Environment.PROD)
+    public = public_routes(ROUTER_SPECS, env)
     assert queries <= public
     assert all(method == "GET" for method, _ in public - queries)
 
@@ -265,7 +266,7 @@ def test_diagnostics_are_mounted_exactly_where_the_settings_enable_them() -> Non
 
 
 def test_diagnostics_require_sign_in(app: FastAPI) -> None:
-    if _env(app) is Environment.PROD:
+    if _env(app) not in EMULATOR_PROFILES:
         return  # not mounted at all (previous tests)
     assert DIAGNOSTICS in _api_routes(app)
     with TestClient(app) as client:
@@ -281,8 +282,8 @@ def test_health_is_public_and_reveals_nothing(app: FastAPI) -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_api_documentation_is_disabled_in_production(app: FastAPI) -> None:
-    expected = 404 if _env(app) is Environment.PROD else 200
+def test_api_documentation_exists_with_the_emulators_only(app: FastAPI) -> None:
+    expected = 200 if _env(app) in EMULATOR_PROFILES else 404
     with TestClient(app) as client:
         for path in DOCS_ROUTES:
             assert client.get(path).status_code == expected, path
@@ -294,7 +295,7 @@ def test_router_names_are_unique() -> None:
 
 
 @pytest.mark.parametrize("env", list(Environment), ids=lambda env: env.value)
-def test_dev_only_routers_are_not_mounted_in_production(env: Environment) -> None:
+def test_dev_only_routers_are_not_mounted_with_a_real_project(env: Environment) -> None:
     dev_router = APIRouter()
 
     @dev_router.get("/dev-probe")
@@ -307,10 +308,10 @@ def test_dev_only_routers_are_not_mounted_in_production(env: Environment) -> Non
     probe_app = FastAPI()
     mount_routers(probe_app, (spec,), env)
     paths = set(_api_routes(probe_app))
-    if env is Environment.PROD:
-        assert paths == set()
-    else:
+    if env in EMULATOR_PROFILES:
         assert paths == {f"{API_PREFIX}/dev-probe"}
+    else:
+        assert paths == set()
 
 
 def test_create_app_without_settings_reads_the_environment(

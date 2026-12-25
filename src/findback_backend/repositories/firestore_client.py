@@ -7,8 +7,8 @@ Safety rules (architecture sections 4 and 7.2):
   host, and the project ID must start with ``demo-``. Credentials are anonymous.
   These checks run before any connection, because gRPC opens its sockets outside
   Python and the test network guard can't see them.
-* ``prod`` refuses to start if an emulator variable is present, and uses the
-  server's default credentials.
+* ``prod`` and ``preview`` (a real project) refuse to start if an emulator variable is
+  present, and use the server's default credentials.
 
 Transactions: Firestore may run the work function several times when transactions
 collide, so it must only read, decide and buffer writes. Generated IDs and

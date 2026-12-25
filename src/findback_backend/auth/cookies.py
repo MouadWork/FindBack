@@ -3,7 +3,7 @@
 Two cookies, both HttpOnly and SameSite=Lax, ``Secure`` only in production:
 
 * the session cookie: ``__Host-findback_session`` in production, ``findback_session``
-  in dev/test; Path ``/``; never a Domain attribute; Max-Age = the session TTL.
+  elsewhere (this computer only); Path ``/``; never a Domain attribute; Max-Age = the session TTL.
 * the OAuth cookie ``findback_oauth``: the signed state/nonce/PKCE token for one
   sign-in attempt; Path ``/api/v1/auth``; Max-Age 10 minutes.
 

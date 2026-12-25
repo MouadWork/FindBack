@@ -117,8 +117,8 @@ ROUTER_SPECS: tuple[RouterSpec, ...] = (
             (method, path) for path in auth_email.EMAIL_PATHS for method in ("GET", "POST")
         ),
     ),
-    # Fake sign-in (section 5.5): never mounted in prod, so the route does not exist there.
-    # Development diagnostics (D9): never mounted in prod; sign-in required.
+    # Fake sign-in (section 5.5) and development diagnostics (D9; sign-in required): mounted
+    # with the emulators only, so with a real project these routes do not exist.
     RouterSpec(name="diagnostics", router=diagnostics.router, environments=EMULATOR_PROFILES),
     RouterSpec(
         name="auth_dev",

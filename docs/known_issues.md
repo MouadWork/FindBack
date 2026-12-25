@@ -355,11 +355,11 @@ detected phone, no button appears because nothing would change.
 
 ## Authentication (Phase 6)
 
-### Email accounts were checked on the emulator only (2026-12-23)
-Registration, sign-in, wrong passwords and password recovery work against the Auth emulator. No
-real Firebase project has sent a verification or recovery email for FindBack yet. The address
-does not have to be verified before posting. Firebase's own page, in its default design, asks
-for the new password.
+### Whether the account emails arrive is not checked (2026-12-25)
+Registration, sign-in, wrong passwords and password recovery work against the Auth emulator.
+Registration and sign-in also worked with a real Firebase project, but with made-up addresses, so
+nobody has seen a verification or recovery email from it yet. The address does not have to be
+verified before posting. Firebase's own page, in its default design, asks for the new password.
 
 ### The production sign-in path is not fully verified (architecture A5)
 Phase 6A ran on the Auth emulator, with Google faked. Phase 6B-1 then checked parts of

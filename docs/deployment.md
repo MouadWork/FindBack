@@ -7,7 +7,10 @@ Nobody who uses the site installs Ollama, a model, Python or an emulator.
 production mode under the memory and CPU limits given below. It has never run on Render, never
 talked to a real Firebase project in this form, and never called Gemini, because that needs
 accounts and keys that belong to the owners. Section 6 lists what to check after the first
-deployment.
+deployment. The same code did work with the real Firebase project from the owner's computer on
+2026-12-25 (`FINDBACK_ENV=preview`, see the [README](../README.md#firebase)).
+
+To let people try FindBack without deploying it, see [demo/README.md](../demo/README.md).
 
 ## 1. The chosen setup
 

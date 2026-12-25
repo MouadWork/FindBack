@@ -2,7 +2,7 @@
 
 A Google ID token, or an email address and its password, becomes a Firebase ID token.
 Passwords are sent to Firebase only, in the request body. Every call goes to the Auth emulator
-(loopback, from settings) in dev/test and to Google in prod; the Web API key travels
+(loopback, from settings) in dev/test and to Google in preview/prod; the Web API key travels
 in the ``X-Goog-Api-Key`` header, never in the URL, so it cannot end up in an access
 log. Every request has an explicit timeout (P6-13).
 

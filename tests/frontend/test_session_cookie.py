@@ -1,7 +1,7 @@
 """The session cookie's name per environment, the same on both sides (Phase 11 fix).
 
-The backend sets ``findback_session`` in dev and test and ``__Host-findback_session`` in
-production; the frontend must read exactly that one name and never the other.
+The backend sets ``__Host-findback_session`` in production and ``findback_session`` elsewhere;
+the frontend must read exactly that one name and never the other.
 """
 
 from types import SimpleNamespace
@@ -50,6 +50,25 @@ def test_production_refuses_a_plain_http_backend(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv(ENV_VAR, "prod")
     monkeypatch.setenv(API_URL_VAR, "http://findback.example.edu")
     with pytest.raises(ConfigError, match="https"):
+        load_config()
+
+
+def test_preview_reads_the_plain_cookie_and_has_no_development_links(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV_VAR, "preview")
+    monkeypatch.delenv(API_URL_VAR, raising=False)
+    config = load_config()
+    assert config.session_cookie == "findback_session"
+    assert not config.dev_tools
+    assert not config.production
+
+
+def test_preview_refuses_a_backend_on_another_computer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real session in a cookie that is not Secure must never cross a network."""
+    monkeypatch.setenv(ENV_VAR, "preview")
+    monkeypatch.setenv(API_URL_VAR, PROD_API)
+    with pytest.raises(ConfigError, match="loopback"):
         load_config()
 
 
