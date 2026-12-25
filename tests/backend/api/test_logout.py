@@ -30,7 +30,7 @@ from findback_backend.services.photos import PhotoService
 from findback_backend.services.reports import ReportService
 from findback_backend.services.safety import SafetyService
 from findback_backend.services.search import SearchService
-from findback_backend.settings import Environment
+from findback_backend.settings import EMULATOR_PROFILES, Environment
 from findback_contracts.ai import AiFeaturesResponse
 from tests._factories import settings_for
 from tests.fakes.actors import CLIENT_HEADERS, FakeVerifier, auth_headers
@@ -253,7 +253,7 @@ def test_revocation_outage_is_503_and_issues_no_ticket(client: TestClient, setup
 def test_complete_clears_the_session_cookie_and_redirects(
     env: Environment, request: pytest.FixtureRequest
 ) -> None:
-    if env is not Environment.PROD:
+    if env in EMULATOR_PROFILES:
         request.getfixturevalue("emulator_env")
     setup = Setup(env)
     frontend = setup.settings.effective_frontend_origin
