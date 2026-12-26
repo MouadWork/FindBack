@@ -23,7 +23,8 @@ The posts in the pictures are demo data.
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/MouadWork/FindBack?quickstart=1)
 
 FindBack starts in your browser with demo posts. No key and no registration, only a GitHub account;
-the first start takes several minutes. With Docker instead:
+the first start takes several minutes. If no new tab opens then, hold Ctrl (Cmd on a Mac) and click the
+address in the terminal. With Docker instead:
 
 ```shell
 docker build -f demo/Dockerfile -t findback-demo .

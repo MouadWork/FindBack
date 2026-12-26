@@ -20,9 +20,11 @@ fi
 ready() { curl -fsS -o /dev/null "http://127.0.0.1:$PORT/api/v1/health" 2>/dev/null; }
 
 show_address() {
-    printf '\n  FindBack is ready:  %s\n\n' "$public"
-    printf '  Sign in > "Use the quick demo sign-in": no email or password needed.\n'
-    printf '  Everything stays in this demo and disappears when it stops.\n\n'
+    # A browser that blocks the new tab leaves the visitor with these lines only.
+    printf '\n  FindBack is ready. To open it, hold Ctrl (Cmd on a Mac) and click this address:\n\n'
+    printf '      %s\n\n' "$public"
+    printf '  Then: Sign in > Use the quick demo sign-in > Sara (student). No email or password needed.\n'
+    printf '  demo/README.md has a five-minute tour. Your changes disappear when the demo stops.\n\n'
 }
 
 if [ "${1:-}" = "--detach" ]; then

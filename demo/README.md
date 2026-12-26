@@ -10,8 +10,8 @@ registration, no Firebase project. Whatever you do stays in your own copy and di
 1. Open **[codespaces.new/MouadWork/FindBack](https://codespaces.new/MouadWork/FindBack?quickstart=1)**
    and press **Create codespace**.
 2. The first start builds everything and takes several minutes. FindBack then opens in a new tab.
-3. No new tab? Your browser blocked it: open the **Ports** tab at the bottom and press the globe next
-   to **FindBack**.
+3. No new tab? Your browser blocked it. Hold **Ctrl** (**Cmd** on a Mac) and click the address in the
+   terminal at the bottom, or open the **Ports** tab and press the globe next to **FindBack**.
 
 It uses the free Codespaces hours of your own GitHub account. When you are done, delete the codespace
 on [github.com/codespaces](https://github.com/codespaces).
